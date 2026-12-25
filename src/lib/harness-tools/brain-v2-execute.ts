@@ -15,7 +15,8 @@ import { assertBrandDiscountPricesCurrent, discountPricingFailure, verifyAndPric
 import { pricingContentHash } from '@/lib/pricing-adjustment-approval';
 import { prisma } from '@/lib/prisma';
 import { addPurchaseActivity, type PurchaseActor } from '@/lib/purchase-activity';
-import { prepareOrderPurchases, savePurchaseLine } from '@/lib/purchase-orders';
+import { dispatchParcel, previewDispatchParcel } from '@/lib/fulfillment-parcels';
+import { applyPurchaseAction, prepareOrderPurchases, previewPurchaseAction, purchaseWorkspace, savePurchaseLine } from '@/lib/purchase-orders';
 import { normalizePurchaseTerms, PurchaseError } from '@/lib/purchase-terms';
 import { mergeQuoteConstraintMetadata, packageConstraintFromVariant, readExplicitQuantityConstraint } from '@/lib/quote-acceptance';
 import { dayMilliseconds } from './brain-board-contract';
@@ -72,6 +73,24 @@ const inputSchema = z.discriminatedUnion('action', [
   z.strictObject({ ...common, action: z.literal('order.accept'), orderId: brainV2Id }),
   z.strictObject({ ...common, action: z.literal('purchase.create_order'), orderId: brainV2Id, orderItemId: brainV2Id,
     supplierContactId: brainV2Id, supplierExpectedVersion: brainV2Version, channel, terms: purchaseTerms }),
+  z.strictObject({ ...common, action: z.literal('purchase.register_order'), orderId: brainV2Id, purchaseOrderId: brainV2Id,
+    reference: note, referenceSha256: brainV2Version,
+    occurredAt: z.string().trim().min(1).max(64) }),
+  z.strictObject({ ...common, action: z.literal('fulfillment.record_dispatch'), orderId: brainV2Id,
+    route: z.enum(['supplier_to_libereal', 'supplier_to_customer']),
+    lines: z.array(z.strictObject({
+      purchaseOrderId: brainV2Id,
+      orderItemId: brainV2Id,
+      quantity: z.number().int().positive().max(1_000_000),
+    })).min(1).max(50),
+    carrier: z.string().trim().min(1).max(80),
+    trackingNumber: z.string().trim().min(1).max(120),
+    checkPhoneLast4: z.string().regex(/^\d{4}$/).optional(),
+    packageLabel: z.string().trim().min(1).max(40).optional(),
+    occurredAt: z.string().trim().min(1).max(64),
+    reference: note,
+    sha256: brainV2Version,
+    documentRow: z.number().int().positive().optional() }),
   z.strictObject({ ...common, action: z.literal('supplier.upsert_contact'), contactId: brainV2Id.optional(), contact: contactInput }),
   z.strictObject({ ...common, action: z.literal('purchase.record_offline_or_manual'), orderId: brainV2Id,
     orderItemId: brainV2Id.optional(), purchaseOrderId: brainV2Id.optional(), channel: manualChannel,
@@ -86,6 +105,8 @@ const permissions = {
   'inquiry.publish_quote': ['inquiries.write'],
   'order.accept': ['orders.read', 'orders.write'],
   'purchase.create_order': ['purchases.read', 'purchases.write'],
+  'purchase.register_order': ['purchases.read', 'purchases.write'],
+  'fulfillment.record_dispatch': ['orders.read', 'orders.write'],
   'supplier.upsert_contact': ['inquiries.write'],
   'purchase.record_offline_or_manual': ['purchases.read', 'purchases.write'],
   'user.approve': ['customers.write'],
@@ -108,14 +129,16 @@ const purchaseEvidenceReceipt = z.strictObject({
 
 const receiptData = z.strictObject({
   action: z.enum([
-    'inquiry.publish_quote', 'order.accept', 'purchase.create_order', 'supplier.upsert_contact',
-    'purchase.record_offline_or_manual', 'user.approve', 'user.reject', 'user.set_freeze',
+    'inquiry.publish_quote', 'order.accept', 'purchase.create_order', 'purchase.register_order',
+    'fulfillment.record_dispatch', 'supplier.upsert_contact', 'purchase.record_offline_or_manual',
+    'user.approve', 'user.reject', 'user.set_freeze',
   ]),
   subjectId: brainV2Id,
-  status: z.enum(['sent', 'confirmed', 'draft', 'saved', 'in_progress', 'approved', 'rejected', 'frozen', 'active']),
+  status: z.enum(['sent', 'confirmed', 'draft', 'ordered', 'dispatched', 'saved', 'in_progress', 'approved', 'rejected', 'frozen', 'active']),
   newVersion: brainV2Version,
   quoteId: brainV2Id.optional(), quoteVersion: z.number().int().positive().optional(),
   orderId: brainV2Id.optional(), purchaseOrderId: brainV2Id.optional(), orderItemId: brainV2Id.optional(),
+  parcelId: brainV2Id.optional(), shipmentId: brainV2Id.optional(),
   activityId: brainV2Id.optional(), contactId: brainV2Id.optional(), userId: brainV2Id.optional(),
   approvalStatus: z.enum(['pending', 'approved', 'rejected']).optional(), isFrozen: z.boolean().optional(),
   purchaseEvidence: purchaseEvidenceReceipt.optional(),
@@ -144,8 +167,12 @@ function authorization(input: Input, identity: BrainV2Identity) {
       allowed = Boolean(policy.orderExecute || policy.orderIds?.includes(input.orderId));
       break;
     case 'purchase.create_order':
+    case 'purchase.register_order':
     case 'purchase.record_offline_or_manual':
       allowed = Boolean(policy.purchaseExecute || policy.orderIds?.includes(input.orderId));
+      break;
+    case 'fulfillment.record_dispatch':
+      allowed = Boolean(policy.fulfillmentExecute || policy.orderIds?.includes(input.orderId));
       break;
     case 'user.approve':
     case 'user.reject':
@@ -325,6 +352,7 @@ async function createPurchase(tx: Db, input: Extract<Input, { action: 'purchase.
   const linePayableCents = written.unitPriceCents * requirement.source.quantity;
   if (!Number.isSafeInteger(linePayableCents)) throw new BrainV2Error(400, 'INVALID_BRAIN_V2_PURCHASE_TERMS');
   const terms = normalizePurchaseTerms({ ...input.terms, supplier: contact.companyName, linePayableCents,
+    deliveryRoute: 'supplier_to_libereal',
     sourceDocumentKind: 'single_item', writtenSupplier: written.supplier, unitPriceCents: written.unitPriceCents,
     currency: written.currency, taxBasis: written.taxBasis, leadTime: written.leadTime, validUntil: written.validUntil,
     supplierConditions: written.conditions, sourceReference: written.reference, sourceSha256: written.replyHash });
@@ -356,6 +384,138 @@ async function createPurchase(tx: Db, input: Extract<Input, { action: 'purchase.
   before: { expectedVersion: line.expectedVersion, requirement: line.requirement },
   after: { purchaseOrderId: purchase.id, purchaseRevision: purchase.revision, lineRevision: bound.revision, terms: bound.terms,
     channel: input.channel, supplierContactId: contact.id, supplierContactRevision: contact.revision, activityId, purchaseEvidence: evidence } };
+}
+
+const MONTHLY_CREDIT_TERMS_RE = /月结|账期|货到付款|签收后付款/;
+
+async function registerPurchaseOrder(
+  tx: Db,
+  input: Extract<Input, { action: 'purchase.register_order' }>,
+  actor: PurchaseActor,
+  identity: BrainV2Identity,
+  requestKey: string,
+): Promise<Effect> {
+  await brainV2OrderBounds(tx, input.orderId);
+  const { workspace, expectedVersion } = await brainV2PurchaseContext(tx, input.orderId);
+  const po = workspace.orders.find(row => row.id === input.purchaseOrderId);
+  if (!po) throw new BrainV2Error(404, 'BRAIN_V2_PURCHASE_TARGET_NOT_FOUND');
+  if (input.expectedVersion !== expectedVersion && input.expectedVersion !== po.version) {
+    throw new BrainV2Error(409, 'BRAIN_V2_VERSION_CONFLICT');
+  }
+  if (po.status !== 'approved' || po.orderedBefore || po.commitmentState !== 'ordinary') {
+    throw new BrainV2Error(409, 'BRAIN_V2_PURCHASE_NOT_APPROVED');
+  }
+  if (po.paymentExceptions.some(ex => !ex.postingId)) {
+    throw new BrainV2Error(409, 'BRAIN_V2_PURCHASE_PAYMENT_EXCEPTION');
+  }
+  const fullyPaid = po.totalCents > 0 && po.paidCents >= po.totalCents;
+  const creditReleased = po.lines.length > 0 && po.lines.every(line => MONTHLY_CREDIT_TERMS_RE.test(line.terms.paymentTerms ?? ''));
+  if (!fullyPaid && !creditReleased) {
+    throw new BrainV2Error(409, 'BRAIN_V2_PURCHASE_PAYMENT_REQUIRED');
+  }
+  identity.assertCurrent();
+  const actionInput = {
+    orderId: input.orderId,
+    purchaseOrderId: input.purchaseOrderId,
+    action: 'register_order' as const,
+    version: po.version,
+    requestId: requestKey,
+    occurredAt: input.occurredAt,
+    reference: input.reference,
+    referenceSha256: input.referenceSha256,
+  };
+  const preview = await previewPurchaseAction(tx, actionInput, actor);
+  await applyPurchaseAction(tx, { ...actionInput, actionHash: preview.actionHash }, actor);
+  const refreshed = await brainV2PurchaseContext(tx, input.orderId);
+  const updatedPo = refreshed.workspace.orders.find(row => row.id === input.purchaseOrderId);
+  return {
+    result: {
+      action: input.action,
+      subjectId: input.orderId,
+      orderId: input.orderId,
+      purchaseOrderId: input.purchaseOrderId,
+      status: 'ordered',
+      newVersion: updatedPo?.version ?? refreshed.expectedVersion,
+    },
+    before: { purchaseOrderId: po.id, status: po.status, version: po.version, paidCents: po.paidCents, totalCents: po.totalCents },
+    after: { purchaseOrderId: po.id, status: updatedPo?.status ?? 'ordered', version: updatedPo?.version ?? refreshed.expectedVersion, reference: input.reference },
+  };
+}
+
+async function recordFulfillmentDispatch(
+  tx: Db,
+  input: Extract<Input, { action: 'fulfillment.record_dispatch' }>,
+  actor: PurchaseActor,
+  identity: BrainV2Identity,
+  requestKey: string,
+): Promise<Effect> {
+  await brainV2OrderBounds(tx, input.orderId);
+  const [order, workspace, parcels] = await Promise.all([
+    tx.order.findUnique({ where: { id: input.orderId }, select: { id: true, status: true, archivedAt: true } }),
+    purchaseWorkspace(tx, input.orderId),
+    tx.fulfillmentParcel.findMany({ where: { orderId: input.orderId }, select: { id: true } }),
+  ]);
+  if (!order) throw new BrainV2Error(404, 'ORDER_NOT_FOUND');
+  if (order.archivedAt || !['confirmed', 'partially_shipped'].includes(order.status)) {
+    throw new BrainV2Error(409, 'BRAIN_V2_FULFILLMENT_ORDER_BLOCKED');
+  }
+  const currentVersion = pricingContentHash({
+    subject: 'fulfillment_dispatch',
+    orderStatus: order.status,
+    purchaseVersions: workspace.orders.map(po => [po.id, po.version]),
+    parcelIds: parcels.map(parcel => parcel.id),
+  });
+  version(currentVersion, input.expectedVersion);
+  for (const requested of input.lines) {
+    const po = workspace.orders.find(row => row.id === requested.purchaseOrderId);
+    const poLine = po?.lines.find(line => line.orderItemId === requested.orderItemId);
+    if (!po || !poLine) throw new BrainV2Error(404, 'BRAIN_V2_PURCHASE_TARGET_NOT_FOUND');
+    const lineRoute = poLine.terms.deliveryRoute ?? 'supplier_to_libereal';
+    if (lineRoute !== input.route) {
+      throw new BrainV2Error(409, 'BRAIN_V2_FULFILLMENT_ROUTE_MISMATCH');
+    }
+  }
+  identity.assertCurrent();
+  const dispatchPayload = {
+    requestId: requestKey,
+    route: input.route,
+    lines: input.lines.map(line => ({
+      purchaseOrderId: line.purchaseOrderId,
+      orderItemId: line.orderItemId,
+      quantity: line.quantity,
+    })),
+    carrier: input.carrier,
+    trackingNumber: input.trackingNumber,
+    ...(input.checkPhoneLast4 ? { checkPhoneLast4: input.checkPhoneLast4 } : {}),
+    ...(input.packageLabel ? { packageLabel: input.packageLabel } : {}),
+    occurredAt: input.occurredAt,
+    reference: input.reference,
+    sha256: input.sha256,
+    documentRow: input.documentRow ?? 1,
+  };
+  const preview = await previewDispatchParcel(tx, input.orderId, dispatchPayload, actor);
+  const parcel = await dispatchParcel(tx, input.orderId, dispatchPayload, actor, preview.actionHash);
+  const refreshedOrder = await tx.order.findUniqueOrThrow({ where: { id: input.orderId }, select: { status: true } });
+  const refreshedParcels = await tx.fulfillmentParcel.findMany({ where: { orderId: input.orderId }, select: { id: true } });
+  const newVersion = pricingContentHash({
+    subject: 'fulfillment_dispatch',
+    orderStatus: refreshedOrder.status,
+    purchaseVersions: workspace.orders.map(po => [po.id, po.version]),
+    parcelIds: refreshedParcels.map(row => row.id),
+  });
+  return {
+    result: {
+      action: input.action,
+      subjectId: input.orderId,
+      orderId: input.orderId,
+      status: 'dispatched',
+      parcelId: parcel.id,
+      ...(parcel.shipmentId ? { shipmentId: parcel.shipmentId } : {}),
+      newVersion,
+    },
+    before: { expectedVersion: currentVersion, orderStatus: order.status, parcelCount: parcels.length },
+    after: { parcelId: parcel.id, shipmentId: parcel.shipmentId, route: input.route, carrier: input.carrier, trackingNumber: input.trackingNumber, orderStatus: refreshedOrder.status },
+  };
 }
 
 async function recordManualPurchase(tx: Db, input: Extract<Input, { action: 'purchase.record_offline_or_manual' }>, actor: PurchaseActor,
@@ -500,6 +660,8 @@ export async function executeBrainV2(raw: unknown, identity: BrainV2Identity) {
         case 'order.accept': effect = await acceptOrder(tx, input, actor, identity); break;
         case 'supplier.upsert_contact': effect = await upsertContact(tx, input, actor, identity); break;
         case 'purchase.create_order': effect = await createPurchase(tx, input, actor, identity, auditId); break;
+        case 'purchase.register_order': effect = await registerPurchaseOrder(tx, input, actor, identity, auditId); break;
+        case 'fulfillment.record_dispatch': effect = await recordFulfillmentDispatch(tx, input, actor, identity, auditId); break;
         case 'purchase.record_offline_or_manual': effect = await recordManualPurchase(tx, input, actor, identity, auditId); break;
         case 'user.approve':
         case 'user.reject':

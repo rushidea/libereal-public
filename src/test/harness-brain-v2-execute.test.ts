@@ -58,7 +58,7 @@ describe('Harness Brain V2 execute', () => {
     expect((await submit({ ...action, actorId: f.actor.id })).status).toBe(400);
     expect((await submit({ ...action, amountCents: 1 })).status).toBe(400);
     expect(await result(await submit({ ...action, orderId: 'outside-target-allowlist' }), 403)).toMatchObject({ code: 'BRAIN_V2_TARGET_FORBIDDEN' });
-    for (const highRisk of ['purchase.pay', 'order.refund', 'order.change_price', 'purchase.register_order', 'unknown.action']) {
+    for (const highRisk of ['purchase.pay', 'purchase.approve', 'order.refund', 'order.change_price', 'unknown.action']) {
       expect(await result(await submit({ ...action, action: highRisk, approved: true, yubikey: 'pretend' }), 403))
         .toEqual({ ok: false, code: 'TIER3_YUBIKEY_REQUIRED' });
     }

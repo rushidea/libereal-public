@@ -24,6 +24,7 @@ import type { CustomerOrderLogisticsPayload } from '@/lib/logistics/logistics-vi
 import { LOGISTICS_STAGE_LABELS } from '@/lib/logistics/status-dictionary';
 import type {
   CustomerLogisticsShipment,
+  CustomerLogisticsShipmentItem,
   CustomerTrackingSummary,
   LogisticsDisplayStage,
 } from '@/lib/logistics/types';
@@ -42,6 +43,7 @@ export type InitialShipmentInput = {
   shippedAt?: string | null;
   deliveredAt?: string | null;
   fulfillmentParcel?: { status: string } | null;
+  items?: CustomerLogisticsShipmentItem[];
   tracking?: CustomerTrackingSummary | null;
 };
 
@@ -100,6 +102,7 @@ function normalizeInitialShipments(initial?: ReadonlyArray<InitialShipmentInput>
       carrierLabel,
       trackingMode,
       manualQueryUrl: buildManualQueryUrl(carrierCode, s.trackingNumber),
+      ...(s.items?.length ? { items: s.items } : {}),
       tracking: s.tracking ? { ...s.tracking, nodes: [] } : null,
     };
   });
@@ -279,6 +282,23 @@ export default function OrderLogisticsCard({
                   {shipment.contactName} {shipment.contactPhone || ''}
                 </p>
               )}
+              {shipment.items && shipment.items.length > 0 && (
+                <div className="mt-1.5 rounded-[var(--brand-border-radius)] border border-[var(--brand-color-border)] bg-[var(--brand-color-bg-subtle)] px-2.5 py-2 text-[length:var(--type-meta)]">
+                  <p className={`mb-1 font-medium ${uiSurfaces.textSecondary}`}>包裹内商品清单</p>
+                  <ul className="space-y-0.5 tabular-nums">
+                    {shipment.items.map((item) => (
+                      <li key={item.orderItemId} className={`flex flex-wrap items-baseline justify-between gap-2 ${uiSurfaces.text}`}>
+                        <span className="min-w-0">
+                          {item.catalogNumber && <span className="mr-1.5 font-mono font-medium">{item.catalogNumber}</span>}
+                          <span>{item.name}</span>
+                          {item.spec && <span className={`ml-1.5 ${uiSurfaces.textSecondary}`}>{item.spec}</span>}
+                        </span>
+                        <span className="shrink-0 font-medium">× {item.quantity}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
             </div>
           </div>
         ))}
@@ -416,6 +436,24 @@ export default function OrderLogisticsCard({
               )}
             </div>
           </div>
+
+          {activeShipment.items && activeShipment.items.length > 0 && (
+            <div className="rounded-[var(--brand-border-radius)] border border-[var(--brand-color-border)] bg-[var(--brand-color-bg-subtle)] px-3.5 py-2.5 text-[length:var(--type-meta)]">
+              <p className={`mb-1.5 font-medium ${uiSurfaces.textSecondary}`}>包裹内商品清单</p>
+              <ul className="space-y-1 tabular-nums">
+                {activeShipment.items.map((item) => (
+                  <li key={item.orderItemId} className={`flex flex-wrap items-baseline justify-between gap-2 ${uiSurfaces.text}`}>
+                    <span className="min-w-0">
+                      {item.catalogNumber && <span className="mr-1.5 font-mono font-medium">{item.catalogNumber}</span>}
+                      <span>{item.name}</span>
+                      {item.spec && <span className={`ml-1.5 ${uiSurfaces.textSecondary}`}>{item.spec}</span>}
+                    </span>
+                    <span className="shrink-0 font-medium">× {item.quantity}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
 
           {tracking?.lastSyncAt && (
             <p className={`text-[length:var(--type-meta)] ${uiSurfaces.textSecondary}`}>

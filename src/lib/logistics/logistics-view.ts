@@ -79,6 +79,14 @@ async function loadCustomerShipments(orderId: string): Promise<CustomerLogistics
       shippedAt: true,
       deliveredAt: true,
       fulfillmentParcel: { select: { status: true } },
+      items: {
+        orderBy: { id: 'asc' },
+        select: {
+          orderItemId: true,
+          quantity: true,
+          orderItem: { select: { catalogNumber: true, name: true, metadata: true } },
+        },
+      },
       tracking: {
         include: {
           nodes: { orderBy: [{ acceptTime: 'desc' }, { id: 'desc' }] },
@@ -114,6 +122,24 @@ async function loadCustomerShipments(orderId: string): Promise<CustomerLogistics
       carrierLabel,
       trackingMode,
       manualQueryUrl: buildManualQueryUrl(carrierCode, row.trackingNumber),
+      items: row.items.map((item) => {
+        let spec: string | null = null;
+        if (item.orderItem.metadata) {
+          try {
+            const parsed = JSON.parse(item.orderItem.metadata) as Record<string, unknown>;
+            if (typeof parsed.spec === 'string' && parsed.spec.trim()) spec = parsed.spec.trim();
+          } catch {
+            spec = null;
+          }
+        }
+        return {
+          orderItemId: item.orderItemId,
+          catalogNumber: item.orderItem.catalogNumber ?? '',
+          name: item.orderItem.name,
+          spec,
+          quantity: item.quantity,
+        };
+      }),
       tracking: trackingSummary && row.tracking
         ? {
             ...trackingSummary,

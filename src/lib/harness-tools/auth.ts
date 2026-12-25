@@ -148,6 +148,7 @@ type BrainV2Policy = {
   orderIds?: string[];
   orderExecute?: boolean;
   purchaseExecute?: boolean;
+  fulfillmentExecute?: boolean;
   supplierContactIds?: string[];
   supplierCreate?: boolean;
   userIds?: string[];
@@ -230,11 +231,12 @@ function parseBrainWritePolicy(value: unknown): BrainWritePolicy | null {
 function parseBrainV2Policy(value: unknown): BrainV2Policy | null {
   if (!configFields(value, [
     'actorId', 'inquiryIds', 'inquiryExecute', 'orderIds', 'orderExecute', 'purchaseExecute',
-    'supplierContactIds', 'supplierCreate', 'userIds', 'userReview', 'userFreeze',
+    'fulfillmentExecute', 'supplierContactIds', 'supplierCreate', 'userIds', 'userReview', 'userFreeze',
   ]) || !isMonitorId(value.actorId)) return null;
   if (value.inquiryExecute !== undefined && typeof value.inquiryExecute !== 'boolean') return null;
   if (value.orderExecute !== undefined && typeof value.orderExecute !== 'boolean') return null;
   if (value.purchaseExecute !== undefined && typeof value.purchaseExecute !== 'boolean') return null;
+  if (value.fulfillmentExecute !== undefined && typeof value.fulfillmentExecute !== 'boolean') return null;
   if (value.supplierCreate !== undefined && typeof value.supplierCreate !== 'boolean') return null;
   if (value.userReview !== undefined && typeof value.userReview !== 'boolean') return null;
   if (value.userFreeze !== undefined && typeof value.userFreeze !== 'boolean') return null;
@@ -243,6 +245,7 @@ function parseBrainV2Policy(value: unknown): BrainV2Policy | null {
     inquiryExecute: value.inquiryExecute,
     orderExecute: value.orderExecute,
     purchaseExecute: value.purchaseExecute,
+    fulfillmentExecute: value.fulfillmentExecute,
     supplierCreate: value.supplierCreate,
     userReview: value.userReview,
     userFreeze: value.userFreeze,
@@ -257,6 +260,7 @@ function parseBrainV2Policy(value: unknown): BrainV2Policy | null {
     || policy.orderIds
     || policy.orderExecute
     || policy.purchaseExecute
+    || policy.fulfillmentExecute
     || policy.supplierContactIds
     || policy.supplierCreate
     || policy.userIds
@@ -416,7 +420,7 @@ function parseHarnessToolsConfig(raw: unknown): HarnessToolsConfig | null {
       supplierContactIds: brainV2?.supplierContactIds,
     };
     const dynamicInquiry = brainV2?.inquiryExecute === true;
-    const dynamicOrder = brainV2?.orderExecute === true || brainV2?.purchaseExecute === true;
+    const dynamicOrder = brainV2?.orderExecute === true || brainV2?.purchaseExecute === true || brainV2?.fulfillmentExecute === true;
     if (dynamicInquiry || allowlists.inquiryIds?.length) inquiryWriteRegions.add(region);
     if (dynamicOrder || allowlists.orderIds?.length) orderWriteRegions.add(region);
     hasDynamicInquiryWrites ||= dynamicInquiry;

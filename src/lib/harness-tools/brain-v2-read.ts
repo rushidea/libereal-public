@@ -707,6 +707,25 @@ export function readBrainV2Order(id: string, page: Page) {
         { action: 'purchase.create_order', enabled: purchase.lines.some(line => line.canCreatePurchase) },
         { action: 'purchase.record_offline_or_manual', enabled: purchase.workspace.eligibility.eligible && !order.archivedAt
           && ['confirmed', 'partially_shipped'].includes(order.status), expectedVersion: purchase.expectedVersion },
+        {
+          action: 'purchase.register_order',
+          enabled: !order.archivedAt && ['confirmed', 'partially_shipped'].includes(order.status)
+            && purchase.workspace.orders.some(po => po.status === 'approved' && !po.orderedBefore
+              && po.commitmentState === 'ordinary' && !po.paymentExceptions.some(ex => !ex.postingId)),
+          expectedVersion: purchase.expectedVersion,
+        },
+        {
+          action: 'fulfillment.record_dispatch',
+          enabled: !order.archivedAt && ['confirmed', 'partially_shipped'].includes(order.status)
+            && purchase.workspace.orders.some(po => Boolean(po.orderReceipt?.occurredAt) && po.commitmentState !== 'supplier_cancelled'
+              && po.remaining.some(line => line.quantity > 0)),
+          expectedVersion: pricingContentHash({
+            subject: 'fulfillment_dispatch',
+            orderStatus: order.status,
+            purchaseVersions: purchase.workspace.orders.map(po => [po.id, po.version]),
+            parcelIds: parcels.map(parcel => parcel.id),
+          }),
+        },
       ],
     };
   }, { timeout: 15_000 });
