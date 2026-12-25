@@ -392,6 +392,7 @@ export async function POST(req: NextRequest) {
       addressInstitution,
       customerId,
       customerEmail,
+      shippingFee,
       platformFee,
       transferFee,
     } = body;
@@ -408,7 +409,7 @@ export async function POST(req: NextRequest) {
     if (!normalizedPaymentMethod) {
       return NextResponse.json({ error: '请选择有效的付款方式' }, { status: 400 });
     }
-    const charges = parseAdminOrderCreateCharges({ items, platformFee, transferFee });
+    const charges = parseAdminOrderCreateCharges({ items, shippingFee, platformFee, transferFee });
     if (!charges.ok) {
       return NextResponse.json({ error: charges.error }, { status: 400 });
     }
@@ -481,6 +482,7 @@ export async function POST(req: NextRequest) {
     })));
     const warnings = lineReview.warnings;
     const adjustments = [
+      ...(charges.shippingFee ? [{ type: 'shipping', label: '运费', amount: charges.shippingFee, createdBy: admin.id }] : []),
       ...(charges.platformFee ? [{ type: 'platform_fee', label: '平台服务费', amount: charges.platformFee, createdBy: admin.id }] : []),
       ...(charges.transferFee ? [{ type: 'transfer_fee', label: '转账手续费', amount: charges.transferFee, createdBy: admin.id }] : []),
     ];
@@ -648,6 +650,7 @@ export async function POST(req: NextRequest) {
           adjustmentTotal: created.adjustmentTotal,
           total: created.total,
           paymentMethod: created.paymentMethod,
+          shippingFee: charges.shippingFee,
           platformFee: charges.platformFee,
           transferFee: charges.transferFee,
         },

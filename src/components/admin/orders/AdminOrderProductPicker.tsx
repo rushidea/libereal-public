@@ -16,6 +16,7 @@ export type AdminCatalogVariant = {
   packageType?: string | null;
   salesUnit?: string | null;
   baseQuantity?: number;
+  shippingWeightKg?: number | null;
 };
 
 export type AdminCatalogProduct = {
@@ -25,6 +26,10 @@ export type AdminCatalogProduct = {
   catalogNumber: string;
   spec?: string | null;
   salesUnit?: string | null;
+  category?: string | null;
+  subcategory?: string | null;
+  storageTemp?: string | null;
+  shippingWeightKg?: number | null;
   price: number;
   originalPrice?: number | null;
   promotionalPrice?: number | null;
@@ -45,6 +50,11 @@ export type PickedOrderCatalogLine = {
   catalogNumber: string;
   spec?: string | null;
   unit?: string | null;
+  category?: string | null;
+  subcategory?: string | null;
+  storageTemp?: string | null;
+  shippingWeightKg?: number | null;
+  packageType?: string | null;
   price: number;
   originalPrice?: number | null;
   promotionalPrice?: number | null;
@@ -133,6 +143,11 @@ export function AdminOrderProductPicker({
       catalogNumber: chosenVariant?.catalogNumber || product.catalogNumber,
       spec: chosenVariant?.spec ?? product.spec ?? null,
       unit: chosenVariant?.salesUnit ?? product.salesUnit ?? null,
+      category: product.category ?? null,
+      subcategory: product.subcategory ?? null,
+      storageTemp: product.storageTemp ?? null,
+      shippingWeightKg: chosenVariant?.shippingWeightKg ?? product.shippingWeightKg ?? null,
+      packageType: chosenVariant?.packageType ?? null,
       price,
       originalPrice: chosenVariant?.originalPrice ?? product.originalPrice ?? null,
       promotionalPrice: chosenVariant?.promotionalPrice ?? product.promotionalPrice ?? null,

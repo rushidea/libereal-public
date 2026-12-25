@@ -2,7 +2,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import { requireActiveSession } from '@/lib/session';
 import { prisma } from '@/lib/prisma';
 import { AMBIGUOUS_PRODUCT_CATALOG_NUMBER, assertBrandDiscountPricesCurrent, CustomerUnavailableProductError, discountPricingFailure, getVerifiedInventoryError, verifyAndPriceItems } from '@/lib/pricing';
-import { calculateCheckoutFeeAdjustments } from '@/lib/checkout-fees';
+import { calculateCheckoutSettlementAdjustments } from '@/lib/checkout-fees';
+import { loadShippingItemsMetadata } from '@/lib/checkout-shipping-loader';
 import { isThirdPartyPaymentMethod } from '@/data/payment-methods';
 import { calculateOrderAmounts } from '@/lib/order-domain';
 import { previewPointsRedeem } from '@/lib/points-checkout-service';
@@ -227,6 +228,8 @@ async function post(req: NextRequest, dependencies: UnifiedPreviewDependencies) 
   let body: {
     items?: unknown;
     paymentMethod?: string;
+    addressId?: unknown;
+    addressText?: unknown;
     personalPoints?: unknown;
     groupPoints?: unknown;
     groupId?: unknown;
@@ -372,7 +375,38 @@ async function post(req: NextRequest, dependencies: UnifiedPreviewDependencies) 
     }
 
     const promoDiscountTotalWithCoupon = promoDiscountTotal + (couponAdjustment ? -couponAdjustment.amount : 0);
-    const adjustments = calculateCheckoutFeeAdjustments(priced.verifiedSubtotal - promoDiscountTotalWithCoupon, isThirdPartyPaymentMethod(body.paymentMethod || ''));
+    const netMerchandise = Math.max(0, Math.round((priced.verifiedSubtotal - promoDiscountTotalWithCoupon + Number.EPSILON) * 100) / 100);
+    let resolvedAddressText = typeof body.addressText === 'string' ? body.addressText.trim() : '';
+    if (typeof body.addressId === 'string' && body.addressId.trim() && prisma.address?.findFirst) {
+      const savedAddress = await prisma.address.findFirst({
+        where: { id: body.addressId.trim(), userId: session.user.id as string },
+        select: { address: true },
+      }).catch(() => null);
+      if (savedAddress?.address) resolvedAddressText = savedAddress.address;
+    }
+    const shippingItems = await loadShippingItemsMetadata(
+      dependencies.client,
+      priced.verifiedItems.map((item) => ({
+        productId: item.productId,
+        variantId: item.variantId,
+        quantity: item.quantity,
+        name: item.name,
+        spec: item.spec,
+        salesUnit: item.unit,
+        category: item.category,
+        subcategory: item.subcategory,
+        storageTemp: item.storageTemp,
+        shippingWeightKg: item.shippingWeightKg,
+        packageType: item.packageType,
+      })),
+    );
+    const checkoutSettlement = calculateCheckoutSettlementAdjustments({
+      netMerchandise,
+      isThirdPartyPayment: isThirdPartyPaymentMethod(body.paymentMethod || ''),
+      addressText: resolvedAddressText,
+      items: shippingItems,
+    });
+    const adjustments = checkoutSettlement.adjustments;
     const allAdjustments = [
       ...adjustments,
       ...promoAdjustments,
@@ -471,6 +505,7 @@ async function post(req: NextRequest, dependencies: UnifiedPreviewDependencies) 
       // Keep cart-promotion adjustments in the preview so checkout can explain
       // the authoritative total without recomputing discounts in the browser.
       adjustments: previewAdjustments,
+      shipping: checkoutSettlement.shipping,
       coupon: couponAdjustment,
       couponError,
       couponScopeLabel,

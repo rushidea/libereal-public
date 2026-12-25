@@ -12,7 +12,7 @@ import type { CatalogMeta, CatalogProductImage, CatalogVariant, PricingMode, Pro
 
 const requiredText = { catalogNumber: '货号', name: '产品名称', brand: '品牌' };
 const priceLabels = { originalPrice: '目录价', price: '日常售价', costPrice: '进货价', minimumSalePrice: '最低成交价' };
-const numericLabels = { ...priceLabels, molecularWeight: '分子量 (kDa)', isoelectricPoint: '等电点 (pI)' };
+const numericLabels = { ...priceLabels, shippingWeightKg: '计费重量 (kg)', molecularWeight: '分子量 (kDa)', isoelectricPoint: '等电点 (pI)' };
 const listLabels = { applications: '应用', reactivity: '反应性', filterTags: '筛选标签', pmids: 'PMID' };
 const technicalLabels = {
   leadTime: '货期', storageTemp: '储存温度', storageBuffer: '储存缓冲液', cloneNumber: '克隆号',
@@ -71,7 +71,7 @@ type ProductDraft = TaxDraft & Record<keyof typeof textLabels | keyof typeof num
   hazardous: boolean;
 };
 
-type VariantDraft = TaxDraft & Record<keyof typeof priceLabels | 'catalogNumber' | 'spec' | 'packageType' | 'salesUnit' | 'baseQuantity', string> & {
+type VariantDraft = TaxDraft & Record<keyof typeof priceLabels | 'catalogNumber' | 'spec' | 'packageType' | 'salesUnit' | 'baseQuantity' | 'shippingWeightKg', string> & {
   key: string;
   id?: string;
   isActive: boolean;
@@ -109,7 +109,7 @@ function makeVariantDraft(key: string, variant?: CatalogVariant): VariantDraft {
   return {
     key, id: variant?.id, catalogNumber: variant?.catalogNumber ?? '', spec: variant?.spec ?? '',
     packageType: variant?.packageType ?? '', salesUnit: variant?.salesUnit ?? '',
-    baseQuantity: String(variant?.baseQuantity ?? 1), isActive: variant?.isActive ?? true, removed: false,
+    baseQuantity: String(variant?.baseQuantity ?? 1), shippingWeightKg: String(variant?.shippingWeightKg ?? ''), isActive: variant?.isActive ?? true, removed: false,
     price: String(variant?.price ?? ''), originalPrice: String(variant?.originalPrice ?? ''),
     costTaxBasis: variant?.costTaxBasis ?? '', costVatRate: String(variant?.costVatRate ?? ''),
     costPrice: String(variant?.costPrice ?? ''), minimumSalePrice: String(variant?.minimumSalePrice ?? ''),
@@ -165,6 +165,11 @@ function buildProductPayload(draft: ProductDraft, previous: ProductDraft, varian
     }
     if (variant.baseQuantity !== (before?.baseQuantity ?? '1')) {
       patch.baseQuantity = readNumber(variant.baseQuantity, '最小单位基数', true, true);
+    }
+    if (variant.shippingWeightKg.trim() !== (before?.shippingWeightKg ?? '').trim()) {
+      const weight = readNumber(variant.shippingWeightKg, '计费重量 (kg)');
+      if (weight !== null && weight > 10_000) throw new Error('计费重量 (kg) 须在 0 到 10000 之间。');
+      patch.shippingWeightKg = weight;
     }
     for (const key of priceKeys) {
       const value = variant[key].trim();
@@ -454,7 +459,7 @@ function EditorForm({
                 <button className={uiSurfaces.button} type="button" disabled={locked} onClick={() => patchVariant(variant.key, { removed: false })}>撤销移除</button>
               </div>
             );
-            const variantLabels = { catalogNumber: '规格货号', spec: '规格名称', salesUnit: '销售单位', baseQuantity: '最小单位基数' };
+            const variantLabels = { catalogNumber: '规格货号', spec: '规格名称', salesUnit: '销售单位', baseQuantity: '最小单位基数', shippingWeightKg: '计费重量 (kg)' };
             return (
               <fieldset key={variant.key} disabled={locked} className={`space-y-3 rounded-lg p-4 ${uiSurfaces.toolbar}`}>
                 <legend className={`px-1 text-sm font-semibold ${uiSurfaces.titleText}`}>包装 {index + 1}</legend>
@@ -462,7 +467,10 @@ function EditorForm({
                   {(Object.keys(variantLabels) as Array<keyof typeof variantLabels>).map((key) => (
                     <CatalogField key={key} label={variantLabels[key]}>
                       <input
-                        className={catalogInput} type={key === 'baseQuantity' ? 'number' : 'text'} min={1}
+                        className={catalogInput} type={key === 'baseQuantity' || key === 'shippingWeightKg' ? 'number' : 'text'}
+                        min={key === 'baseQuantity' ? 1 : key === 'shippingWeightKg' ? 0 : undefined}
+                        step={key === 'shippingWeightKg' ? 'any' : undefined}
+                        placeholder={key === 'shippingWeightKg' ? '留空则按规格估算' : undefined}
                         value={variant[key]} onChange={(event) => patchVariant(variant.key, { [key]: event.target.value })}
                       />
                     </CatalogField>
@@ -529,6 +537,7 @@ function EditorForm({
           )}
           <fieldset disabled={locked} className="grid gap-3 sm:grid-cols-2">
             {(Object.keys(technicalLabels) as Array<keyof typeof technicalLabels>).map((key) => textField(key, key === 'storageBuffer' || key === 'productUsage'))}
+            {numberField('shippingWeightKg')}
             {numberField('molecularWeight')}
             {numberField('isoelectricPoint')}
             {listKeys.map((key) => (

@@ -86,7 +86,25 @@ interface PricingPreview {
   adjustmentTotal?: number;
   promotionDiscount: number;
   promotionAdjustments: { label: string; amount: number }[];
-  adjustments: { type: string; amount: number }[];
+  adjustments: { type: string; amount: number; label?: string; reason?: string | null }[];
+  shipping?: {
+    enabled: boolean;
+    fee: number;
+    standardFee: number;
+    zone: string;
+    zoneLabel: string;
+    addressRecognized: boolean;
+    rateLevel: 'free' | 'half' | 'standard';
+    estimatedWeightKg: number;
+    billableWeightKg: number;
+    hasEstimatedWeight: boolean;
+    hasColdChain: boolean;
+    freeThreshold: number;
+    halfRateThreshold: number;
+    shortfallForHalf: number;
+    shortfallForFree: number;
+    reason: string | null;
+  } | null;
   totalBeforePoints?: number;
   total?: number;
   coupon?: {
@@ -148,6 +166,16 @@ export default function OrderCheckoutPage() {
   const [selectedAddressId, setSelectedAddressId] = useState<string | null>(null);
   const [showNewAddress, setShowNewAddress] = useState(false);
   const [newAddress, setNewAddress] = useState({ name: '', phone: '', address: '', institution: '' });
+  const [debouncedNewAddressText, setDebouncedNewAddressText] = useState('');
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setDebouncedNewAddressText(newAddress.address.trim());
+    }, 250);
+    return () => window.clearTimeout(timer);
+  }, [newAddress.address]);
+  const selectedAddressObj = !showNewAddress ? addresses.find((a) => a.id === selectedAddressId) ?? null : null;
+  const activeAddressId = showNewAddress ? null : selectedAddressId;
+  const activeAddressText = showNewAddress ? debouncedNewAddressText : (selectedAddressObj?.address ?? '');
   const [paymentMethod, setPaymentMethod] = useState('');
   const [invoiceTitle, setInvoiceTitle] = useState('');
   const [invoiceTaxId, setInvoiceTaxId] = useState('');
@@ -216,6 +244,8 @@ export default function OrderCheckoutPage() {
     pointsBalance?.dualWallet?.group?.usable ?? false,
     couponCode,
     organizationId,
+    activeAddressId,
+    activeAddressText,
     pricingRefreshNonce,
   ]);
   // Never expose or submit a quote made for another cart, identity, option or checkout input.
@@ -307,6 +337,8 @@ export default function OrderCheckoutPage() {
           items: previewItems,
           promotionPreference: promotionPreference ?? undefined,
           paymentMethod: paymentMethod || undefined,
+          addressId: activeAddressId || undefined,
+          addressText: activeAddressText || undefined,
           pointsMode: 'dual_wallet' as const,
           requestedCashWalletCents: parsedCashWalletCents,
           requestedRebatePoints: parsedRebatePoints,
@@ -320,6 +352,8 @@ export default function OrderCheckoutPage() {
           items: previewItems,
           promotionPreference: promotionPreference ?? undefined,
           paymentMethod: paymentMethod || undefined,
+          addressId: activeAddressId || undefined,
+          addressText: activeAddressText || undefined,
           personalPoints: personalPointsInput,
           groupPoints: groupPointsInput,
           groupId: pointsBalance?.group?.usable ? pointsBalance.group.id : undefined,
@@ -373,7 +407,7 @@ export default function OrderCheckoutPage() {
   }, [spotItems, cartReady, classifiedKey, classificationKey, cartPricingUnavailable, promotionIdentityReady, pricingRequestKey,
     paymentMethod, isDualWalletMode, parsedCashWalletCents, parsedRebatePoints, walletSource, personalPointsInput, groupPointsInput,
     pointsBalance?.group?.id, pointsBalance?.group?.usable, pointsBalance?.dualWallet?.group?.id, pointsBalance?.dualWallet?.group?.usable,
-    couponCode, organizationId, pricingRefreshNonce, promotionPreference]);
+    couponCode, organizationId, activeAddressId, activeAddressText, pricingRefreshNonce, promotionPreference]);
 
   useEffect(() => {
     let cancelled = false;
@@ -422,7 +456,10 @@ export default function OrderCheckoutPage() {
   const spotSubtotal = pricingPreview?.subtotal ?? 0;
 
   const promoDiscount = pricingPreview?.promotionDiscount ?? 0;
-  const platformFee = pricingPreview?.adjustments.find((entry) => entry.type === 'platform_fee')?.amount ?? 0;
+  const shippingInfo = pricingPreview?.shipping ?? null;
+  const shippingFee = pricingPreview?.adjustments.find((entry) => entry.type === 'shipping')?.amount ?? 0;
+  const platformFeeEntry = pricingPreview?.adjustments.find((entry) => entry.type === 'platform_fee');
+  const platformFee = platformFeeEntry?.amount ?? 0;
   const transferFee = pricingPreview?.adjustments.find((entry) => entry.type === 'transfer_fee')?.amount ?? 0;
   const cashWalletDiscount = pricingPreview?.dualWallet
     ? pricingPreview.dualWallet.totals.cashWalletCentsUsed / 100
@@ -1406,19 +1443,49 @@ export default function OrderCheckoutPage() {
                     <span className="text-[var(--brand-color-error-text)]">−{formatPrice(Math.abs(pricingPreview.coupon.amount))}</span>
                   </div>
                 )}
+                {(shippingInfo?.enabled || shippingFee > 0) && (
+                  <div className="space-y-0.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[var(--brand-color-text-secondary)]">运费</span>
+                      <span className={shippingFee === 0 ? 'font-medium text-[var(--brand-color-success-text)]' : 'text-[var(--brand-color-text)]'}>
+                        {shippingFee === 0 ? '免运费' : `+${formatPrice(shippingFee)}`}
+                      </span>
+                    </div>
+                    {shippingInfo?.enabled && (
+                      <p className="text-[length:var(--type-card-meta)] text-[var(--brand-color-text-tertiary)]">
+                        {shippingInfo.reason || `${shippingInfo.zoneLabel} · 约 ${shippingInfo.billableWeightKg} kg`}
+                        {shippingInfo.shortfallForHalf > 0
+                          ? ` · 再购 ${formatPrice(shippingInfo.shortfallForHalf)} 享半价`
+                          : shippingInfo.shortfallForFree > 0
+                            ? ` · 再购 ${formatPrice(shippingInfo.shortfallForFree)} 包邮`
+                            : ''}
+                      </p>
+                    )}
+                    {shippingInfo?.enabled && shippingFee > 0 && shippingInfo.hasEstimatedWeight && (
+                      <p className="text-[length:var(--type-card-meta)] text-[var(--brand-color-text-tertiary)]">
+                        重量按规格估算，大件/超重或特殊冷链以客服复核为准
+                      </p>
+                    )}
+                  </div>
+                )}
                 {platformFee > 0 && (
-                  <>
+                  <div className="space-y-0.5">
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-[var(--brand-color-text-secondary)]">支付服务费</span>
                       <span className="text-[var(--brand-color-text)]">+{formatPrice(platformFee)}</span>
                     </div>
-                    {transferFee > 0 && (
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-[var(--brand-color-text-secondary)]">其他服务费</span>
-                        <span className="text-[var(--brand-color-text)]">+{formatPrice(transferFee)}</span>
-                      </div>
+                    {platformFeeEntry?.reason && (
+                      <p className="text-[length:var(--type-card-meta)] text-[var(--brand-color-text-tertiary)]">
+                        {platformFeeEntry.reason}
+                      </p>
                     )}
-                  </>
+                  </div>
+                )}
+                {transferFee > 0 && (
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[var(--brand-color-text-secondary)]">其他服务费</span>
+                    <span className="text-[var(--brand-color-text)]">+{formatPrice(transferFee)}</span>
+                  </div>
                 )}
                 {pricingPreview?.dualWallet && dualWalletEarnedPoints > 0 && (
                   <div className="flex items-center justify-between gap-2">

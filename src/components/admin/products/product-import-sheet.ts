@@ -12,6 +12,7 @@ const fields = {
   type: ['三级分类', 'type'],
   spec: ['商品规格', '主规格', 'spec'],
   salesUnit: ['销售单位', 'salesUnit'],
+  shippingWeightKg: ['计费重量(kg)', '计费重量', '重量(kg)', 'shippingWeightKg'],
   pricingMode: ['定价模式', 'pricingMode'],
   originalPrice: ['目录价', 'originalPrice'],
   price: ['日常售价', '售价', '日常价', 'price'],
@@ -24,6 +25,7 @@ const fields = {
   variantUnit: ['规格销售单位', 'variantSalesUnit'],
   packageType: ['包装类型', 'packageType'],
   baseQuantity: ['最小单位基数', 'baseQuantity'],
+  variantShippingWeightKg: ['规格计费重量(kg)', '规格重量(kg)', 'variantShippingWeightKg'],
   variantOriginalPrice: ['规格目录价', 'variantOriginalPrice'],
   variantPrice: ['规格日常售价', '规格日常价', 'variantPrice'],
   variantCostPrice: ['规格进货价', 'variantCostPrice'],
@@ -40,6 +42,15 @@ function parseMoney(value: string, label: string): number | undefined {
   const amount = Number(value.replace(/^[¥￥]\s*/, '').replace(/[,，]/g, ''));
   if (!Number.isFinite(amount) || amount < 0) throw new Error(`${label}必须是非负数。`);
   return amount;
+}
+
+function parseWeightKg(value: string, label: string): number | undefined {
+  if (!value) return undefined;
+  const weight = Number(value.replace(/kg$/i, '').replace(/[,，]/g, '').trim());
+  if (!Number.isFinite(weight) || weight < 0 || weight > 10_000) {
+    throw new Error(`${label}须在 0 到 10000 之间。`);
+  }
+  return weight;
 }
 
 function parseTaxBasis(value: string) {
@@ -102,6 +113,7 @@ export function parseProductImportSheet(rows: unknown[][]) {
         name: name || previous?.name || '',
         subBrand: optional('subBrand'), category: optional('category'), subcategory: optional('subcategory'), type: optional('type'),
         spec: optional('spec'), salesUnit: optional('salesUnit'), pricingMode: parseMode(read('pricingMode')),
+        shippingWeightKg: parseWeightKg(read('shippingWeightKg'), fields.shippingWeightKg[0]),
         costTaxBasis: parseTaxBasis(read('costTaxBasis')), costVatRate: parseVatRate(read('costVatRate')),
         price: money('price'), originalPrice: money('originalPrice'), costPrice: money('costPrice'), minimumSalePrice: money('minimumSalePrice'),
       };
@@ -120,7 +132,9 @@ export function parseProductImportSheet(rows: unknown[][]) {
         }
         variant = {
           catalogNumber: variantCatalog, spec: variantSpec, packageType: parsePackageType(read('packageType')),
-          salesUnit: optional('variantUnit'), baseQuantity, price: money('variantPrice'), originalPrice: money('variantOriginalPrice'),
+          salesUnit: optional('variantUnit'), baseQuantity,
+          shippingWeightKg: parseWeightKg(read('variantShippingWeightKg'), fields.variantShippingWeightKg[0]),
+          price: money('variantPrice'), originalPrice: money('variantOriginalPrice'),
           costPrice: money('variantCostPrice'), minimumSalePrice: money('variantMinimumSalePrice'),
         };
       }

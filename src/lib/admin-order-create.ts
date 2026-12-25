@@ -18,7 +18,7 @@ export type AdminOrderCreateLine = {
 };
 
 export type AdminOrderCreateCharges =
-  | { ok: true; platformFee: number; transferFee: number; lines: AdminOrderCreateLine[] }
+  | { ok: true; shippingFee: number; platformFee: number; transferFee: number; lines: AdminOrderCreateLine[] }
   | { ok: false; error: string };
 
 export function adminOrderMoneyMessage(label: string): string {
@@ -53,9 +53,12 @@ export function parsePositiveInteger(value: unknown): number | null {
 
 export function parseAdminOrderCreateCharges(input: {
   items: unknown;
+  shippingFee?: unknown;
   platformFee: unknown;
   transferFee: unknown;
 }): AdminOrderCreateCharges {
+  const shippingFee = readRequiredMoney(input.shippingFee, '运费', 0);
+  if (!shippingFee.ok) return shippingFee;
   const platformFee = readRequiredMoney(input.platformFee, '平台服务费', 0);
   if (!platformFee.ok) return platformFee;
   const transferFee = readRequiredMoney(input.transferFee, '转账手续费', 0);
@@ -83,7 +86,7 @@ export function parseAdminOrderCreateCharges(input: {
     lines.push(price === undefined ? { quantity } : { price, quantity });
   }
 
-  return { ok: true, platformFee: platformFee.value, transferFee: transferFee.value, lines };
+  return { ok: true, shippingFee: shippingFee.value, platformFee: platformFee.value, transferFee: transferFee.value, lines };
 }
 
 /** 计价完成后的单价和数量仍须满足硬规则。返回 null 表示可以继续建单。 */

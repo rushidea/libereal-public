@@ -15,9 +15,11 @@ import {
   ADMIN_PROXY_ORDER_PATH,
   adminProxyOrderErrorMessage,
   buildAdminProxyOrderBody,
-  proxyOrderServiceFees,
+  proxyOrderCheckoutCharges,
   type AdminProxyOrderItem,
 } from '@/data/admin-proxy-order';
+import { parseNonNegativeMoney } from '@/lib/admin-order-create';
+import type { ShippingItemInput } from '@/lib/checkout-shipping';
 import { formatOrderPaymentMethod, ORDER_PAYMENT_METHODS } from '@/data/payment-methods';
 import { uiSurfaces } from '@/lib/ui-surfaces';
 
@@ -44,6 +46,11 @@ interface Customer {
 interface DraftOrderLine extends AdminProxyOrderItem {
   variantId?: string | null;
   unit?: string | null;
+  category?: string | null;
+  subcategory?: string | null;
+  storageTemp?: string | null;
+  shippingWeightKg?: number | null;
+  packageType?: string | null;
   cartKey?: string | null;
   needsPriceResolution?: boolean;
 }
@@ -107,6 +114,7 @@ export default function NewOrderPage() {
   const [showCustomerDropdown, setShowCustomerDropdown] = useState(false);
   const [customerSearch, setCustomerSearch] = useState('');
   const [paymentMethod, setPaymentMethod] = useState('');
+  const [manualShippingInput, setManualShippingInput] = useState<string | null>(null);
   const [draftLines, setDraftLines] = useState<DraftOrderLine[]>(() => buildInitialDraftLines(cartItems));
   const priceResolvedRef = useRef(false);
   const [showPicker, setShowPicker] = useState(false);
@@ -204,8 +212,30 @@ export default function NewOrderPage() {
   const formatPrice = (price: number) =>
     new Intl.NumberFormat('zh-CN', { style: 'currency', currency: 'CNY' }).format(Number.isFinite(price) ? price : 0);
 
-  const { platformFee, transferFee } = proxyOrderServiceFees(paymentMethod, subtotal);
-  const grandTotal = subtotal + platformFee + transferFee;
+  const shippingItems: ShippingItemInput[] = draftLines.map((line) => ({
+    quantity: Number.isInteger(line.quantity) && line.quantity > 0 ? line.quantity : 1,
+    shippingWeightKg: line.shippingWeightKg ?? null,
+    spec: line.spec ?? null,
+    name: line.name,
+    category: line.category ?? null,
+    subcategory: line.subcategory ?? null,
+    salesUnit: line.unit ?? null,
+    packageType: line.packageType ?? null,
+    storageTemp: line.storageTemp ?? null,
+  }));
+  const parsedManualShipping = manualShippingInput === null
+    ? null
+    : parseNonNegativeMoney(manualShippingInput);
+  const manualShippingInvalid = manualShippingInput !== null && parsedManualShipping === null;
+  const charges = proxyOrderCheckoutCharges({
+    paymentMethod,
+    subtotal,
+    addressText: selectedAddress?.address ?? null,
+    items: shippingItems,
+    shippingFeeOverride: parsedManualShipping,
+  });
+  const { shipping, shippingFee, platformFee, transferFee } = charges;
+  const grandTotal = Math.round((subtotal + shippingFee + platformFee + transferFee + Number.EPSILON) * 100) / 100;
 
   function handleCustomerSelect(c: Customer) {
     setSelectedCustomer(c);
@@ -234,6 +264,11 @@ export default function NewOrderPage() {
           catalogNumber: picked.catalogNumber,
           spec: picked.spec ?? null,
           unit: picked.unit ?? null,
+          category: picked.category ?? null,
+          subcategory: picked.subcategory ?? null,
+          storageTemp: picked.storageTemp ?? null,
+          shippingWeightKg: picked.shippingWeightKg ?? null,
+          packageType: picked.packageType ?? null,
           price: picked.price,
           quantity: 1,
           shippedQty: 0,
@@ -247,6 +282,12 @@ export default function NewOrderPage() {
 
   async function submitOrder(stepUpToken?: string) {
     if (!selectedCustomer || !paymentMethod || draftLines.length === 0) return;
+    if (manualShippingInvalid) {
+      const msg = '运费必须是有限、非负、最多两位小数的数字';
+      setError(msg);
+      show(msg, 'error');
+      return;
+    }
     setSubmitting(true);
     setError('');
     setWarnings([]);
@@ -273,6 +314,8 @@ export default function NewOrderPage() {
           customerId: selectedCustomer.id,
           customerEmail: selectedCustomer.email,
           subtotal,
+          shippingItems,
+          shippingFeeOverride: parsedManualShipping,
           address: selectedAddress ? {
             id: selectedAddress.id,
             name: selectedAddress.name,
@@ -598,17 +641,60 @@ export default function NewOrderPage() {
               <dt className="text-[var(--text-secondary)]">商品小计</dt>
               <dd className="text-[var(--text-title)]">{formatPrice(subtotal)}</dd>
             </div>
-            {(platformFee > 0 || transferFee > 0) && (
-              <>
-                <div className="flex justify-between">
-                  <dt className="text-[var(--text-secondary)]">服务费（2%）</dt>
-                  <dd className="text-[var(--brand-color-warning-text)]">+{formatPrice(platformFee)}</dd>
-                </div>
-                <div className="flex justify-between">
-                  <dt className="text-[var(--text-secondary)]">验收费</dt>
-                  <dd className="text-[var(--brand-color-warning-text)]">+{formatPrice(transferFee)}</dd>
-                </div>
-              </>
+            <div className="space-y-1">
+              <div className="flex items-center justify-between gap-3">
+                <dt className="text-[var(--text-secondary)]">
+                  <label htmlFor="admin-proxy-shipping-fee">运费</label>
+                  {manualShippingInput !== null && (
+                    <button
+                      type="button"
+                      onClick={() => setManualShippingInput(null)}
+                      className="ml-2 text-xs text-[var(--text-interactive)] underline"
+                    >
+                      恢复自动估算
+                    </button>
+                  )}
+                </dt>
+                <dd className="flex items-center gap-1">
+                  <span className="text-[var(--text-secondary)]">¥</span>
+                  <input
+                    id="admin-proxy-shipping-fee"
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    aria-label="运费金额"
+                    aria-invalid={manualShippingInvalid}
+                    value={manualShippingInput !== null ? manualShippingInput : String(shippingFee)}
+                    onChange={(event) => setManualShippingInput(event.target.value)}
+                    className={`w-28 px-2 py-1 text-right text-sm tabular-nums ${uiSurfaces.input}`}
+                  />
+                </dd>
+              </div>
+              {manualShippingInvalid ? (
+                <p className="text-right text-xs text-[var(--brand-color-error-text)]">
+                  请输入非负、最多两位小数的运费金额
+                </p>
+              ) : shipping.enabled ? (
+                <p className="text-right text-xs text-[var(--text-secondary)]">
+                  {manualShippingInput !== null
+                    ? `已手动修改（自动估算 ${formatPrice(shipping.fee)}${shipping.reason ? ` · ${shipping.reason}` : ''}）`
+                    : (shipping.reason || `${shipping.zoneLabel} · 约 ${shipping.billableWeightKg} kg`)}
+                </p>
+              ) : manualShippingInput !== null ? (
+                <p className="text-right text-xs text-[var(--text-secondary)]">已手动设定运费</p>
+              ) : null}
+            </div>
+            {platformFee > 0 && (
+              <div className="flex justify-between">
+                <dt className="text-[var(--text-secondary)]">平台服务费</dt>
+                <dd className="text-[var(--brand-color-warning-text)]">+{formatPrice(platformFee)}</dd>
+              </div>
+            )}
+            {transferFee > 0 && (
+              <div className="flex justify-between">
+                <dt className="text-[var(--text-secondary)]">转账手续费</dt>
+                <dd className="text-[var(--brand-color-warning-text)]">+{formatPrice(transferFee)}</dd>
+              </div>
             )}
             <div className="flex justify-between pt-1 text-lg font-bold">
               <dt className="text-[var(--text-title)]">应付合计</dt>
@@ -632,7 +718,7 @@ export default function NewOrderPage() {
         <button
           type="button"
           onClick={() => void submitOrder()}
-          disabled={!selectedCustomer || !paymentMethod || draftLines.length === 0 || submitting}
+          disabled={!selectedCustomer || !paymentMethod || draftLines.length === 0 || submitting || manualShippingInvalid}
           className={`inline-flex flex-1 items-center justify-center gap-2 py-3 text-sm font-semibold disabled:opacity-50 ${uiSurfaces.buttonPrimary} ${workbenchControl}`}
         >
           {submitting

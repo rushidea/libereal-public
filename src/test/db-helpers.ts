@@ -513,6 +513,7 @@ export function getTestDb(): Database.Database {
       loginOnly INTEGER NOT NULL DEFAULT 0,
       leadTime TEXT,
       storageTemp TEXT,
+      shippingWeightKg REAL,
       storageBuffer TEXT,
       expiryDate TEXT,
       lotNumber TEXT,
@@ -567,6 +568,7 @@ export function getTestDb(): Database.Database {
       packageType TEXT,
       salesUnit TEXT,
       baseQuantity INTEGER NOT NULL DEFAULT 1,
+      shippingWeightKg REAL,
       isActive INTEGER NOT NULL DEFAULT 1,
       source TEXT
     );

@@ -66,13 +66,41 @@ describe('admin order money and quantity parsing', () => {
     });
     expect(parsed).toEqual({
       ok: true,
+      shippingFee: 0,
       platformFee: 0,
       transferFee: 0.2,
       lines: [{ price: 100.5, quantity: 2 }, { quantity: 1 }],
     });
+
+    expect(parseAdminOrderCreateCharges({
+      items: [{ name: '抗体A', price: 100, quantity: 1 }],
+      shippingFee: '12.50',
+      platformFee: 0,
+      transferFee: 0,
+    })).toEqual({
+      ok: true,
+      shippingFee: 12.5,
+      platformFee: 0,
+      transferFee: 0,
+      lines: [{ price: 100, quantity: 1 }],
+    });
   });
 
   it('returns a Chinese error for an illegal fee, unit price, or quantity', () => {
+    expect(parseAdminOrderCreateCharges({
+      items: [{ name: '抗体A', price: 10, quantity: 1 }],
+      shippingFee: -5,
+      platformFee: 0,
+      transferFee: 0,
+    })).toEqual({ ok: false, error: adminOrderMoneyMessage('运费') });
+
+    expect(parseAdminOrderCreateCharges({
+      items: [{ name: '抗体A', price: 10, quantity: 1 }],
+      shippingFee: 1.234,
+      platformFee: 0,
+      transferFee: 0,
+    })).toEqual({ ok: false, error: adminOrderMoneyMessage('运费') });
+
     expect(parseAdminOrderCreateCharges({
       items: [{ name: '抗体A', price: 10, quantity: 1 }],
       platformFee: -2,
@@ -111,6 +139,7 @@ describe('admin order money and quantity parsing', () => {
       transferFee: undefined,
     })).toEqual({
       ok: true,
+      shippingFee: 0,
       platformFee: 0,
       transferFee: 0,
       lines: [{ price: 0, quantity: 1 }],

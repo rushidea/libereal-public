@@ -1,4 +1,6 @@
 import { isThirdPartyPaymentMethod } from '@/data/payment-methods';
+import { calculateCheckoutSettlementAdjustments } from '@/lib/checkout-fees';
+import type { ShippingItemInput, ShippingQuote } from '@/lib/checkout-shipping';
 
 export const ADMIN_PROXY_ORDER_PATH = '/api/admin/orders';
 
@@ -32,6 +34,7 @@ export type AdminProxyOrderBody = {
   customerEmail: string;
   platformFee: number;
   transferFee: number;
+  shippingFee: number;
   addressId?: string;
   addressName?: string;
   addressPhone?: string;
@@ -46,13 +49,55 @@ const ADMIN_MFA_ERRORS = new Set([
   '安全验证已失效，请重新验证',
 ]);
 
-export function proxyOrderServiceFees(paymentMethod: string, subtotal: number) {
-  if (!paymentMethod || !isThirdPartyPaymentMethod(paymentMethod)) {
-    return { platformFee: 0, transferFee: 0 };
-  }
+export function proxyOrderCheckoutCharges(input: {
+  paymentMethod: string;
+  subtotal: number;
+  addressText?: string | null;
+  items?: ShippingItemInput[];
+  shippingFeeOverride?: number | null;
+}): {
+  shipping: ShippingQuote;
+  shippingFee: number;
+  platformFee: number;
+  transferFee: number;
+} {
+  const settlement = calculateCheckoutSettlementAdjustments({
+    netMerchandise: Math.max(0, Number.isFinite(input.subtotal) ? input.subtotal : 0),
+    isThirdPartyPayment: isThirdPartyPaymentMethod(input.paymentMethod || ''),
+    addressText: input.addressText,
+    items: input.items,
+    shippingFeeOverride: input.shippingFeeOverride,
+  });
+  const platformFee = settlement.feeAdjustments
+    .filter((adj) => adj.type === 'platform_fee')
+    .reduce((sum, adj) => sum + adj.amount, 0);
+  const transferFee = settlement.feeAdjustments
+    .filter((adj) => adj.type === 'transfer_fee')
+    .reduce((sum, adj) => sum + adj.amount, 0);
   return {
-    platformFee: Math.round(subtotal * 0.02 * 100) / 100,
-    transferFee: 20,
+    shipping: settlement.shipping,
+    shippingFee: settlement.effectiveShippingFee,
+    platformFee: Math.round((platformFee + Number.EPSILON) * 100) / 100,
+    transferFee: Math.round((transferFee + Number.EPSILON) * 100) / 100,
+  };
+}
+
+export function proxyOrderServiceFees(
+  paymentMethod: string,
+  subtotal: number,
+  options?: { addressText?: string | null; items?: ShippingItemInput[]; shippingFeeOverride?: number | null },
+) {
+  const charges = proxyOrderCheckoutCharges({
+    paymentMethod,
+    subtotal,
+    addressText: options?.addressText,
+    items: options?.items,
+    shippingFeeOverride: options?.shippingFeeOverride,
+  });
+  return {
+    shippingFee: charges.shippingFee,
+    platformFee: charges.platformFee,
+    transferFee: charges.transferFee,
   };
 }
 
@@ -62,14 +107,21 @@ export function buildAdminProxyOrderBody(input: {
   customerId?: string;
   customerEmail: string;
   subtotal: number;
+  shippingItems?: ShippingItemInput[];
+  shippingFeeOverride?: number | null;
   address?: AdminProxyOrderAddress | null;
 }): AdminProxyOrderBody {
-  const fees = proxyOrderServiceFees(input.paymentMethod, input.subtotal);
+  const fees = proxyOrderServiceFees(input.paymentMethod, input.subtotal, {
+    addressText: input.address?.address ?? null,
+    items: input.shippingItems,
+    shippingFeeOverride: input.shippingFeeOverride,
+  });
   const body: AdminProxyOrderBody = {
     items: input.items,
     paymentMethod: input.paymentMethod,
     customerId: input.customerId,
     customerEmail: input.customerEmail,
+    shippingFee: fees.shippingFee,
     platformFee: fees.platformFee,
     transferFee: fees.transferFee,
   };

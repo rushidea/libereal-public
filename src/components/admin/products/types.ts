@@ -70,6 +70,7 @@ export type CatalogVariant = Prices & {
   packageType: 'box' | 'case' | 'tier' | null;
   salesUnit: string | null;
   baseQuantity: number;
+  shippingWeightKg?: number | null;
   isActive: boolean;
 };
 
@@ -90,6 +91,7 @@ export type ProductDetail = CatalogProduct & {
   description: string | null;
   leadTime: string | null;
   storageTemp: string | null;
+  shippingWeightKg?: number | null;
   storageBuffer: string | null;
   cloneNumber: string | null;
   purity: string | null;
@@ -168,12 +170,14 @@ export type CatalogImportDraft = {
   subBrand?: string;
   spec?: string;
   salesUnit?: string;
+  shippingWeightKg?: number | null;
   variants: Array<{
     catalogNumber: string;
     spec: string;
     packageType?: CatalogVariant['packageType'];
     salesUnit?: string;
     baseQuantity?: number;
+    shippingWeightKg?: number | null;
     price?: number;
     originalPrice?: number;
     costPrice?: number;

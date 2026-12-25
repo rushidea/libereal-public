@@ -75,6 +75,7 @@ const numberValue = (value: unknown) => typeof value === 'string' && value.trim(
 const nonnegative = z.number().nonnegative();
 const requiredNumber = z.preprocess(numberValue, nonnegative);
 const nullableNumber = z.preprocess(numberValue, nonnegative.nullable());
+const nullableWeightKg = z.preprocess(numberValue, z.number().min(0).max(10_000).nullable());
 const stringList = z.array(text).transform((values) => values.filter(Boolean));
 
 const costVatRateSchema = z.preprocess(numberValue, z.number().min(0).max(1).nullable());
@@ -103,6 +104,7 @@ const newVariant = z.object({
   packageType: z.enum(['box', 'case', 'tier']).nullable().optional(),
   salesUnit: nullableText.optional(),
   baseQuantity: z.preprocess(numberValue, z.int32().min(1)).optional(),
+  shippingWeightKg: nullableWeightKg.optional(),
   isActive: z.boolean().optional(),
 });
 
@@ -142,6 +144,7 @@ const productFields = z.object({
   casNumber: nullableText.optional(),
   leadTime: nullableText.optional(),
   storageTemp: nullableText.optional(),
+  shippingWeightKg: nullableWeightKg.optional(),
   storageBuffer: nullableText.optional(),
   expiryDate: nullableText.optional(),
   lotNumber: nullableText.optional(),

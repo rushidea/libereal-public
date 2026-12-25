@@ -1,5 +1,9 @@
 import { isThirdPartyPaymentMethod, normalizeOrderPaymentMethod, type OrderPaymentMethod } from '@/data/payment-methods';
-import { calculateCheckoutFeeAdjustments } from '@/lib/checkout-fees';
+import {
+  calculateCheckoutFeeAdjustments,
+  calculateCheckoutSettlementAdjustments,
+} from '@/lib/checkout-fees';
+import type { ShippingItemInput, ShippingQuote } from '@/lib/checkout-shipping';
 
 export type CheckoutAdjustment = {
   type: string;
@@ -22,21 +26,56 @@ export function paymentMethodAdjustments(paymentMethod: unknown, netMerchandise:
   return calculateCheckoutFeeAdjustments(netMerchandise, isThirdPartyPaymentMethod(normalized));
 }
 
+export function checkoutSettlementAdjustments(input: {
+  paymentMethod: unknown;
+  netMerchandise: number;
+  addressText?: string | null;
+  items?: ShippingItemInput[];
+  shippingFeeOverride?: number | null;
+}): {
+  shipping: ShippingQuote;
+  effectiveShippingFee: number;
+  shippingAdjustment: CheckoutAdjustment | null;
+  feeAdjustments: CheckoutAdjustment[];
+  adjustments: CheckoutAdjustment[];
+} {
+  const normalized = normalizeOrderPaymentMethod(input.paymentMethod);
+  return calculateCheckoutSettlementAdjustments({
+    netMerchandise: input.netMerchandise,
+    isThirdPartyPayment: normalized ? isThirdPartyPaymentMethod(normalized) : false,
+    addressText: input.addressText,
+    items: input.items,
+    shippingFeeOverride: input.shippingFeeOverride,
+  });
+}
+
 export function describeCheckoutPayable(input: {
   goodsSubtotal: number;
   paymentMethod: unknown;
+  addressText?: string | null;
+  items?: ShippingItemInput[];
   personalPoints?: number;
   groupPoints?: number;
 }) {
   const paymentMethod = normalizeOrderPaymentMethod(input.paymentMethod);
-  const fees = paymentMethod ? paymentMethodAdjustments(paymentMethod, input.goodsSubtotal) : [];
+  const settlement = checkoutSettlementAdjustments({
+    paymentMethod,
+    netMerchandise: input.goodsSubtotal,
+    addressText: input.addressText,
+    items: input.items,
+  });
+  const shippingFee = settlement.effectiveShippingFee;
+  const fees = settlement.feeAdjustments;
   const feeTotal = roundMoney(fees.reduce((sum, fee) => sum + fee.amount, 0));
-  const payableBeforePoints = roundMoney(input.goodsSubtotal + feeTotal);
+  const payableBeforePoints = roundMoney(input.goodsSubtotal + shippingFee + feeTotal);
   const requestedPoints = Math.max(0, Math.floor(input.personalPoints ?? 0)) + Math.max(0, Math.floor(input.groupPoints ?? 0));
   const pointsDiscount = Math.min(requestedPoints, Math.max(0, payableBeforePoints));
   return {
     paymentMethod,
+    shipping: settlement.shipping,
+    shippingFee,
     fees,
+    adjustments: settlement.adjustments,
     payableBeforePoints,
     pointsDiscount,
     payable: roundMoney(payableBeforePoints - pointsDiscount),

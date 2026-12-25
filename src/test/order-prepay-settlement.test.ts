@@ -606,4 +606,47 @@ describe('POST /api/orders/[id]/prepay-settlement', () => {
     expect(await foreign.json()).toMatchObject({ code: 'ORDER_OWNER_REQUIRED' });
     expect(orderRow().total).toBe(300);
   });
+
+  it('preserves admin-created shipping while clearing system-created shipping on prepay update', async () => {
+    const db = getTestDb();
+    seedCoupon(db, { code: 'SAVE10' });
+    const created = await acceptQuote(admin, { paymentMethod: 'alipay' }, 'proxy-shipping-preserve');
+
+    // Admin manually added a ¥25 shipping adjustment (createdBy != null)
+    db.prepare(`
+      INSERT INTO OrderAdjustment (id, orderId, type, label, amount, reason, createdBy, createdAt)
+      VALUES ('adj-admin-ship', ?, 'shipping', '加急冷链运费', 25, '手工调整', 'admin_1', datetime('now'))
+    `).run(created.id);
+    // System-generated shipping adjustment (createdBy IS NULL)
+    db.prepare(`
+      INSERT INTO OrderAdjustment (id, orderId, type, label, amount, reason, createdBy, createdAt)
+      VALUES ('adj-sys-ship', ?, 'shipping', '运费', 12, '江浙沪 · 1 kg · 标准资费', NULL, datetime('now'))
+    `).run(created.id);
+    db.prepare(`UPDATE "Order" SET adjustmentTotal = 37, total = 337 WHERE id = ?`).run(created.id);
+
+    asUser(buyer);
+    const res = await settle(created.id, { couponCode: 'SAVE10' });
+    expect(res.status).toBe(200);
+    // Admin shipping (25) preserved; system shipping (12) removed under public zero-rate policy; coupon (-10) applied => 300 + 25 - 10 = 315
+    const remaining = db.prepare(`SELECT id, type, amount, createdBy FROM OrderAdjustment WHERE orderId = ? ORDER BY type, id`).all(created.id);
+    expect(remaining).toEqual([
+      { id: expect.any(String), type: 'coupon', amount: -10, createdBy: null },
+      { id: 'adj-admin-ship', type: 'shipping', amount: 25, createdBy: 'admin_1' },
+    ]);
+    expect(orderRow().total).toBe(315);
+
+    // Pure system shipping (no admin shipping) is cleared/recomputed under public zero-rate policy
+    db.prepare(`DELETE FROM OrderAdjustment WHERE id = 'adj-admin-ship'`).run();
+    db.prepare(`
+      INSERT INTO OrderAdjustment (id, orderId, type, label, amount, reason, createdBy, createdAt)
+      VALUES ('adj-sys-ship-2', ?, 'shipping', '运费', 20, '普通跨省 · 1 kg · 标准资费', NULL, datetime('now'))
+    `).run(created.id);
+    db.prepare(`UPDATE "Order" SET adjustmentTotal = 10, total = 310 WHERE id = ?`).run(created.id);
+
+    const res2 = await settle(created.id, { couponCode: '' });
+    expect(res2.status).toBe(200);
+    const remaining2 = db.prepare(`SELECT type, amount, createdBy FROM OrderAdjustment WHERE orderId = ? ORDER BY type`).all(created.id);
+    expect(remaining2).toEqual([]);
+    expect(orderRow().total).toBe(300);
+  });
 });

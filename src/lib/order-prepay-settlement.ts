@@ -4,10 +4,11 @@ import { isPostDeliveryPaymentMethod, normalizeOrderPaymentMethod } from '@/data
 import { promotionEngine } from '@/lib/cart-promotions/engine';
 import type { CartLine, CouponRuleConfig } from '@/lib/cart-promotions/types';
 import {
-  paymentMethodAdjustments,
+  checkoutSettlementAdjustments,
   pointsRedeemAdjustment,
   type CheckoutAdjustment,
 } from '@/lib/checkout-payment';
+import { loadShippingItemsMetadata } from '@/lib/checkout-shipping-loader';
 import { couponLineIsInScope, couponPromotionEvidenceForScope, formatCouponScopeLabel, parseCouponScope } from '@/lib/coupon-scope';
 import type { CouponPromotionIdentity } from '@/lib/coupon-scope';
 import type { CouponPromotionPricingEvidence } from '@/lib/pricing';
@@ -115,6 +116,8 @@ type SettlementOrder = Prisma.OrderGetPayload<{
   include: {
     orderItems: true;
     adjustments: true;
+    addressSnapshot: true;
+    inquiry: { select: { address: true } };
     paymentAttempts: { select: { id: true; provider: true; amount: true; status: true } };
   };
 }>;
@@ -291,6 +294,8 @@ async function loadSettlementOrder(db: Db, orderId: string) {
     include: {
       orderItems: { orderBy: { position: 'asc' } },
       adjustments: { orderBy: { createdAt: 'asc' } },
+      addressSnapshot: true,
+      inquiry: { select: { address: true } },
       paymentAttempts: { select: { id: true, provider: true, amount: true, status: true } },
     },
   });
@@ -576,21 +581,49 @@ async function quotePrepayAmounts(
   const paymentMethod = normalizeOrderPaymentMethod(order.paymentMethod);
   if (!paymentMethod) throw new PrepaySettlementError('请选择有效的付款方式', 400, 'PAYMENT_METHOD_INVALID');
   const lineItems = order.orderItems.map((item) => ({ unitPrice: item.unitPrice, quantity: item.quantity }));
+  const hasAdminShipping = order.adjustments.some((adjustment) => adjustment.type === 'shipping' && Boolean(adjustment.createdBy));
   const preserved = order.adjustments
-    .filter((adjustment) => !MUTABLE_ADJUSTMENT_TYPE_SET.has(adjustment.type))
+    .filter((adjustment) => !MUTABLE_ADJUSTMENT_TYPE_SET.has(adjustment.type) && !(adjustment.type === 'shipping' && !adjustment.createdBy))
     .map((adjustment) => ({
       type: adjustment.type,
       label: adjustment.label,
       amount: adjustment.amount,
       reason: adjustment.reason,
     }));
+  const adminShippingTotal = hasAdminShipping
+    ? money(order.adjustments.filter((adjustment) => adjustment.type === 'shipping' && Boolean(adjustment.createdBy)).reduce((sum, adjustment) => sum + adjustment.amount, 0))
+    : null;
   const merchandise = couponAdjustment ? [...preserved, couponAdjustment] : preserved;
-  const platformFeeBase = money(
+  const preservedNonShippingTotal = preserved
+    .filter((adjustment) => !(adjustment.type === 'shipping'))
+    .reduce((sum, adjustment) => sum + adjustment.amount, 0);
+  const netMerchandise = money(Math.max(0,
     lineItems.reduce((sum, item) => sum + item.unitPrice * item.quantity, 0)
-    + preserved.reduce((sum, adjustment) => sum + adjustment.amount, 0)
+    + preservedNonShippingTotal
     + (couponAdjustment?.amount ?? 0),
-  );
-  const prePointsAdjustments = [...paymentMethodAdjustments(paymentMethod, platformFeeBase), ...merchandise];
+  ));
+  const shippingItems = hasAdminShipping
+    ? []
+    : await loadShippingItemsMetadata(
+        db,
+        order.orderItems.map((item) => ({
+          productId: item.productId,
+          metadata: item.metadata,
+          quantity: item.quantity,
+          name: item.name,
+        })),
+      );
+  const settlement = checkoutSettlementAdjustments({
+    paymentMethod,
+    netMerchandise,
+    addressText: order.addressSnapshot?.address ?? order.inquiry?.address ?? '',
+    items: shippingItems,
+    shippingFeeOverride: adminShippingTotal,
+  });
+  const computedAdjustments = hasAdminShipping
+    ? settlement.feeAdjustments
+    : settlement.adjustments;
+  const prePointsAdjustments = [...computedAdjustments, ...merchandise];
   let amountsBeforePoints: { subtotal: number; adjustmentTotal: number; total: number };
   try {
     amountsBeforePoints = calculateOrderAmounts(lineItems, prePointsAdjustments);
@@ -735,21 +768,49 @@ async function quoteDualWalletPrepayAmounts(
     throw new PrepaySettlementError(paymentCompat.error, 400, paymentCompat.code);
   }
   const lineItems = order.orderItems.map((item) => ({ unitPrice: item.unitPrice, quantity: item.quantity }));
+  const hasAdminShipping = order.adjustments.some((adjustment) => adjustment.type === 'shipping' && Boolean(adjustment.createdBy));
   const preserved = order.adjustments
-    .filter((adjustment) => !MUTABLE_ADJUSTMENT_TYPE_SET.has(adjustment.type))
+    .filter((adjustment) => !MUTABLE_ADJUSTMENT_TYPE_SET.has(adjustment.type) && !(adjustment.type === 'shipping' && !adjustment.createdBy))
     .map((adjustment) => ({
       type: adjustment.type,
       label: adjustment.label,
       amount: adjustment.amount,
       reason: adjustment.reason,
     }));
+  const adminShippingTotal = hasAdminShipping
+    ? money(order.adjustments.filter((adjustment) => adjustment.type === 'shipping' && Boolean(adjustment.createdBy)).reduce((sum, adjustment) => sum + adjustment.amount, 0))
+    : null;
   const merchandise = couponAdjustment ? [...preserved, couponAdjustment] : preserved;
-  const platformFeeBase = money(
+  const preservedNonShippingTotal = preserved
+    .filter((adjustment) => !(adjustment.type === 'shipping'))
+    .reduce((sum, adjustment) => sum + adjustment.amount, 0);
+  const netMerchandise = money(Math.max(0,
     lineItems.reduce((sum, item) => sum + item.unitPrice * item.quantity, 0)
-    + preserved.reduce((sum, adjustment) => sum + adjustment.amount, 0)
+    + preservedNonShippingTotal
     + (couponAdjustment?.amount ?? 0),
-  );
-  const prePointsAdjustments = [...paymentMethodAdjustments(paymentMethod, platformFeeBase), ...merchandise];
+  ));
+  const shippingItems = hasAdminShipping
+    ? []
+    : await loadShippingItemsMetadata(
+        db,
+        order.orderItems.map((item) => ({
+          productId: item.productId,
+          metadata: item.metadata,
+          quantity: item.quantity,
+          name: item.name,
+        })),
+      );
+  const settlement = checkoutSettlementAdjustments({
+    paymentMethod,
+    netMerchandise,
+    addressText: order.addressSnapshot?.address ?? order.inquiry?.address ?? '',
+    items: shippingItems,
+    shippingFeeOverride: adminShippingTotal,
+  });
+  const computedAdjustments = hasAdminShipping
+    ? settlement.feeAdjustments
+    : settlement.adjustments;
+  const prePointsAdjustments = [...computedAdjustments, ...merchandise];
   try {
     calculateOrderAmounts(lineItems, prePointsAdjustments);
   } catch (error) {
@@ -1210,10 +1271,20 @@ export async function applyOrderPrepaySettlement(actor: PrepaySettlementActor, o
           pointsAppliedAt: null,
         },
       });
+      const hasAdminShipping = releasedOrder.adjustments.some((adjustment) => adjustment.type === 'shipping' && Boolean(adjustment.createdBy));
       await tx.orderAdjustment.deleteMany({
-        where: { orderId: releasedOrder.id, type: { in: [...MUTABLE_ADJUSTMENT_TYPES] } },
+        where: {
+          orderId: releasedOrder.id,
+          OR: [
+            { type: { in: [...MUTABLE_ADJUSTMENT_TYPES] } },
+            { type: 'shipping', createdBy: null },
+          ],
+        },
       });
-      const mutableAdjustments = quotedDual.adjustments.filter((adjustment) => MUTABLE_ADJUSTMENT_TYPE_SET.has(adjustment.type));
+      const mutableAdjustments = quotedDual.adjustments.filter((adjustment) =>
+        MUTABLE_ADJUSTMENT_TYPE_SET.has(adjustment.type)
+        || (!hasAdminShipping && adjustment.type === 'shipping'),
+      );
       if (mutableAdjustments.length > 0) {
         await tx.orderAdjustment.createMany({
           data: mutableAdjustments.map((adjustment) => ({
@@ -1435,10 +1506,20 @@ export async function applyOrderPrepaySettlement(actor: PrepaySettlementActor, o
         pointsAppliedAt: null,
       },
     });
+    const hasAdminShipping = releasedOrder.adjustments.some((adjustment) => adjustment.type === 'shipping' && Boolean(adjustment.createdBy));
     await tx.orderAdjustment.deleteMany({
-      where: { orderId: releasedOrder.id, type: { in: [...MUTABLE_ADJUSTMENT_TYPES] } },
+      where: {
+        orderId: releasedOrder.id,
+        OR: [
+          { type: { in: [...MUTABLE_ADJUSTMENT_TYPES] } },
+          { type: 'shipping', createdBy: null },
+        ],
+      },
     });
-    const mutableAdjustments = quoted.adjustments.filter((adjustment) => MUTABLE_ADJUSTMENT_TYPE_SET.has(adjustment.type));
+    const mutableAdjustments = quoted.adjustments.filter((adjustment) =>
+      MUTABLE_ADJUSTMENT_TYPE_SET.has(adjustment.type)
+      || (!hasAdminShipping && adjustment.type === 'shipping'),
+    );
     if (mutableAdjustments.length > 0) {
       await tx.orderAdjustment.createMany({
         data: mutableAdjustments.map((adjustment) => ({
