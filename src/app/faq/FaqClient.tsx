@@ -1,10 +1,24 @@
 'use client';
 
 import { useState } from 'react';
-import { ChevronDown, ChevronUp, FlaskConical, Zap, Droplets, Activity, Microscope, Layers, type LucideIcon } from 'lucide-react';
+import Link from 'next/link';
+import {
+  Activity,
+  ChevronDown,
+  ChevronUp,
+  Droplets,
+  FlaskConical,
+  Layers,
+  Mail,
+  Microscope,
+  Zap,
+  type LucideIcon,
+} from 'lucide-react';
 import AdaptiveHeader from '@/components/AdaptiveHeader';
+import Breadcrumb from '@/components/Breadcrumb';
 import MobileBottomNav from '@/components/mobile/MobileBottomNav';
 import SiteFooter from '@/components/SiteFooter';
+import { SERVICE_EMAILS } from '@/data/serviceEmails';
 import { uiSurfaces } from '@/lib/ui-surfaces';
 import type { ExperimentFaqCategory } from '@/data/experiment-faqs';
 
@@ -18,7 +32,8 @@ const categoryIcons: Record<string, LucideIcon> = {
 };
 
 export default function FaqClient({ categories }: { categories: ExperimentFaqCategory[] }) {
-  const [openIdx, setOpenIdx] = useState<Record<number, number | null>>({});
+  const [openIdx, setOpenIdx] = useState<Record<number, number | null>>({ 0: 0 });
+  const [activeCategoryId, setActiveCategoryId] = useState<string>(categories[0]?.id ?? '');
 
   const toggle = (catIdx: number, faqIdx: number) => {
     setOpenIdx((prev) => ({
@@ -31,61 +46,137 @@ export default function FaqClient({ categories }: { categories: ExperimentFaqCat
     <>
       <AdaptiveHeader showNav={true} />
 
-      <div className="min-h-screen libereal-service-page pb-16 lg:pb-0">
-        <main className="max-w-4xl mx-auto px-4 sm:px-6 py-8">
-          <div className="text-center mb-10">
-            <h1 className="text-[var(--brand-color-text)] mb-2 text-[length:var(--type-display-mobile)] sm:text-[length:var(--type-display)] leading-[var(--type-leading-display)] tracking-[var(--type-tracking-display)] font-medium libereal-heading-balance">常见实验问题与解决方案</h1>
-            <p className="text-[length:var(--type-body)] text-[var(--brand-color-text-tertiary)] mt-0.5">覆盖细胞培养、Western Blot、ELISA、流式、IHC、免疫沉淀等常用实验场景</p>
-          </div>
+      <div className={`min-h-screen pb-16 lg:pb-0 ${uiSurfaces.servicePage}`}>
+        <main className="mx-auto max-w-6xl px-4 pb-12 pt-4 sm:px-6">
+          <Breadcrumb
+            items={[
+              { label: '首页', href: '/' },
+              { label: '实验与支持', href: '/support' },
+              { label: '实验常见问题' },
+            ]}
+          />
 
-          <div className="space-y-4">
-            {categories.map(({ id, name, faqs }, catIdx) => {
-              const Icon = categoryIcons[id] ?? FlaskConical;
-              return (
-                <section key={id} aria-labelledby={`faq-${id}`} className={`${uiSurfaces.panel} overflow-hidden`}>
-                  <div className={`flex items-center gap-3 border-b p-4 ${uiSurfaces.border} sm:p-5`}>
-                    <div className={uiSurfaces.iconTile}>
-                      <Icon className="size-5" aria-hidden="true" />
-                    </div>
-                    <h2 id={`faq-${id}`} className="min-w-0 flex-1 text-[var(--brand-color-text)] text-[length:var(--type-card-title)] leading-[var(--type-leading-card-title)] font-medium libereal-heading-balance">{name}</h2>
-                  </div>
-
-                  <div>
-                    {faqs.map(({ q, a }, faqIdx) => {
-                      const open = openIdx[catIdx] === faqIdx;
-                      const answerId = `faq-${id}-answer-${faqIdx}`;
-                      return (
-                        <div key={q} className={`border-b last:border-b-0 ${uiSurfaces.border}`}>
-                          <button
-                            type="button"
-                            aria-expanded={open}
-                            aria-controls={answerId}
-                            onClick={() => toggle(catIdx, faqIdx)}
-                            className={`${uiSurfaces.focusRing} flex min-h-[44px] w-full items-center justify-between gap-3 px-4 py-3 text-left ring-inset transition-colors hover:bg-[var(--brand-color-bg-hover)] sm:px-5`}
-                          >
-                            <span className={`min-w-0 break-words text-[length:var(--type-body)] font-medium ${uiSurfaces.text}`}>{q}</span>
-                            {open
-                              ? <ChevronUp aria-hidden="true" className="size-4 shrink-0" />
-                              : <ChevronDown aria-hidden="true" className="size-4 shrink-0" />
-                            }
-                          </button>
-                          <div id={answerId} className="px-4 pb-4 sm:px-5 sm:pb-5" hidden={!open}>
-                            <p className={`max-w-[68ch] text-[length:var(--type-body)] leading-[1.75] ${uiSurfaces.textSecondary}`}>{a}</p>
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                </section>
-              );
-            })}
-          </div>
-
-          <div className={`mt-8 p-4 text-center ${uiSurfaces.panel} sm:p-6`}>
-            <p className="text-[length:var(--type-body)] text-[var(--brand-color-text-secondary)] leading-relaxed">
-              以上内容为通用实验技巧，具体问题可联系我们的技术支持团队：<br />
-              <a href="mailto:support@libereal.cn" className={`${uiSurfaces.linkButton} ${uiSurfaces.focusRing} inline-flex min-h-[44px] items-center`}>support@libereal.cn</a>
+          <header className="mb-6 border-b border-[var(--brand-color-border)] pb-4 pt-1">
+            <h1 className="libereal-heading-balance text-[length:var(--type-display-mobile)] font-medium leading-[1.15] tracking-[-0.03em] text-[var(--brand-color-text)] sm:text-[length:var(--type-display)]">
+              常见实验问题与解决方案
+            </h1>
+            <p className={`mt-1 text-[length:var(--type-meta)] ${uiSurfaces.mutedText}`}>
+              覆盖细胞培养、Western Blot、ELISA、流式、IHC、免疫沉淀等常用实验场景
             </p>
+          </header>
+
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-[220px_minmax(0,1fr)] lg:items-start">
+            <nav
+              aria-label="实验问题分类"
+              className={`${uiSurfaces.panel} rounded-brand-lg p-2 lg:sticky lg:top-24`}
+            >
+              <ul className="flex flex-wrap gap-1 lg:flex-col">
+                {categories.map(({ id, name }) => {
+                  const Icon = categoryIcons[id] ?? FlaskConical;
+                  const active = activeCategoryId === id;
+                  return (
+                    <li key={id}>
+                      <a
+                        href={`#faq-${id}`}
+                        onClick={() => setActiveCategoryId(id)}
+                        className={`flex min-h-[44px] items-center gap-2.5 rounded-brand px-3 text-[length:var(--type-card-body)] transition-colors ${
+                          active
+                            ? 'bg-[var(--brand-color-primary-light)] font-medium text-[var(--brand-color-text-interactive)]'
+                            : 'text-[var(--brand-color-text-secondary)] hover:bg-[var(--brand-color-bg-hover)] hover:text-[var(--brand-color-text)]'
+                        } ${uiSurfaces.focusRing}`}
+                      >
+                        <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
+                        <span className="truncate">{name}</span>
+                      </a>
+                    </li>
+                  );
+                })}
+              </ul>
+            </nav>
+
+            <div className="min-w-0 space-y-4">
+              {categories.map(({ id, name, faqs }, catIdx) => {
+                const isActive = activeCategoryId === id;
+                return (
+                  <section
+                    key={id}
+                    id={`faq-${id}`}
+                    aria-labelledby={`faq-heading-${id}`}
+                    className={`${uiSurfaces.panel} scroll-mt-24 overflow-hidden rounded-brand-lg`}
+                  >
+                    <div className={`flex flex-wrap items-center justify-between gap-2 border-b px-5 py-4 ${uiSurfaces.border}`}>
+                      <div className="flex items-center gap-2.5">
+                        {isActive && <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--brand-color-primary)]" aria-hidden="true" />}
+                        <h2
+                          id={`faq-heading-${id}`}
+                          className="text-[length:var(--type-section)] font-medium text-[var(--brand-color-text)] libereal-heading-balance"
+                        >
+                          {name}
+                        </h2>
+                      </div>
+                    </div>
+
+                    <div className="divide-y divide-[var(--brand-color-border)]">
+                      {faqs.map(({ q, a }, faqIdx) => {
+                        const open = openIdx[catIdx] === faqIdx;
+                        const answerId = `faq-${id}-answer-${faqIdx}`;
+                        return (
+                          <div key={q} className={open ? 'bg-[var(--surface-muted)]/40' : ''}>
+                            <button
+                              type="button"
+                              aria-expanded={open}
+                              aria-controls={answerId}
+                              onClick={() => {
+                                setActiveCategoryId(id);
+                                toggle(catIdx, faqIdx);
+                              }}
+                              className={`${uiSurfaces.focusRing} flex min-h-[48px] w-full items-center justify-between gap-3 px-5 py-3.5 text-left ring-inset transition-colors hover:bg-[var(--brand-color-bg-hover)]`}
+                            >
+                              <span className={`min-w-0 break-words text-[length:var(--type-body)] font-medium ${uiSurfaces.text}`}>
+                                {q}
+                              </span>
+                              {open ? (
+                                <ChevronUp aria-hidden="true" className="size-4 shrink-0 text-[var(--brand-color-text-interactive)]" />
+                              ) : (
+                                <ChevronDown aria-hidden="true" className="size-4 shrink-0 text-[var(--brand-color-text-secondary)]" />
+                              )}
+                            </button>
+                            <div id={answerId} className="px-5 pb-4" hidden={!open}>
+                              <p className={`max-w-[68ch] text-[length:var(--type-card-body)] leading-[1.75] ${uiSurfaces.textSecondary}`}>
+                                {a}
+                              </p>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </section>
+                );
+              })}
+
+              <section className={`${uiSurfaces.panel} mt-6 flex flex-col gap-3 rounded-brand-lg px-5 py-4 sm:flex-row sm:items-center sm:justify-between`}>
+                <div className="flex items-center gap-3">
+                  <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-brand border border-[var(--brand-color-border)] bg-[var(--surface-muted)] text-[var(--brand-color-text-secondary)]">
+                    <Mail className="h-4 w-4" aria-hidden="true" />
+                  </span>
+                  <div>
+                    <p className={`text-[length:var(--type-card-meta)] ${uiSurfaces.mutedText}`}>技术支持邮箱</p>
+                    <a
+                      href={`mailto:${SERVICE_EMAILS.support}`}
+                      className={`inline-flex min-h-[44px] items-center text-[length:var(--type-body)] font-medium ${uiSurfaces.textInteractive} ${uiSurfaces.textInteractiveHover} ${uiSurfaces.focusRing}`}
+                    >
+                      {SERVICE_EMAILS.support}
+                    </a>
+                  </div>
+                </div>
+                <Link
+                  href="/support"
+                  className={`inline-flex min-h-[44px] shrink-0 items-center justify-center rounded-brand px-4 text-[length:var(--type-button)] font-medium ${uiSurfaces.buttonSecondary} ${uiSurfaces.focusRing}`}
+                >
+                  前往实验与支持
+                </Link>
+              </section>
+            </div>
           </div>
         </main>
       </div>
