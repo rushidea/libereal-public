@@ -135,12 +135,28 @@ function authorization(input: Input, identity: BrainV2Identity) {
   identity.assertCurrent();
   const policy = identity.client.brainV2;
   if (!policy || !identity.client.scopes.includes('harness.brain.v2.execute')) throw new BrainV2Error(403, 'BRAIN_V2_FORBIDDEN');
-  const allowed = 'inquiryId' in input ? policy.inquiryIds?.includes(input.inquiryId)
-    : 'orderId' in input ? policy.orderIds?.includes(input.orderId)
-      : 'userId' in input
-        ? (policy.userIds?.includes(input.userId)
-          || (input.action === 'user.set_freeze' ? Boolean(policy.userFreeze) : Boolean(policy.userReview)))
-        : input.contactId ? policy.supplierContactIds?.includes(input.contactId) : policy.supplierCreate;
+  let allowed: boolean | undefined;
+  switch (input.action) {
+    case 'inquiry.publish_quote':
+      allowed = Boolean(policy.inquiryExecute || policy.inquiryIds?.includes(input.inquiryId));
+      break;
+    case 'order.accept':
+      allowed = Boolean(policy.orderExecute || policy.orderIds?.includes(input.orderId));
+      break;
+    case 'purchase.create_order':
+    case 'purchase.record_offline_or_manual':
+      allowed = Boolean(policy.purchaseExecute || policy.orderIds?.includes(input.orderId));
+      break;
+    case 'user.approve':
+    case 'user.reject':
+    case 'user.set_freeze':
+      allowed = policy.userIds?.includes(input.userId)
+        || (input.action === 'user.set_freeze' ? Boolean(policy.userFreeze) : Boolean(policy.userReview));
+      break;
+    case 'supplier.upsert_contact':
+      allowed = input.contactId ? policy.supplierContactIds?.includes(input.contactId) : policy.supplierCreate;
+      break;
+  }
   if (!allowed) throw new BrainV2Error(403, 'BRAIN_V2_TARGET_FORBIDDEN');
   return policy.actorId;
 }

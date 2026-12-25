@@ -77,40 +77,40 @@ export async function readBrainV2Calendar(input: z.infer<typeof brainV2CalendarQ
         subjectKind: event.subjectKind ?? null, subjectId: event.subjectId ?? null });
     }
     for (const row of receivables) add(row.dueAt, { id: 'receivable:' + row.id, category: 'receivable_due',
-      title: 'Receivable due', amountCents: receivableOutstandingCents(row.amount, row.status, row.order.cashPostings, row.order.total),
+      title: '对公应收账款到期', amountCents: receivableOutstandingCents(row.amount, row.status, row.order.cashPostings, row.order.total),
       counterparty: orderInstitution(row.order),
       subjectKind: 'order', subjectId: row.orderId, adminPath: '/admin/finance' });
     for (const row of credits) add(row.temporaryUntil, { id: 'credit:' + row.id, category: 'receivable_due',
-      title: 'Temporary credit expires', amountCents: cents(row.temporaryLimit),
+      title: '临时授信额度到期', amountCents: cents(row.temporaryLimit),
       counterparty: row.user.institutionName || row.user.institution || '', adminPath: '/admin/finance' });
     for (const row of quotes) add(row.validUntil, { id: 'quote:' + row.id, category: 'quote_sla',
-      title: 'Quote expires', amountCents: cents(row.subtotal), subjectKind: 'inquiry', subjectId: row.inquiryId, adminPath: '/admin/inquiries' });
+      title: '报价单到期', amountCents: cents(row.subtotal), subjectKind: 'inquiry', subjectId: row.inquiryId, adminPath: '/admin/inquiries' });
     for (const row of inquiries) add(new Date(row.createdAt.getTime() + inquirySla), { id: 'inquiry:' + row.id, category: 'quote_sla',
-      title: '48-hour inquiry SLA', counterparty: row.institution || '', subjectKind: 'inquiry', subjectId: row.id, adminPath: '/admin/inquiries' });
+      title: '询价单报价截止（48 小时）', counterparty: row.institution || '', subjectKind: 'inquiry', subjectId: row.id, adminPath: '/admin/inquiries' });
     for (const row of orders) add(row.autoCloseAt, { id: 'order:' + row.id, category: 'content_task',
-      title: 'Order automatically closes', amountCents: cents(row.total), counterparty: orderInstitution(row),
+      title: '超时未付订单自动关闭', amountCents: cents(row.total), counterparty: orderInstitution(row),
       subjectKind: 'order', subjectId: row.id, adminPath: '/admin/orders' });
     for (const row of starts) add(row.startsAt, { id: 'promotion-start:' + row.id, category: 'promotion_window',
-      title: 'Promotion starts', detail: row.name, subjectKind: 'promotion', subjectId: row.id, adminPath: '/admin/promotions' });
+      title: '促销活动开始', detail: row.name, subjectKind: 'promotion', subjectId: row.id, adminPath: '/admin/promotions' });
     for (const row of ends) {
       if (isOpenEndedPromotionEnd(row.endsAt)) continue;
-      add(row.endsAt, { id: 'promotion-end:' + row.id, category: 'promotion_window', title: 'Promotion ends',
+      add(row.endsAt, { id: 'promotion-end:' + row.id, category: 'promotion_window', title: '促销活动结束',
         detail: row.name, subjectKind: 'promotion', subjectId: row.id, adminPath: '/admin/promotions' });
     }
     for (const row of coupons) add(row.validUntil, { id: 'coupon:' + row.id, category: 'promotion_window',
-      title: 'Coupon expires', detail: row.name, subjectKind: 'coupon', subjectId: row.id, adminPath: '/admin/coupons' });
+      title: '优惠券到期', detail: row.name, subjectKind: 'coupon', subjectId: row.id, adminPath: '/admin/coupons' });
     for (const row of followups) add(storedDate(row.nextReviewAt), { id: 'invoice:' + row.id, category: 'invoice_supply',
-      title: 'Invoice follow-up', subjectKind: 'order', subjectId: row.orderId, adminPath: '/admin/finance' });
+      title: '开票与追票跟进', subjectKind: 'order', subjectId: row.orderId, adminPath: '/admin/finance' });
     for (const row of agreements) add(row.validUntil, { id: 'agreement:' + row.id, category: 'invoice_supply',
-      title: 'Supplier agreement expires', detail: row.brandKey, counterparty: row.supplier.name, adminPath: '/admin/purchases' });
+      title: '供应商合作协议到期', detail: row.brandKey, counterparty: row.supplier.name, adminPath: '/admin/purchases' });
     for (const row of inventory) add(row.expiryDate, { id: 'inventory:' + row.id, category: 'invoice_supply',
-      title: 'Inventory batch expires', detail: row.batchNumber, adminPath: '/admin/inventory' });
+      title: '库存批次到期', detail: row.batchNumber, adminPath: '/admin/inventory' });
     for (const row of tasks) add(row.runAt, { id: 'task:' + row.id, category: 'content_task',
       title: ledgerTaskTitles[ledgerTaskCategory(row.type)], subjectKind: 'task', subjectId: row.id, adminPath: '/admin/tasks' });
     for (const article of articles) {
       if (article.status !== 'scheduled' || !article.scheduledDate) continue;
       add(new Date(midnightShanghai(article.scheduledDate)), { id: 'wechat:' + article.slug, category: 'content_task',
-        title: 'WeChat article scheduled', detail: article.title, adminPath: '/admin/wechat-articles' });
+        title: '公众号推文排期发布', detail: article.title, adminPath: '/admin/wechat-articles' });
     }
     events.sort((a, b) => a.timestamp.localeCompare(b.timestamp) || a.id.localeCompare(b.id));
     return {

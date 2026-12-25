@@ -21,12 +21,12 @@ export function isLedgerDate(value: string) {
 export const openReceivable = { status: { in: ['open', 'overdue'] } };
 export const ledgerTaskStatuses = ['pending', 'running', 'awaiting_human', 'order_ready', 'failed'];
 export const ledgerTaskTitles = {
-  delivery: 'Message or reminder delivery',
-  mail: 'Supplier mail review',
-  inquiry: 'Inquiry review',
-  order_purchase: 'Order or purchase task',
-  finance_after_sale: 'Finance or after-sales review',
-  system: 'System task',
+  delivery: '发送消息与催办提醒',
+  mail: '供应商来信复核',
+  inquiry: '复核询价与报价',
+  order_purchase: '订单与采购待办',
+  finance_after_sale: '财务与售后复核',
+  system: '后台系统任务',
 };
 
 export function ledgerTaskCategory(type: string): keyof typeof ledgerTaskTitles {
