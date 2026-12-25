@@ -7,7 +7,7 @@ import { orderItemView } from '@/lib/commerce-records';
 import { isAdminEmail } from '@/lib/auth-helpers';
 import { userSearch } from '@/lib/admin-user-query';
 import { creditLimitForAccount, evaluatePostDeliveryCredit, retentionProgress, spend24mByUser } from '@/lib/customer-credit';
-import { invoiceStatus } from '@/lib/finance-workspace';
+import { type FinanceWorkspace, invoiceStatus } from '@/lib/finance-workspace';
 import { hasEncryptedInvoiceFile } from '@/lib/invoice-storage';
 import { ORDER_APPROVAL_INCLUDE, merchantOrderApprovalPreview } from '@/lib/order-approval';
 import { jsonObject } from '@/lib/order-catalog-repricing';
@@ -23,6 +23,36 @@ import { previewMerchantApprovalForHarness } from './business-order-pricing';
 import { previewInquiryQuoteForHarness } from './inquiry-tools-service';
 import { brainV2BrandId, brainV2Id, brainV2PageNumber, brainV2Pagination, brainV2QueryText, BrainV2Error } from './brain-v2-route';
 import { brainV2Privacy } from './brain-v2-redaction';
+
+export function computeCustomerInvoiceEligibility(financeView: FinanceWorkspace, asOfMs = Date.now()) {
+  const eligibleExistingPlans = Number.isFinite(asOfMs)
+    ? financeView.invoicePlans.filter(p =>
+        p.side === 'customer'
+        && !p.closed
+        && p.readyAt !== null
+        && Number.isFinite(Date.parse(p.readyAt))
+        && Date.parse(p.readyAt) <= asOfMs
+        && (p.issuableCents ?? 0) > 0)
+    : [];
+  const maxExistingPlanIssuableCents = eligibleExistingPlans.reduce((max, p) => Math.max(max, p.issuableCents ?? 0), 0);
+  const newPlanScopeId = financeView.customerInvoiceScopes.length === 1 && financeView.principalCents === 0
+    ? financeView.customerInvoiceScopes[0].id
+    : null;
+  const plannedUnscoped = financeView.invoicePlans
+    .filter(p => p.side === 'customer' && p.invoiceScopeId === null)
+    .reduce((sum, p) => sum + p.usedCents + p.scheduledRemainingCents, 0);
+  const newPlanRoomCents = newPlanScopeId !== null
+    ? Math.max(0, financeView.customerInvoiceScopes[0]?.roomCents ?? 0)
+    : Math.max(0, financeView.principalCents - plannedUnscoped);
+  const remainingInvoiceableCents = Math.max(maxExistingPlanIssuableCents, newPlanRoomCents);
+  return {
+    eligibleExistingPlans,
+    maxExistingPlanIssuableCents,
+    newPlanScopeId,
+    newPlanRoomCents,
+    remainingInvoiceableCents,
+  };
+}
 
 const NEGATIVE_CREDIT_TERMS_RE = /(?:(?:不|非|无|拒|暂停|取消)(?:支持|允许|接受|适用)?\s*(?:月结|账期|货到付款|签收后付款))|预付|款到发货|先款后货/;
 const POSITIVE_CREDIT_TERMS_RE = /月结|账期|货到付款|签收后付款/;
@@ -891,12 +921,7 @@ export function readBrainV2Order(id: string, page: Page) {
     const customerInvoicedCents = financeView.invoicePlans
       .filter(p => p.side === 'customer')
       .reduce((sum, p) => sum + p.usedCents, 0);
-    const singleZeroPrincipalScope = financeView.customerInvoiceScopes.length === 1 && financeView.principalCents === 0
-      ? financeView.customerInvoiceScopes[0]
-      : null;
-    const customerRemainingInvoiceableCents = singleZeroPrincipalScope
-      ? Math.max(0, singleZeroPrincipalScope.roomCents ?? 0)
-      : Math.max(0, financeView.principalCents - customerInvoicedCents);
+    const customerRemainingInvoiceableCents = computeCustomerInvoiceEligibility(financeView).remainingInvoiceableCents;
     const financePurchases = financeView.purchases.map(po => ({
       id: po.id,
       status: po.agreedCents === null ? 'review' : po.pendingInvoiceCents === 0 && po.reconciled ? 'reconciled' : 'open',

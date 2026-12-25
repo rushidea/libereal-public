@@ -5,6 +5,8 @@ import path from 'node:path';
 import { NextRequest } from 'next/server';
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { sha256Hex } from '@/lib/harness-tools/auth';
+import { computeCustomerInvoiceEligibility } from '@/lib/harness-tools/brain-v2-read';
+import type { FinanceWorkspace } from '@/lib/finance-workspace';
 import { saveEncryptedInvoiceFile } from '@/lib/invoice-storage';
 import { prisma } from '@/lib/prisma';
 import { closeTestDb, getTestDb } from './db-helpers';
@@ -1096,6 +1098,9 @@ describe('Harness Stage 1B-4A: Tier-3 YubiKey, Finance, Warehouse & After-Sale',
       expectedVersion: stockAccepted.data.fulfillmentWarehouseVersion,
     }, 200);
     expect(stockDispatch.data.status).toBe('dispatched');
+    expect(typeof stockDispatch.data.stockShipmentId).toBe('string');
+    const persistedStockShipment = await prisma.shipment.findUnique({ where: { id: stockDispatch.data.stockShipmentId } });
+    expect(persistedStockShipment?.trackingNumber).toBe('JD-STOCK-3A-01');
     const stockReplay = await execV2({
       action: 'fulfillment.dispatch_from_warehouse',
       orderId: stockOrderId,
@@ -1291,6 +1296,9 @@ describe('Harness Stage 1B-4A: Tier-3 YubiKey, Finance, Warehouse & After-Sale',
     );
     expect(reuploaded.data.alreadyStored).toBe(true);
     expect(await prisma.notification.count({ where: { type: 'invoice_issued' } })).toBe(1);
+    expect(await prisma.auditLog.count({
+      where: { action: 'harness.brain.v2.invoice_uploaded', targetId: invoiceId },
+    })).toBe(1);
 
     // Verify encrypted bytes on disk are ciphertext (not plaintext PDF magic)
     const encFile = path.join(tmpInvoiceDir, `${pdfSha256}.pdf.enc`);
@@ -2060,7 +2068,7 @@ describe('Harness Stage 1B-4A: Tier-3 YubiKey, Finance, Warehouse & After-Sale',
     }, 200);
     const inv10Id = inv10Res.data.invoiceId as string;
 
-    // Truncated PDF without %%EOF is rejected 400
+    // Truncated PDF without %%EOF or with interrupted incremental update is rejected 400
     await parseJson(
       await uploadInvoicePOST(
         v2Request(`invoices/${inv10Id}/upload`, {
@@ -2071,8 +2079,22 @@ describe('Harness Stage 1B-4A: Tier-3 YubiKey, Finance, Warehouse & After-Sale',
       ),
       400,
     );
+    await parseJson(
+      await uploadInvoicePOST(
+        v2Request(`invoices/${inv10Id}/upload`, {
+          credential: 'execute',
+          body: {
+            orderId: fixture.orderId,
+            ext: 'pdf',
+            contentBase64: Buffer.from('%PDF-1.7\n1 0 obj\n<<>>\nendobj\n%%EOF\n10 0 obj\n<< /Interrupted', 'utf8').toString('base64'),
+          },
+        }),
+        { params: Promise.resolve({ invoiceId: inv10Id }) },
+      ),
+      400,
+    );
 
-    // Fake ZIP mentioning "ofd.xml" only inside data bytes (valid EOCD + central directory lists "dum.txt") is rejected 400
+    // Fake ZIP mentioning "ofd.xml" only inside data bytes, 1-byte truncated local payload with adjusted CD offset, or CRC mismatch -> 400
     const spoofedOfd = Buffer.from(
       makeMinimalValidOfdBuffer('spoofed-body:ofd.xml').toString('latin1').replaceAll('OFD.xml', 'dum.txt'),
       'latin1',
@@ -2082,6 +2104,38 @@ describe('Harness Stage 1B-4A: Tier-3 YubiKey, Finance, Warehouse & After-Sale',
         v2Request(`invoices/${inv10Id}/upload`, {
           credential: 'execute',
           body: { orderId: fixture.orderId, ext: 'ofd', contentBase64: spoofedOfd.toString('base64') },
+        }),
+        { params: Promise.resolve({ invoiceId: inv10Id }) },
+      ),
+      400,
+    );
+    const validOfd = makeMinimalValidOfdBuffer();
+    const ofdCdOffset = validOfd.readUInt32LE(validOfd.length - 6);
+    const truncatedOfd = Buffer.concat([
+      validOfd.subarray(0, ofdCdOffset - 1),
+      validOfd.subarray(ofdCdOffset),
+    ]);
+    truncatedOfd.writeUInt32LE(ofdCdOffset - 1, truncatedOfd.length - 6);
+    await parseJson(
+      await uploadInvoicePOST(
+        v2Request(`invoices/${inv10Id}/upload`, {
+          credential: 'execute',
+          body: { orderId: fixture.orderId, ext: 'ofd', contentBase64: truncatedOfd.toString('base64') },
+        }),
+        { params: Promise.resolve({ invoiceId: inv10Id }) },
+      ),
+      400,
+    );
+    const badCrcOfd = makeMinimalValidOfdBuffer();
+    const lfhCrc = badCrcOfd.readUInt32LE(14) ^ 0x000000ff;
+    badCrcOfd.writeUInt32LE(lfhCrc >>> 0, 14);
+    const cdStart = badCrcOfd.readUInt32LE(badCrcOfd.length - 6);
+    badCrcOfd.writeUInt32LE(lfhCrc >>> 0, cdStart + 16);
+    await parseJson(
+      await uploadInvoicePOST(
+        v2Request(`invoices/${inv10Id}/upload`, {
+          credential: 'execute',
+          body: { orderId: fixture.orderId, ext: 'ofd', contentBase64: badCrcOfd.toString('base64') },
         }),
         { params: Promise.resolve({ invoiceId: inv10Id }) },
       ),
@@ -2188,7 +2242,7 @@ describe('Harness Stage 1B-4A: Tier-3 YubiKey, Finance, Warehouse & After-Sale',
       expectedVersion: (await readV2Order()).data.procurement.purchaseOrders.rows[0].version,
     }, 200);
     const disp1Ver = (await readV2Order()).data.availableActions.find((a: { action: string }) => a.action === 'fulfillment.record_dispatch').expectedVersion;
-    await execV2({
+    const disp1 = await execV2({
       action: 'fulfillment.record_dispatch',
       orderId: fixture.orderId,
       route: 'supplier_to_libereal',
@@ -2202,6 +2256,7 @@ describe('Harness Stage 1B-4A: Tier-3 YubiKey, Finance, Warehouse & After-Sale',
       expectedVersion: disp1Ver,
     }, 200);
     const disp2Ver = (await readV2Order()).data.availableActions.find((a: { action: string }) => a.action === 'fulfillment.record_dispatch').expectedVersion;
+    expect(disp1.data.newVersion).toBe(disp2Ver);
     const disp2 = await execV2({
       action: 'fulfillment.record_dispatch',
       orderId: fixture.orderId,
@@ -2215,7 +2270,217 @@ describe('Harness Stage 1B-4A: Tier-3 YubiKey, Finance, Warehouse & After-Sale',
       idempotencyKey: 'wb-mp-2',
       expectedVersion: disp2Ver,
     }, 200);
+    const afterDisp2Ver = (await readV2Order()).data.availableActions.find((a: { action: string }) => a.action === 'fulfillment.record_dispatch')?.expectedVersion;
+    if (afterDisp2Ver) {
+      expect(disp2.data.newVersion).toBe(afterDisp2Ver);
+    }
     expect(disp2.data.status).toBe('dispatched');
     expect((await readV2Order()).data.fulfillment.parcels.rows).toHaveLength(2);
+  });
+
+  it('covers Round 3 regressions: computeCustomerInvoiceEligibility alignment, stockLines batchId conflict check, and sequential/concurrent upload invariants', async () => {
+    const nowIso = new Date().toISOString();
+    const pastIso = new Date(Date.now() - 60_000).toISOString();
+    const makeFinanceView = (overrides: {
+      principalCents: number;
+      scopes?: Array<{ id: string; roomCents: number | null }>;
+      plans?: Array<{
+        id: string;
+        side?: 'customer' | 'supplier';
+        closed?: boolean;
+        readyAt?: string | null;
+        issuableCents?: number | null;
+        usedCents?: number;
+        scheduledRemainingCents?: number;
+        invoiceScopeId?: string | null;
+      }>;
+    }) => ({
+      principalCents: overrides.principalCents,
+      customerInvoiceScopes: (overrides.scopes ?? []).map(s => ({ id: s.id, roomCents: s.roomCents })),
+      invoicePlans: (overrides.plans ?? []).map(p => ({
+        id: p.id,
+        side: p.side ?? 'customer',
+        closed: p.closed ?? false,
+        readyAt: p.readyAt !== undefined ? p.readyAt : pastIso,
+        issuableCents: p.issuableCents ?? 0,
+        usedCents: p.usedCents ?? 0,
+        scheduledRemainingCents: p.scheduledRemainingCents ?? 0,
+        invoiceScopeId: p.invoiceScopeId ?? null,
+      })),
+    }) as unknown as FinanceWorkspace;
+
+    // Scenario 1: zero principal, one scope with 2,000 room -> 2,000
+    expect(computeCustomerInvoiceEligibility(makeFinanceView({
+      principalCents: 0,
+      scopes: [{ id: 'sc-1', roomCents: 2000 }],
+    }), Date.parse(nowIso)).remainingInvoiceableCents).toBe(2000);
+
+    // Scenario 2: zero principal, one scope 0 room, existing plan with 1,000 issuable -> 1,000
+    expect(computeCustomerInvoiceEligibility(makeFinanceView({
+      principalCents: 0,
+      scopes: [{ id: 'sc-1', roomCents: 0 }],
+      plans: [{ id: 'pl-1', issuableCents: 1000, invoiceScopeId: 'sc-1' }],
+    }), Date.parse(nowIso)).remainingInvoiceableCents).toBe(1000);
+
+    // Scenario 3: zero principal, two scopes, existing plan with 1,000 issuable -> 1,000
+    expect(computeCustomerInvoiceEligibility(makeFinanceView({
+      principalCents: 0,
+      scopes: [{ id: 'sc-1', roomCents: 1000 }, { id: 'sc-2', roomCents: 1000 }],
+      plans: [{ id: 'pl-1', issuableCents: 1000, invoiceScopeId: 'sc-1' }],
+    }), Date.parse(nowIso)).remainingInvoiceableCents).toBe(1000);
+
+    // Scenario 4: principal 2,000, used 1,000, scheduled 1,000, none issuable -> 0
+    expect(computeCustomerInvoiceEligibility(makeFinanceView({
+      principalCents: 2000,
+      plans: [{ id: 'pl-1', issuableCents: 0, usedCents: 1000, scheduledRemainingCents: 1000, readyAt: null }],
+    }), Date.parse(nowIso)).remainingInvoiceableCents).toBe(0);
+
+    // Concurrent/sequential upload dedupe + stockLines batchId conflict rejection
+    const { orderAfterAccept } = await setupQuotedAndAcceptedOrder();
+    await tier3WithYubiKey({
+      action: 'finance.record_cash_posting',
+      orderId: fixture.orderId,
+      amountCents: 20000,
+      payerName: fixture.institution,
+      bankTrace: 'TRACE-R3-REG',
+      occurredAt: nowIso,
+      reference: 'BANK-R3-REG',
+      sha256: sha256Hex('bank-r3-reg'),
+      idempotencyKey: 'cash-r3-reg',
+      expectedVersion: orderAfterAccept.data.financeExpectedVersion,
+    }, 200);
+
+    const pdf = Buffer.from('%PDF-1.7\n1 0 obj\n<<>>\nendobj\n%%EOF\n', 'utf8');
+    const pdfHash = createHash('sha256').update(pdf).digest('hex');
+    const invRes = await tier3WithYubiKey({
+      action: 'finance.record_customer_invoice',
+      orderId: fixture.orderId,
+      number: 'R3-INV-001',
+      issuer: 'Libereal Bio',
+      recipient: fixture.institution,
+      grossCents: 10000,
+      amountCents: 10000,
+      issuedAt: nowIso,
+      reference: 'INV-R3-001',
+      sha256: pdfHash,
+      idempotencyKey: 'inv-r3-001',
+      expectedVersion: (await readV2Order()).data.financeExpectedVersion,
+    }, 200);
+    const r3InvId = invRes.data.invoiceId as string;
+
+    const [upA, upB] = await Promise.all([
+      uploadInvoicePOST(
+        v2Request(`invoices/${r3InvId}/upload`, {
+          credential: 'execute',
+          body: { orderId: fixture.orderId, ext: 'pdf', contentBase64: pdf.toString('base64') },
+        }),
+        { params: Promise.resolve({ invoiceId: r3InvId }) },
+      ),
+      uploadInvoicePOST(
+        v2Request(`invoices/${r3InvId}/upload`, {
+          credential: 'execute',
+          body: { orderId: fixture.orderId, ext: 'pdf', contentBase64: pdf.toString('base64') },
+        }),
+        { params: Promise.resolve({ invoiceId: r3InvId }) },
+      ),
+    ]);
+    expect([200, 409, 500].includes(upA.status)).toBe(true);
+    expect([upA.status, upB.status].some(s => s === 200)).toBe(true);
+    expect(await prisma.notification.count({ where: { type: 'invoice_issued', linkUrl: `/account/orders/${fixture.orderId}` } })).toBe(1);
+    expect(await prisma.auditLog.count({ where: { action: 'harness.brain.v2.invoice_uploaded', targetId: r3InvId } })).toBe(1);
+
+    // stockLines evidence comparison rejects conflicting requested batchId for same sha256
+    const stockBrandR3 = await prisma.brand.create({ data: { id: 'synthetic-stock-brand-r3', name: 'Synthetic Stock Brand R3' } });
+    const stockProductR3 = await prisma.product.create({
+      data: {
+        id: 'synthetic-stock-product-r3',
+        brandRecordId: stockBrandR3.id,
+        brand: stockBrandR3.name,
+        catalogNumber: 'SYNTH-STOCK-R3',
+        name: 'Synthetic In-Stock Reagent R3',
+        category: 'Synthetic materials',
+        price: 100,
+        originalPrice: 100,
+        costPrice: 25,
+        stockQuantity: 10,
+      },
+    });
+    const acc = await prisma.inventoryAccount.create({
+      data: {
+        productId: stockProductR3.id,
+        stockMode: 'own_only',
+        supplierStatus: 'out_of_stock',
+        actualQuantity: 10,
+        availableQuantity: 10,
+        reservedQuantity: 0,
+      },
+    });
+    const batchA = await prisma.inventoryBatch.create({
+      data: { inventoryAccountId: acc.id, batchNumber: 'BATCH-R3-A', quantity: 5, reservedQuantity: 0 },
+    });
+    const batchB = await prisma.inventoryBatch.create({
+      data: { inventoryAccountId: acc.id, batchNumber: 'BATCH-R3-B', quantity: 5, reservedQuantity: 0 },
+    });
+    const stockOrderIdR3 = 'ORD-20261101-STOCK';
+    const stockItemIdR3 = 'synthetic-stock-item-r3';
+    await prisma.order.create({
+      data: {
+        id: stockOrderIdR3,
+        customerId: fixture.customer.id,
+        email: fixture.customer.email,
+        status: 'pending',
+        paymentMethod: 'bank_transfer',
+        subtotal: 200,
+        total: 200,
+        organizationId: fixture.organizationId,
+        ownerScope: 'organization',
+        addressSnapshot: { create: { name: fixture.customer.name, phone: '010-5550123', address: 'Lab R3', institution: fixture.institution } },
+        orderItems: {
+          create: {
+            id: stockItemIdR3,
+            position: 0,
+            productId: stockProductR3.id,
+            catalogNumber: stockProductR3.catalogNumber,
+            name: stockProductR3.name,
+            brand: stockBrandR3.name,
+            unitPrice: 100,
+            quantity: 2,
+          },
+        },
+      },
+    });
+    await execV2({
+      action: 'order.accept',
+      orderId: stockOrderIdR3,
+      idempotencyKey: 'accept-stock-r3',
+      expectedVersion: (await readV2Order(stockOrderIdR3)).data.expectedVersion,
+    }, 200);
+    const whVer1 = (await readV2Order(stockOrderIdR3)).data.fulfillmentWarehouseVersion;
+    await execV2({
+      action: 'fulfillment.dispatch_from_warehouse',
+      orderId: stockOrderIdR3,
+      stockLines: [{ orderItemId: stockItemIdR3, quantity: 1, batchId: batchA.id }],
+      carrier: 'SF Express',
+      trackingNumber: 'SF-R3-BATCH',
+      occurredAt: nowIso,
+      reference: 'WH-R3-BATCH',
+      sha256: sha256Hex('wh-r3-batch-evidence'),
+      idempotencyKey: 'wh-r3-batch-1',
+      expectedVersion: whVer1,
+    }, 200);
+    const whVer2 = (await readV2Order(stockOrderIdR3)).data.fulfillmentWarehouseVersion;
+    const batchConflict = await execV2({
+      action: 'fulfillment.dispatch_from_warehouse',
+      orderId: stockOrderIdR3,
+      stockLines: [{ orderItemId: stockItemIdR3, quantity: 1, batchId: batchB.id }],
+      carrier: 'SF Express',
+      trackingNumber: 'SF-R3-BATCH',
+      occurredAt: nowIso,
+      reference: 'WH-R3-BATCH-2',
+      sha256: sha256Hex('wh-r3-batch-evidence'),
+      idempotencyKey: 'wh-r3-batch-2',
+      expectedVersion: whVer2,
+    }, 409);
+    expect(batchConflict.code).toBe('BRAIN_V2_DUPLICATE_DISPATCH_EVIDENCE');
   });
 });

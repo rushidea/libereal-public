@@ -1,6 +1,7 @@
 import { createCipheriv, createDecipheriv, createHash, createHmac, randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
+import { crc32, inflateRawSync } from 'node:zlib';
 
 export const MAX_INVOICE_FILE_BYTES = 10 * 1024 * 1024;
 export const INVOICE_FILE_EXTENSIONS = ['pdf', 'ofd'] as const;
@@ -9,9 +10,14 @@ export type InvoiceFileExt = (typeof INVOICE_FILE_EXTENSIONS)[number];
 const SHA256_RE = /^[a-f0-9]{64}$/;
 const PDF_MAGIC = Buffer.from('%PDF-', 'ascii');
 const PDF_EOF_MARKER = Buffer.from('%%EOF', 'ascii');
+const PDF_TRAILING_WHITESPACE = new Set([0x09, 0x0a, 0x0d, 0x20]);
+const PDF_PRE_EOF_DELIMITERS = new Set([0x09, 0x0a, 0x0d, 0x20, 0x3e, 0x5d]);
 const ZIP_MAGIC = Buffer.from([0x50, 0x4b, 0x03, 0x04]);
+const ZIP_LFH_SIG = 0x04034b50;
 const ZIP_CD_SIG = 0x02014b50;
 const ZIP_EOCD_SIG = 0x06054b50;
+const ZIP64_SENTINEL_16 = 0xffff;
+const ZIP64_SENTINEL_32 = 0xffffffff;
 const DANGEROUS_PDF_RE = /\/(?:JavaScript|Launch)(?![A-Za-z0-9])|\/JS(?=\s|\[|<|\()/i;
 
 export class InvoiceStorageError extends Error {
@@ -55,7 +61,16 @@ export function validateInvoiceFileBuffer(buffer: Buffer, ext: InvoiceFileExt): 
     if (buffer.length < PDF_MAGIC.length || !buffer.subarray(0, PDF_MAGIC.length).equals(PDF_MAGIC)) {
       throw new InvoiceStorageError('INVALID_PDF_MAGIC', '上传文件不是有效的 PDF 文件', 400);
     }
-    if (buffer.lastIndexOf(PDF_EOF_MARKER) < PDF_MAGIC.length) {
+    let trimmedEnd = buffer.length;
+    while (trimmedEnd > 0 && PDF_TRAILING_WHITESPACE.has(buffer[trimmedEnd - 1]!)) {
+      trimmedEnd -= 1;
+    }
+    const eofStart = trimmedEnd - PDF_EOF_MARKER.length;
+    if (
+      trimmedEnd < PDF_MAGIC.length + PDF_EOF_MARKER.length + 1
+      || !buffer.subarray(eofStart, trimmedEnd).equals(PDF_EOF_MARKER)
+      || !PDF_PRE_EOF_DELIMITERS.has(buffer[eofStart - 1]!)
+    ) {
       throw new InvoiceStorageError('INVALID_PDF_STRUCTURE', '上传 PDF 文件缺少有效尾部结束标记', 400);
     }
     if (DANGEROUS_PDF_RE.test(buffer.toString('latin1'))) {
@@ -81,41 +96,121 @@ export function validateInvoiceFileBuffer(buffer: Buffer, ext: InvoiceFileExt): 
     if (eocdOffset < 0) {
       throw new InvoiceStorageError('INVALID_OFD_STRUCTURE', '上传文件缺少有效的 OFD 文档结构', 400);
     }
+    const diskEntries = buffer.readUInt16LE(eocdOffset + 8);
     const totalEntries = buffer.readUInt16LE(eocdOffset + 10);
     const cdSize = buffer.readUInt32LE(eocdOffset + 12);
     const cdOffset = buffer.readUInt32LE(eocdOffset + 16);
     const cdEnd = cdOffset + cdSize;
-    if (totalEntries === 0 || cdSize < 46 || cdEnd > eocdOffset) {
+    if (
+      totalEntries === 0
+      || diskEntries !== totalEntries
+      || totalEntries === ZIP64_SENTINEL_16
+      || cdSize === ZIP64_SENTINEL_32
+      || cdOffset === ZIP64_SENTINEL_32
+      || cdSize < 46
+      || cdEnd > eocdOffset
+    ) {
       throw new InvoiceStorageError('INVALID_OFD_STRUCTURE', '上传文件缺少有效的 OFD 目录索引', 400);
     }
     let cursor = cdOffset;
     let parsedEntries = 0;
     let hasOfdRoot = false;
+    const entryRanges: Array<[number, number]> = [];
     while (parsedEntries < totalEntries && cursor + 46 <= cdEnd) {
       if (buffer.readUInt32LE(cursor) !== ZIP_CD_SIG) {
         throw new InvoiceStorageError('INVALID_OFD_STRUCTURE', 'OFD 压缩目录结构损坏', 400);
       }
-      const flags = buffer.readUInt16LE(cursor + 8);
+      const cdFlags = buffer.readUInt16LE(cursor + 8);
+      const cdMethod = buffer.readUInt16LE(cursor + 10);
+      const cdCrc32 = buffer.readUInt32LE(cursor + 16);
+      const cdCompSize = buffer.readUInt32LE(cursor + 20);
+      const cdUncompSize = buffer.readUInt32LE(cursor + 24);
       const nameLen = buffer.readUInt16LE(cursor + 28);
       const extraLen = buffer.readUInt16LE(cursor + 30);
       const commentLen = buffer.readUInt16LE(cursor + 32);
+      const localOffset = buffer.readUInt32LE(cursor + 42);
       const nextCursor = cursor + 46 + nameLen + extraLen + commentLen;
       if (nextCursor > cdEnd) {
         throw new InvoiceStorageError('INVALID_OFD_STRUCTURE', 'OFD 压缩目录项越界', 400);
       }
-      const encoding = (flags & 0x0800) !== 0 ? 'utf8' : 'latin1';
-      const entryName = buffer.subarray(cursor + 46, cursor + 46 + nameLen).toString(encoding);
+      if (
+        (cdFlags & 0x0001) !== 0
+        || (cdMethod !== 0 && cdMethod !== 8)
+        || cdCompSize === ZIP64_SENTINEL_32
+        || cdUncompSize === ZIP64_SENTINEL_32
+        || localOffset === ZIP64_SENTINEL_32
+        || cdUncompSize > MAX_INVOICE_FILE_BYTES
+      ) {
+        throw new InvoiceStorageError('INVALID_OFD_STRUCTURE', 'OFD 压缩条目格式不受支持', 400);
+      }
+      const nameBytes = buffer.subarray(cursor + 46, cursor + 46 + nameLen);
+      const encoding = (cdFlags & 0x0800) !== 0 ? 'utf8' : 'latin1';
+      const entryName = nameBytes.toString(encoding);
       if (entryName.includes('\\') || entryName.startsWith('/') || entryName.split('/').includes('..')) {
         throw new InvoiceStorageError('INVALID_OFD_STRUCTURE', 'OFD 包含非法文件路径', 400);
       }
+      if (localOffset + 30 > cdOffset || buffer.readUInt32LE(localOffset) !== ZIP_LFH_SIG) {
+        throw new InvoiceStorageError('INVALID_OFD_STRUCTURE', 'OFD 本地文件头损坏或越界', 400);
+      }
+      const lfhFlags = buffer.readUInt16LE(localOffset + 6);
+      const lfhMethod = buffer.readUInt16LE(localOffset + 8);
+      const lfhCrc32 = buffer.readUInt32LE(localOffset + 14);
+      const lfhCompSize = buffer.readUInt32LE(localOffset + 18);
+      const lfhUncompSize = buffer.readUInt32LE(localOffset + 22);
+      const lfhNameLen = buffer.readUInt16LE(localOffset + 26);
+      const lfhExtraLen = buffer.readUInt16LE(localOffset + 28);
+      const dataStart = localOffset + 30 + lfhNameLen + lfhExtraLen;
+      const dataEnd = dataStart + cdCompSize;
+      if (
+        lfhMethod !== cdMethod
+        || lfhNameLen !== nameLen
+        || dataStart > cdOffset
+        || dataEnd > cdOffset
+        || !buffer.subarray(localOffset + 30, localOffset + 30 + lfhNameLen).equals(nameBytes)
+      ) {
+        throw new InvoiceStorageError('INVALID_OFD_STRUCTURE', 'OFD 本地文件记录与目录不一致', 400);
+      }
+      if ((lfhFlags & 0x0008) === 0 && (
+        lfhCrc32 !== cdCrc32
+        || lfhCompSize !== cdCompSize
+        || lfhUncompSize !== cdUncompSize
+      )) {
+        throw new InvoiceStorageError('INVALID_OFD_STRUCTURE', 'OFD 本地校验信息与目录不一致', 400);
+      }
+      const compSlice = buffer.subarray(dataStart, dataEnd);
+      if (cdMethod === 0) {
+        if (cdCompSize !== cdUncompSize || (crc32(compSlice) >>> 0) !== cdCrc32) {
+          throw new InvoiceStorageError('INVALID_OFD_STRUCTURE', 'OFD 未压缩条目校验失败', 400);
+        }
+      } else {
+        let uncompressed: Buffer;
+        try {
+          uncompressed = inflateRawSync(compSlice, { maxOutputLength: MAX_INVOICE_FILE_BYTES });
+        } catch {
+          throw new InvoiceStorageError('INVALID_OFD_STRUCTURE', 'OFD 压缩数据解压失败', 400);
+        }
+        if (uncompressed.length !== cdUncompSize || (crc32(uncompressed) >>> 0) !== cdCrc32) {
+          throw new InvoiceStorageError('INVALID_OFD_STRUCTURE', 'OFD 解压校验失败', 400);
+        }
+      }
+      entryRanges.push([localOffset, dataEnd]);
       if (/(?:^|\/)ofd\.xml$/i.test(entryName)) {
         hasOfdRoot = true;
       }
       parsedEntries += 1;
       cursor = nextCursor;
     }
-    if (!hasOfdRoot || parsedEntries !== totalEntries || cursor !== cdEnd) {
+    if (!hasOfdRoot || parsedEntries !== totalEntries || cursor !== cdEnd || entryRanges.length === 0) {
       throw new InvoiceStorageError('INVALID_OFD_STRUCTURE', '上传文件缺少有效的 OFD 文档结构', 400);
+    }
+    entryRanges.sort((a, b) => a[0] - b[0]);
+    if (entryRanges[0]![0] !== 0) {
+      throw new InvoiceStorageError('INVALID_OFD_STRUCTURE', 'OFD 起始文件偏移无效', 400);
+    }
+    for (let i = 1; i < entryRanges.length; i++) {
+      if (entryRanges[i - 1]![1] > entryRanges[i]![0]) {
+        throw new InvoiceStorageError('INVALID_OFD_STRUCTURE', 'OFD 压缩条目范围重叠', 400);
+      }
     }
     return;
   }

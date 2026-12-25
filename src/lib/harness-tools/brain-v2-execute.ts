@@ -50,6 +50,7 @@ import {
   brainV2PurchaseContext,
   brainV2UserSelect,
   brainV2UserVersion,
+  computeCustomerInvoiceEligibility,
   isMonthlyCreditTermsText,
 } from './brain-v2-read';
 import { brainV2Privacy, redactBrainV2 } from './brain-v2-redaction';
@@ -1333,16 +1334,19 @@ async function recordFulfillmentDispatch(
   };
   const preview = await previewDispatchParcel(tx, input.orderId, dispatchPayload, actor);
   const parcel = await dispatchParcel(tx, input.orderId, dispatchPayload, actor, preview.actionHash);
-  const refreshedOrder = await tx.order.findUniqueOrThrow({ where: { id: input.orderId }, select: { status: true } });
-  const refreshedParcels = await tx.fulfillmentParcel.findMany({
-    where: { orderId: input.orderId },
-    orderBy: { id: 'asc' },
-    select: { id: true },
-  });
+  const [refreshedOrder, refreshedWorkspace, refreshedParcels] = await Promise.all([
+    tx.order.findUniqueOrThrow({ where: { id: input.orderId }, select: { status: true } }),
+    purchaseWorkspace(tx, input.orderId),
+    tx.fulfillmentParcel.findMany({
+      where: { orderId: input.orderId },
+      orderBy: { id: 'asc' },
+      select: { id: true },
+    }),
+  ]);
   const newVersion = pricingContentHash({
     subject: 'fulfillment_dispatch',
     orderStatus: refreshedOrder.status,
-    purchaseVersions: workspace.orders.map(po => [po.id, po.version]),
+    purchaseVersions: refreshedWorkspace.orders.map(po => [po.id, po.version]),
     parcelIds: refreshedParcels.map(row => row.id),
   });
   return {
@@ -1500,7 +1504,7 @@ async function dispatchFromWarehouse(
 
   if (input.stockLines?.length) {
     const normalizedRequestedStock = [...input.stockLines]
-      .map(l => ({ orderItemId: l.orderItemId, quantity: l.quantity }))
+      .map(l => ({ orderItemId: l.orderItemId, quantity: l.quantity, batchId: l.batchId ?? null }))
       .sort((a, b) => a.orderItemId.localeCompare(b.orderItemId));
 
     const existingStockEvents = await tx.orderEvent.findMany({
@@ -1515,7 +1519,14 @@ async function dispatchFromWarehouse(
       const meta = jsonObject(matchedStockEvent.metadata);
       const prevItems = Array.isArray(meta.items)
         ? meta.items
-            .map(row => ({ orderItemId: String((row as Record<string, unknown>)?.orderItemId ?? ''), quantity: Number((row as Record<string, unknown>)?.quantity ?? 0) }))
+            .map(row => {
+              const r = row as Record<string, unknown>;
+              return {
+                orderItemId: String(r?.orderItemId ?? ''),
+                quantity: Number(r?.quantity ?? 0),
+                batchId: typeof r?.batchId === 'string' && r.batchId ? r.batchId : null,
+              };
+            })
             .sort((a, b) => a.orderItemId.localeCompare(b.orderItemId))
         : [];
       const prevShipment = typeof meta.shipmentId === 'string'
@@ -1618,7 +1629,7 @@ async function dispatchFromWarehouse(
                 route: 'warehouse_stock',
                 reference: input.reference,
                 sha256: input.sha256,
-                items: shipmentLines,
+                items: normalizedRequestedStock,
               }),
             },
           },
@@ -1973,26 +1984,17 @@ async function recordCustomerInvoice(
   let currentView = initial.view;
   const auth = buildAdminAuthorization('finance.write', actor.id, identity.client.clientId, yubikeyAuthenticatorId);
   const issuedAtMs = Date.parse(input.issuedAt);
+  const eligibility = computeCustomerInvoiceEligibility(currentView, issuedAtMs);
 
-  let plan = currentView.invoicePlans.find(p =>
-    p.side === 'customer'
-    && !p.closed
-    && p.readyAt !== null
-    && Number.isFinite(issuedAtMs) && issuedAtMs >= Date.parse(p.readyAt)
-    && (p.issuableCents ?? 0) >= input.amountCents
+  let plan = eligibility.eligibleExistingPlans.find(p =>
+    (p.issuableCents ?? 0) >= input.amountCents
     && financeIdentity(p.issuer) === financeIdentity(input.issuer)
     && financeIdentity(p.recipient) === financeIdentity(input.recipient),
   );
 
   if (!plan) {
-    const scopeId = currentView.customerInvoiceScopes.length === 1 && currentView.principalCents === 0
-      ? currentView.customerInvoiceScopes[0].id
-      : null;
-    const customerPlans = currentView.invoicePlans.filter(p => p.side === 'customer' && p.invoiceScopeId === scopeId);
-    const plannedBefore = customerPlans.reduce((sum, p) => sum + p.usedCents + p.scheduledRemainingCents, 0);
-    const ceiling = scopeId ? (currentView.customerInvoiceScopes[0]?.roomCents ?? 0) + plannedBefore : currentView.principalCents;
-    const remainingRoom = ceiling - plannedBefore;
-    if (remainingRoom < input.amountCents) {
+    const scopeId = eligibility.newPlanScopeId;
+    if (eligibility.newPlanRoomCents < input.amountCents) {
       throw new BrainV2Error(409, 'BRAIN_V2_INVOICE_AMOUNT_EXCEEDS_ORDER');
     }
     const trigger = currentView.acceptedAt && Number.isFinite(issuedAtMs) && issuedAtMs >= Date.parse(currentView.acceptedAt)
