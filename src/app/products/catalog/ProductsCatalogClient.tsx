@@ -500,7 +500,7 @@ function ProductsContent() {
 
         <div className="flex gap-6">
           <aside className="hidden lg:block w-60 flex-shrink-0">
-            <div className={`sticky top-32 rounded-xl p-4 ${uiSurfaces.panelStrong}`}>
+            <div className={`sticky top-32 rounded-brand-lg p-4 ${uiSurfaces.panelStrong}`}>
               <ProductFacetSidebar {...sidebarProps} onClear={hasNarrowingFilters ? clearAllFilters : undefined} />
             </div>
           </aside>

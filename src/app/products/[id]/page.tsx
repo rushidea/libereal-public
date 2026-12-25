@@ -1,4 +1,5 @@
 import { productPool, storefrontStock, variantPool, type Pool } from '@/lib/inventory/fulfillment-decision';
+import { uiSurfaces } from '@/lib/ui-surfaces';
 import type { Metadata } from 'next';
 import type { Prisma } from '@prisma/client';
 import Link from 'next/link';
@@ -229,18 +230,18 @@ export default async function ProductDetailPage({ params, searchParams }: PagePr
           <Breadcrumb items={buildProductChoiceBreadcrumbItems(id)} />
         </div>
         <div className="flex-1 flex flex-col items-center justify-center px-4">
-          <div className="w-full max-w-md rounded-2xl border border-white/70 bg-white/80 p-6 shadow-sm">
-            <h2 className="text-xl font-semibold text-gray-800 mb-2">请选择品牌</h2>
-            <p className="text-sm text-gray-500 mb-5">货号 {id} 对应多个品牌。</p>
+          <div className={`w-full max-w-md rounded-brand-lg p-6 ${uiSurfaces.panelStrong}`}>
+            <h2 className={`mb-2 text-[length:var(--type-section)] font-medium ${uiSurfaces.titleText}`}>请选择品牌</h2>
+            <p className={`mb-5 text-[length:var(--type-body)] ${uiSurfaces.mutedText}`}>货号 {id} 对应多个品牌。</p>
             <div className="space-y-2">
               {choices.map((choice) => (
                 <Link
                   key={choice.id}
                   href={`/products/${encodeURIComponent(choice.catalogNumber)}?brand=${encodeURIComponent(choice.brand)}`}
-                  className="block rounded-xl border border-gray-100 bg-white px-4 py-3 text-sm transition-colors hover:border-brand-200 hover:bg-brand-50"
+                  className={`block rounded-brand border border-[var(--brand-color-border)] bg-[var(--brand-color-bg-subtle)] px-4 py-3 text-[length:var(--type-body)] transition-colors hover:border-[var(--brand-color-primary-border)] hover:bg-[var(--brand-color-primary-bg)] ${uiSurfaces.focusRing}`}
                 >
-                  <span className="block font-medium text-gray-800">{choice.brand}</span>
-                  <span className="mt-1 block text-xs text-gray-500">{choice.name}</span>
+                  <span className={`block font-medium ${uiSurfaces.titleText}`}>{choice.brand}</span>
+                  <span className={`mt-1 block text-[length:var(--type-meta)] ${uiSurfaces.mutedText}`}>{choice.name}</span>
                 </Link>
               ))}
             </div>

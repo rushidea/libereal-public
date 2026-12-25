@@ -8,6 +8,7 @@ import { uiSurfaces } from '@/lib/ui-surfaces';
 import SiteFooter from '@/components/SiteFooter';
 import MobileBottomNav from '@/components/mobile/MobileBottomNav';
 import AdaptiveHeader from '@/components/AdaptiveHeader';
+import AccountSidebar from '@/components/account/AccountSidebar';
 import { MapPin, Plus, Trash2, Star, Edit2 } from 'lucide-react';
 import Breadcrumb from '@/components/Breadcrumb';
 
@@ -277,13 +278,16 @@ function AddressList({ viewerId }: { viewerId: string | null }) {
   return (
     <div className="min-h-screen libereal-service-page flex flex-col">
       <AdaptiveHeader />
-      <main className="flex-1 max-w-6xl mx-auto w-full px-4 pb-8">
+      <main className="mx-auto w-full max-w-7xl flex-1 px-4 pb-24 sm:px-6 lg:pb-12">
         <Breadcrumb items={[
           { label: '首页', href: '/' },
           { label: '我的账户', href: '/account' },
           { label: '收货地址' }
         ]} />
 
+        <div className="flex flex-col gap-6 lg:flex-row lg:items-start">
+          <AccountSidebar activeKey="addresses" />
+          <div className="min-w-0 flex-1">
         <header className="mb-5 flex flex-wrap items-end justify-between gap-3 border-b border-[var(--brand-color-border)] pb-4 pt-1">
           <div>
             <h1 className="libereal-heading-balance text-[length:var(--type-display)] font-medium leading-[1.15] tracking-[-0.03em] text-[var(--brand-color-text)]">收货地址</h1>
@@ -402,6 +406,8 @@ function AddressList({ viewerId }: { viewerId: string | null }) {
             )}
           </>
         )}
+          </div>
+        </div>
       </main>
       <SiteFooter />
       <MobileBottomNav />

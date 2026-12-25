@@ -13,6 +13,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { Package, FileText, Check, Clock, ExternalLink } from 'lucide-react';
 import AdaptiveHeader from '@/components/AdaptiveHeader';
+import AccountSidebar from '@/components/account/AccountSidebar';
 import { useMarkNotificationModuleRead } from '@/context/CustomerNotificationsContext';
 import SiteFooter from '@/components/SiteFooter';
 import MobileBottomNav from '@/components/mobile/MobileBottomNav';
@@ -476,13 +477,16 @@ function MyInquiries({ session }: { session: NonNullable<ReturnType<typeof useSe
     <div className="min-h-screen libereal-service-page flex flex-col">
       <AdaptiveHeader />
 
-      <main className="mx-auto w-full max-w-6xl flex-1 px-4 pb-10">
+      <main className="mx-auto w-full max-w-7xl flex-1 px-4 pb-24 sm:px-6 lg:pb-12">
         <Breadcrumb items={[
           { label: '首页', href: '/' },
           { label: '我的账户', href: '/account' },
           { label: '我的询价' }
         ]} />
 
+        <div className="flex flex-col gap-6 lg:flex-row lg:items-start">
+          <AccountSidebar activeKey="inquiries" />
+          <div className="min-w-0 flex-1">
         <header className="mb-5 flex flex-wrap items-end justify-between gap-3 pt-1">
           <div>
             <h1 className="libereal-heading-balance text-[length:var(--type-display)] font-medium leading-[1.15] tracking-[-0.03em] text-[var(--brand-color-text)]">我的询价</h1>
@@ -858,6 +862,8 @@ function MyInquiries({ session }: { session: NonNullable<ReturnType<typeof useSe
             })}
           </div>
         )}
+          </div>
+        </div>
       </main>
 
       {quoteReview && (

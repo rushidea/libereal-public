@@ -113,7 +113,7 @@ describe('layered product detail sections', () => {
     expect(screen.getByText('先看适用实验与工作浓度')).toBeInTheDocument();
     expect(screen.queryByRole('heading', { level: 3, name: '推荐条件' })).not.toBeInTheDocument();
     expect(table.compareDocumentPosition(note) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(note.closest('.rounded-xl')).toBeInTheDocument();
+    expect(note.closest('.rounded-brand')).toBeInTheDocument();
     expect(screen.getAllByText('示例物种').some((cell) => cell.closest('.md\\:hidden'))).toBe(true);
   });
 
@@ -208,20 +208,18 @@ describe('product background overflow', () => {
   }
 
   it('folds content measured over 20 lines and supports expanding and collapsing', () => {
-    const { section, measure } = renderMeasuredBackground();
+    const { measure } = renderMeasuredBackground();
     measure(576);
 
     const toggle = screen.getByRole('button', { name: '展开完整背景说明（约 24 行）' });
     const content = document.getElementById(toggle.getAttribute('aria-controls') ?? '');
     expect(toggle).toHaveAttribute('aria-expanded', 'false');
-    expect(content).toHaveClass('max-h-[480px]', 'overflow-hidden');
-    expect(section.querySelector('.pointer-events-none')).toBeInTheDocument();
+    expect(content).toHaveClass('max-h-[480px]', 'overflow-hidden', 'border-b');
 
     fireEvent.click(toggle);
     expect(toggle).toHaveAccessibleName('收起背景说明');
     expect(toggle).toHaveAttribute('aria-expanded', 'true');
-    expect(content).not.toHaveClass('overflow-hidden');
-    expect(section.querySelector('.pointer-events-none')).toBeNull();
+    expect(content).not.toHaveClass('overflow-hidden', 'border-b');
 
     fireEvent.click(toggle);
     expect(toggle).toHaveAttribute('aria-expanded', 'false');
@@ -229,12 +227,11 @@ describe('product background overflow', () => {
   });
 
   it.each([216, 480, 482])('shows all %i pixels of short content without a toggle or fade', (height) => {
-    const { section, measure } = renderMeasuredBackground();
+    const { measure } = renderMeasuredBackground();
     measure(height);
 
     expect(screen.getByText('示例背景段落')).toBeInTheDocument();
     expect(screen.queryByRole('button')).toBeNull();
-    expect(section.querySelector('.pointer-events-none')).toBeNull();
     expect(screen.queryByRole('heading', { name: 'Background' })).toBeNull();
   });
 });

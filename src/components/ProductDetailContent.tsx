@@ -233,8 +233,8 @@ export function ProductCatalogNumber({ catalogNumber }: { catalogNumber: string 
   );
 }
 
-const sectionClass = `min-w-0 scroll-mt-28 rounded-2xl p-5 ${uiSurfaces.panel}`;
-const detailFieldClass = 'min-w-0 rounded-xl border border-[var(--brand-color-border-secondary)] bg-[var(--brand-color-bg-subtle)] px-3 py-2';
+const sectionClass = `min-w-0 scroll-mt-28 rounded-brand-lg p-5 ${uiSurfaces.panel}`;
+const detailFieldClass = 'min-w-0 rounded-brand border border-[var(--brand-color-border-secondary)] bg-[var(--brand-color-bg-subtle)] px-3 py-2';
 const detailValueClass = `whitespace-pre-line text-[13px] leading-6 tabular-nums [overflow-wrap:anywhere] ${uiSurfaces.text}`;
 const fieldLabelClass = `text-[11px] font-medium [overflow-wrap:anywhere] ${uiSurfaces.textSecondary}`;
 
@@ -347,7 +347,7 @@ export function ProductBackgroundSection({ group }: { group: ProductAttributeGro
   return (
     <section id="sec-background" aria-labelledby="product-background-heading" className={sectionClass}>
       <h2 id="product-background-heading" className={headingClass}>{group.name}</h2>
-      <div id={contentId} className={`relative mt-3 ${collapsed ? 'max-h-[480px] overflow-hidden' : ''}`}>
+      <div id={contentId} className={`relative mt-3 ${collapsed ? 'max-h-[480px] overflow-hidden border-b border-[var(--brand-color-hairline)] pb-3' : ''}`}>
         <div ref={contentRef} className={`space-y-3 text-[13px] leading-6 ${uiSurfaces.textSecondary}`}>
           {group.fields.map((field) => (
             <div key={field.label}>
@@ -356,12 +356,6 @@ export function ProductBackgroundSection({ group }: { group: ProductAttributeGro
             </div>
           ))}
         </div>
-        {collapsed && (
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute inset-x-0 bottom-0 h-14 bg-gradient-to-b from-transparent to-[var(--brand-color-bg-container)]"
-          />
-        )}
       </div>
       {canCollapse && (
         <button

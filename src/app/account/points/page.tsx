@@ -14,6 +14,7 @@ import { uiSurfaces } from '@/lib/ui-surfaces';
 import { AccountRecordLoading } from '@/components/account/AccountRecordState';
 import { EmptyState, RelativeTime, StatusDot } from '@/components/ui';
 import AdaptiveHeader from '@/components/AdaptiveHeader';
+import AccountSidebar from '@/components/account/AccountSidebar';
 import Breadcrumb from '@/components/Breadcrumb';
 import { useMarkNotificationModuleRead } from '@/context/CustomerNotificationsContext';
 import SiteFooter from '@/components/SiteFooter';
@@ -237,13 +238,16 @@ function PointsPageContent() {
     <div className="min-h-screen libereal-service-page flex flex-col">
       <AdaptiveHeader />
 
-      <main className="tabular-nums mx-auto w-full max-w-6xl flex-1 px-4 pb-10">
+      <main className="tabular-nums mx-auto w-full max-w-7xl flex-1 px-4 pb-24 sm:px-6 lg:pb-12">
         <Breadcrumb items={[
           { label: '首页', href: '/' },
           { label: '我的账户', href: '/account' },
           { label: '积分与双钱包' },
         ]} />
 
+        <div className="flex flex-col gap-6 lg:flex-row lg:items-start">
+          <AccountSidebar activeKey="points" />
+          <div className="min-w-0 flex-1">
         <header className="mb-4 pt-1">
           <h1 className="libereal-heading-balance text-[length:var(--type-display)] font-medium leading-[1.15] tracking-[-0.03em] text-[var(--brand-color-text)]">
             双钱包与积分账户
@@ -507,6 +511,8 @@ function PointsPageContent() {
             )}
           </div>
         )}
+          </div>
+        </div>
       </main>
 
       {selectedProduct && (
