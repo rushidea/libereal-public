@@ -125,7 +125,7 @@ export default function ComparePage() {
           </div>
         </div>
 
-        <div className={`overflow-hidden rounded-xl ${uiSurfaces.panelStrong}`}>
+        <div className={`overflow-hidden rounded-brand-lg ${uiSurfaces.panelStrong}`}>
           <div role="region" aria-label="产品规格对比表" tabIndex={0} className={`overflow-x-auto ${uiSurfaces.focusRing}`}>
             <table className="w-full border-collapse">
               <thead>

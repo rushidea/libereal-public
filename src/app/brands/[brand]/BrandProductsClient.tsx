@@ -99,7 +99,7 @@ export default function BrandProductsClient({
         />
 
         {/* Unified Editorial Brand Header Card */}
-        <section className={`${uiSurfaces.panelStrong} mb-6 rounded-xl p-5 sm:p-6`}>
+        <section className={`${uiSurfaces.panelStrong} mb-6 rounded-brand-lg p-5 sm:p-6`}>
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex min-w-0 items-center gap-3">
               <Link

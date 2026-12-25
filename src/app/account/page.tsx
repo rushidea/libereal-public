@@ -112,7 +112,7 @@ export default function AccountPage() {
             { label: '我的账户' }
           ]} />
         </div>
-        <div className={`mb-5 rounded-xl p-5 ${uiSurfaces.panelStrong}`}>
+        <div className={`mb-5 rounded-brand-lg p-5 ${uiSurfaces.panelStrong}`}>
           <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2.5">
@@ -324,7 +324,7 @@ function UserDashboard({ activeTab, setActiveTab, viewerId }: { activeTab: strin
           <button
             type="button"
             onClick={() => setActiveTab('orders')}
-            className={`min-h-[44px] rounded-xl p-4 text-left transition-colors hover:border-[var(--brand-color-primary-border)] sm:p-5 ${uiSurfaces.panel} ${uiSurfaces.focusRing}`}
+            className={`min-h-[44px] rounded-brand-lg p-4 text-left transition-colors hover:border-[var(--brand-color-primary-border)] sm:p-5 ${uiSurfaces.panel} ${uiSurfaces.focusRing}`}
           >
             <div className={`text-[length:var(--type-meta)] ${uiSurfaces.textSecondary}`}>总订单数</div>
             <div className={`mt-1 text-[length:var(--type-display)] font-medium tabular-nums ${uiSurfaces.titleText}`}>{myOrders.length}</div>
@@ -332,7 +332,7 @@ function UserDashboard({ activeTab, setActiveTab, viewerId }: { activeTab: strin
           <button
             type="button"
             onClick={() => setActiveTab('wishlist')}
-            className={`min-h-[44px] rounded-xl p-4 text-left transition-colors hover:border-[var(--brand-color-primary-border)] sm:p-5 ${uiSurfaces.panel} ${uiSurfaces.focusRing}`}
+            className={`min-h-[44px] rounded-brand-lg p-4 text-left transition-colors hover:border-[var(--brand-color-primary-border)] sm:p-5 ${uiSurfaces.panel} ${uiSurfaces.focusRing}`}
           >
             <div className={`text-[length:var(--type-meta)] ${uiSurfaces.textSecondary}`}>收藏产品</div>
             <div className={`mt-1 text-[length:var(--type-display)] font-medium tabular-nums ${uiSurfaces.titleText}`}>{wishlist?.length ?? '—'}</div>
@@ -340,7 +340,7 @@ function UserDashboard({ activeTab, setActiveTab, viewerId }: { activeTab: strin
           <button
             type="button"
             onClick={() => setActiveTab('addresses')}
-            className={`min-h-[44px] rounded-xl p-4 text-left transition-colors hover:border-[var(--brand-color-primary-border)] sm:p-5 ${uiSurfaces.panel} ${uiSurfaces.focusRing}`}
+            className={`min-h-[44px] rounded-brand-lg p-4 text-left transition-colors hover:border-[var(--brand-color-primary-border)] sm:p-5 ${uiSurfaces.panel} ${uiSurfaces.focusRing}`}
           >
             <div className={`text-[length:var(--type-meta)] ${uiSurfaces.textSecondary}`}>收货地址</div>
             <div className={`mt-1 text-[length:var(--type-display)] font-medium tabular-nums ${uiSurfaces.titleText}`}>{addresses.length}</div>
@@ -348,14 +348,14 @@ function UserDashboard({ activeTab, setActiveTab, viewerId }: { activeTab: strin
           <button
             type="button"
             onClick={() => setActiveTab('notifications')}
-            className={`min-h-[44px] rounded-xl p-4 text-left transition-colors hover:border-[var(--brand-color-primary-border)] sm:p-5 ${uiSurfaces.panel} ${uiSurfaces.focusRing}`}
+            className={`min-h-[44px] rounded-brand-lg p-4 text-left transition-colors hover:border-[var(--brand-color-primary-border)] sm:p-5 ${uiSurfaces.panel} ${uiSurfaces.focusRing}`}
           >
             <div className={`text-[length:var(--type-meta)] ${uiSurfaces.textSecondary}`}>未读通知</div>
             <div className={`mt-1 text-[length:var(--type-display)] font-medium tabular-nums ${totalUnread > 0 ? uiSurfaces.textInteractive : uiSurfaces.titleText}`}>{totalUnread}</div>
           </button>
         </div>
 
-        <div className={`rounded-xl p-5 sm:p-6 ${uiSurfaces.panelStrong}`}>
+        <div className={`rounded-brand-lg p-5 sm:p-6 ${uiSurfaces.panelStrong}`}>
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
             <h3 className={`font-medium ${uiSurfaces.titleText} libereal-heading-balance`}>最近订单</h3>
             <div className="flex items-center gap-3">
@@ -587,7 +587,7 @@ function NotificationsPanel() {
             }[notif.type] || { icon: Bell, color: 'bg-[var(--brand-color-bg-subtle)] text-[var(--brand-color-text-secondary)]', label: '通知' };
             const Icon = cfg.icon;
             return (
-              <div key={notif.id} className={`rounded-xl transition-all ${uiSurfaces.panel} ${notif.isRead ? '' : 'border-[var(--brand-color-primary-border)]'}`}>
+              <div key={notif.id} className={`rounded-brand-lg transition-all ${uiSurfaces.panel} ${notif.isRead ? '' : 'border-[var(--brand-color-primary-border)]'}`}>
                 <div className="p-4 flex items-start gap-3">
                   <div className={`w-10 h-10 rounded-brand flex items-center justify-center flex-shrink-0 ${cfg.color}`}><Icon className="w-5 h-5" /></div>
                   <div className="flex-1 min-w-0">
@@ -784,9 +784,9 @@ function WishlistPanel({ viewerId, wishlist, updateWishlist }: {
       ) : (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
           {wishlist.map(item => (
-            <div key={item.id} className={`overflow-hidden rounded-brand-lg transition-shadow hover:shadow-md ${uiSurfaces.panel}`}>
+            <div key={item.id} className={`overflow-hidden rounded-brand-lg transition-colors hover:border-[var(--brand-color-primary-border)] ${uiSurfaces.panel}`}>
               <Link href={`/products/${item.id}`} className="block min-h-[44px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-color-focus-ring-readable)]">
-                <div className="flex h-32 items-center justify-center bg-gradient-to-br from-gray-200 to-gray-300 dark:from-slate-200 dark:to-slate-300">
+                <div className="flex h-32 items-center justify-center border-b border-[var(--brand-color-hairline)] bg-[var(--brand-color-bg-subtle)]">
                   <Package size={36} className="text-[var(--brand-color-text)]" />
                 </div>
               </Link>

@@ -196,7 +196,7 @@ function BrandsPageContent() {
           {loading ? (
             <div role="status" aria-label="正在加载品牌" className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
               {[0, 1, 2, 3, 4, 5].map((card) => (
-                <div key={card} className={`${uiSurfaces.skeleton} h-44 rounded-xl`} />
+                <div key={card} className={`${uiSurfaces.skeleton} h-44 rounded-brand-lg`} />
               ))}
             </div>
           ) : filteredBrands.length === 0 ? (
@@ -222,7 +222,7 @@ function BrandsPageContent() {
                   <article
                     key={brand.name}
                     ref={(el) => { brandRefs.current[brand.name] = el; }}
-                    className={`${uiSurfaces.panel} flex min-w-0 flex-col rounded-xl p-5 transition-colors ${isHighlighted ? 'ring-2 ring-[var(--brand-color-focus-ring-readable)]' : ''}`}
+                    className={`${uiSurfaces.panel} flex min-w-0 flex-col rounded-brand-lg p-5 transition-colors ${isHighlighted ? 'ring-2 ring-[var(--brand-color-focus-ring-readable)]' : ''}`}
                   >
                     <div className="mb-2.5 flex items-start justify-between gap-2">
                       <h2 className="min-w-0 text-[var(--brand-color-text)] text-[length:var(--type-card-title)] leading-[var(--type-leading-card-title)] font-medium libereal-heading-balance [overflow-wrap:anywhere]">
@@ -325,7 +325,7 @@ function BrandsPageContent() {
                 const brandInfo = getBrandInfo(dbName);
                 if (!brandInfo) return null;
                 return (
-                  <article key={dbName} className={`${uiSurfaces.panel} flex min-w-0 flex-col rounded-xl p-5`}>
+                  <article key={dbName} className={`${uiSurfaces.panel} flex min-w-0 flex-col rounded-brand-lg p-5`}>
                     <div className="mb-2 flex items-start justify-between gap-2">
                       <h3 className="text-[var(--brand-color-text)] text-[length:var(--type-card-title)] leading-[var(--type-leading-card-title)] font-medium libereal-heading-balance">
                         {brandInfo.name}

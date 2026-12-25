@@ -158,7 +158,7 @@ function ProductReferenceGallery({ product, referenceImages, initialApplication,
   const lightboxButtonClass = `min-h-[44px] min-w-[44px] px-0! ${uiSurfaces.buttonGhost} ${uiSurfaces.focusRing}`;
 
   return (
-    <section id="sec-verify" aria-labelledby="product-verify-heading" className={`scroll-mt-28 rounded-xl p-5 ${uiSurfaces.panel}`}>
+    <section id="sec-verify" aria-labelledby="product-verify-heading" className={`scroll-mt-28 rounded-brand-lg p-5 ${uiSurfaces.panel}`}>
       <h2 id="product-verify-heading" className={`mb-3 text-[length:var(--type-section-mobile)] font-medium leading-snug ${uiSurfaces.titleText}`}>
         {presentation.heading}
       </h2>
@@ -200,7 +200,7 @@ function ProductReferenceGallery({ product, referenceImages, initialApplication,
               key={url}
               type="button"
               onClick={() => setLightboxIndex(index)}
-              className={`flex min-h-[44px] min-w-0 flex-col items-center justify-center overflow-hidden rounded-xl border p-3 transition-colors hover:border-[var(--brand-color-primary)] ${uiSurfaces.border} ${uiSurfaces.bgLayout} ${uiSurfaces.focusRing}`}
+              className={`flex min-h-[44px] min-w-0 flex-col items-center justify-center overflow-hidden rounded-brand border p-3 transition-colors hover:border-[var(--brand-color-primary)] ${uiSurfaces.border} ${uiSurfaces.bgLayout} ${uiSurfaces.focusRing}`}
               aria-label={`查看大图：${alt}`}
             >
               <Image
@@ -552,7 +552,7 @@ export default function ProductDetailClient({
           >
             <section
               aria-label="核心概览"
-              className={`min-w-0 rounded-xl p-5 sm:p-6 ${uiSurfaces.panelStrong}`}
+              className={`min-w-0 rounded-brand-lg p-5 sm:p-6 ${uiSurfaces.panelStrong}`}
             >
               {isAntibodyDataFirst ? (
                 <>
@@ -606,7 +606,7 @@ export default function ProductDetailClient({
                   {quickSpecs.length > 0 && (
                     <dl className="mt-4 grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-4 tabular-nums">
                       {quickSpecs.map(({ label, value }) => (
-                        <div key={label} className="min-w-0 rounded-xl border border-[var(--brand-color-border-secondary)] bg-[var(--brand-color-bg-subtle)] px-3 py-2.5">
+                        <div key={label} className="min-w-0 rounded-brand border border-[var(--brand-color-border-secondary)] bg-[var(--brand-color-bg-subtle)] px-3 py-2.5">
                           <dt className={`text-[11px] ${uiSurfaces.textSecondary}`}>{label}</dt>
                           <dd className={`mt-0.5 text-[13px] font-medium [overflow-wrap:break-word] ${uiSurfaces.text}`}>{value}</dd>
                         </div>
@@ -642,7 +642,7 @@ export default function ProductDetailClient({
                   </div>
 
                   {showHeroImage ? (
-                    <figure className="overflow-hidden rounded-xl border border-[var(--brand-color-border-secondary)] bg-white dark:bg-slate-900/40">
+                    <figure className="overflow-hidden rounded-brand border border-[var(--brand-color-border-secondary)] bg-white dark:bg-white/95">
                       <div className="relative aspect-[4/3] w-full p-4">
                         <ProductImage
                           product={bannerProduct}
@@ -666,7 +666,7 @@ export default function ProductDetailClient({
                   {quickSpecs.length > 0 && (
                     <dl className="grid grid-cols-2 gap-2 sm:grid-cols-3 tabular-nums">
                       {quickSpecs.map(({ label, value }) => (
-                        <div key={label} className="min-w-0 rounded-xl border border-[var(--brand-color-border-secondary)] bg-[var(--brand-color-bg-subtle)] px-3 py-2">
+                        <div key={label} className="min-w-0 rounded-brand border border-[var(--brand-color-border-secondary)] bg-[var(--brand-color-bg-subtle)] px-3 py-2">
                           <dt className={`text-[11px] ${uiSurfaces.textSecondary}`}>{label}</dt>
                           <dd className={`mt-0.5 text-[13px] font-medium [overflow-wrap:break-word] ${uiSurfaces.text}`}>{value}</dd>
                         </div>
@@ -683,7 +683,7 @@ export default function ProductDetailClient({
             >
               <div
                 data-product-sidebar-scroll
-                className={`overflow-hidden rounded-xl md:max-h-[calc(100dvh-var(--site-header-visible-height,0px)-1rem)] lg:max-h-[calc(100dvh-var(--site-header-visible-height,6.25rem)-1.5rem)] md:overflow-x-hidden md:overflow-y-auto md:overscroll-contain md:[scrollbar-gutter:stable] motion-safe:md:transition-[max-height] motion-safe:md:duration-150 ${uiSurfaces.panelStrong}`}
+                className={`overflow-hidden rounded-brand-lg md:max-h-[calc(100dvh-var(--site-header-visible-height,0px)-1rem)] lg:max-h-[calc(100dvh-var(--site-header-visible-height,6.25rem)-1.5rem)] md:overflow-x-hidden md:overflow-y-auto md:overscroll-contain md:[scrollbar-gutter:stable] motion-safe:md:transition-[max-height] motion-safe:md:duration-150 ${uiSurfaces.panelStrong}`}
               >
                 <div
                   data-product-status-bar
@@ -727,7 +727,7 @@ export default function ProductDetailClient({
                   {hasVariants && (
                     <div
                       data-product-variant-panel
-                      className="@container relative isolate mb-5 overflow-hidden rounded-xl border border-[var(--brand-color-border-secondary)] bg-[var(--brand-color-bg-subtle)] p-3"
+                      className="@container relative isolate mb-5 overflow-hidden rounded-brand border border-[var(--brand-color-border-secondary)] bg-[var(--brand-color-bg-subtle)] p-3"
                     >
                       <PriceTraceSurface
                         itemKey={`pdp-variants:${selectedVariant.catalogNumber || product.id}`}
@@ -762,7 +762,7 @@ export default function ProductDetailClient({
                             ref={(element) => { variantRefs.current[optionIndex] = element; }}
                             onClick={() => handleVariantChange(v)}
                             onKeyDown={(event) => handleVariantKeyDown(event, optionIndex)}
-                            className={`min-h-11 w-full min-w-0 rounded-xl border px-2 py-2 text-[13px] font-medium leading-tight tabular-nums transition-colors ${uiSurfaces.focusRing} ${
+                            className={`min-h-11 w-full min-w-0 rounded-brand border px-2 py-2 text-[13px] font-medium leading-tight tabular-nums transition-colors ${uiSurfaces.focusRing} ${
                               isSelected
                                 ? 'border-[var(--brand-color-primary)] bg-[var(--brand-color-primary)] text-[var(--brand-color-primary-text)]'
                                 : 'border-[var(--brand-color-border)] bg-[var(--brand-color-bg-container)] text-[var(--brand-color-text)] hover:border-[var(--brand-color-primary)]'
@@ -792,7 +792,7 @@ export default function ProductDetailClient({
                 )}
 
                 {/* Price */}
-                <div className="relative isolate -mx-2 mb-4 overflow-hidden rounded-xl px-2 py-1 tabular-nums">
+                <div className="relative isolate -mx-2 mb-4 overflow-hidden rounded-brand px-2 py-1 tabular-nums">
                   <PriceTraceSurface itemKey={`pdp-card:${selectedVariant.catalogNumber || product.id}`} guardTamper />
                   <div className="relative z-10">
                     <div className="mb-1 flex flex-wrap items-baseline gap-x-2">
@@ -834,7 +834,7 @@ export default function ProductDetailClient({
                 </div>
 
                 {selectedPromotionViews.length > 0 && (
-                  <section aria-label="促销活动" className="mb-4 rounded-xl border border-[var(--brand-color-info-border)] bg-[var(--brand-color-info-bg)] p-3 tabular-nums">
+                  <section aria-label="促销活动" className="mb-4 rounded-brand border border-[var(--brand-color-info-border)] bg-[var(--brand-color-info-bg)] p-3 tabular-nums">
                     <div className="flex items-start justify-between gap-3">
                       <div>
                         <h3 className="text-[length:var(--type-card-title)] font-medium leading-[var(--type-leading-card-title)] tracking-[var(--type-tracking-card-title)] text-[var(--brand-color-info-text)]">促销活动</h3>
@@ -877,7 +877,7 @@ export default function ProductDetailClient({
                 {selectedDisplay.isPromo && selectedPromotionViews.length === 0 && (
                   <section
                     aria-label="当前活动"
-                    className="mb-4 rounded-xl border border-[var(--brand-color-primary-border)] bg-[var(--brand-color-primary-bg)] p-3.5"
+                    className="mb-4 rounded-brand border border-[var(--brand-color-primary-border)] bg-[var(--brand-color-primary-bg)] p-3.5"
                   >
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <h3 className={`text-sm font-medium ${uiSurfaces.titleText}`}>限时活动价</h3>
@@ -898,7 +898,7 @@ export default function ProductDetailClient({
                   <section
                     aria-label="商品下架提示"
                     data-testid="product-discontinued-notice"
-                    className="mb-4 rounded-xl border border-[var(--brand-color-warning-border)] bg-[var(--brand-color-warning-bg)] p-3.5"
+                    className="mb-4 rounded-brand border border-[var(--brand-color-warning-border)] bg-[var(--brand-color-warning-bg)] p-3.5"
                   >
                     <div className="flex items-start gap-2.5">
                       <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[var(--brand-color-warning-text)]" />
@@ -914,14 +914,14 @@ export default function ProductDetailClient({
                     {discontinuedNotice.replacementProduct ? (
                       <Link
                         href={discontinuedNotice.replacementProduct.href}
-                        className={`mt-3 flex min-h-11 w-full items-center justify-center gap-1.5 rounded-xl bg-[var(--brand-color-primary)] px-3 py-2.5 text-[13px] font-medium text-[var(--brand-color-primary-text)] transition-colors hover:bg-[var(--brand-color-primary-hover)] ${uiSurfaces.focusRing}`}
+                        className={`mt-3 flex min-h-11 w-full items-center justify-center gap-1.5 rounded-brand bg-[var(--brand-color-primary)] px-3 py-2.5 text-[13px] font-medium text-[var(--brand-color-primary-text)] transition-colors hover:bg-[var(--brand-color-primary-hover)] ${uiSurfaces.focusRing}`}
                       >
                         查看替代货号 {discontinuedNotice.replacementProduct.catalogNumber} <span aria-hidden="true">→</span>
                       </Link>
                     ) : discontinuedNotice.replacementCatalogNumber ? (
                       <Link
                         href={`/products/catalog?search=${encodeURIComponent(discontinuedNotice.replacementCatalogNumber)}`}
-                        className={`mt-3 flex min-h-11 w-full items-center justify-center gap-1.5 rounded-xl bg-[var(--brand-color-primary)] px-3 py-2.5 text-[13px] font-medium text-[var(--brand-color-primary-text)] transition-colors hover:bg-[var(--brand-color-primary-hover)] ${uiSurfaces.focusRing}`}
+                        className={`mt-3 flex min-h-11 w-full items-center justify-center gap-1.5 rounded-brand bg-[var(--brand-color-primary)] px-3 py-2.5 text-[13px] font-medium text-[var(--brand-color-primary-text)] transition-colors hover:bg-[var(--brand-color-primary-hover)] ${uiSurfaces.focusRing}`}
                       >
                         搜索替代货号 {discontinuedNotice.replacementCatalogNumber} <span aria-hidden="true">→</span>
                       </Link>
@@ -933,7 +933,7 @@ export default function ProductDetailClient({
                 <button
                   onClick={handleToggleCart}
                   disabled={Boolean(discontinuedNotice?.isDiscontinued || selectedVariant.hazardous || (!requiresInquiry && !selectedVariant.inStock))}
-                  className={`flex min-h-11 w-full items-center justify-center gap-2 rounded-xl px-3 py-2.5 text-[13px] font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-60 ${uiSurfaces.focusRing} ${
+                  className={`flex min-h-11 w-full items-center justify-center gap-2 rounded-brand px-3 py-2.5 text-[13px] font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-60 ${uiSurfaces.focusRing} ${
                     inCart && !requiresInquiry && !discontinuedNotice?.isDiscontinued
                       ? 'border border-[var(--brand-color-success-border)] bg-[var(--brand-color-success-bg)] text-[var(--brand-color-success-text)]'
                       : discontinuedNotice?.isDiscontinued
@@ -957,7 +957,7 @@ export default function ProductDetailClient({
                 {inCart && !requiresInquiry && (
                   <button
                     onClick={() => router.push('/cart')}
-                    className={`mt-2 min-h-11 w-full rounded-xl border border-[var(--brand-color-border-secondary)] px-3 py-2.5 text-[13px] font-medium text-[var(--brand-color-text-interactive)] transition-colors hover:bg-[var(--brand-color-bg-subtle)] ${uiSurfaces.focusRing}`}
+                    className={`mt-2 min-h-11 w-full rounded-brand border border-[var(--brand-color-border-secondary)] px-3 py-2.5 text-[13px] font-medium text-[var(--brand-color-text-interactive)] transition-colors hover:bg-[var(--brand-color-bg-subtle)] ${uiSurfaces.focusRing}`}
                   >
                     查看购物车 →
                   </button>
@@ -973,7 +973,7 @@ export default function ProductDetailClient({
           {sectionLinks.length >= 2 && (
             <nav
               aria-label="详情跳转"
-              className="sticky top-[var(--site-header-visible-height,0px)] z-20 -mx-4 overflow-x-auto border-y border-[var(--brand-color-hairline)] bg-[var(--brand-color-bg-container)]/95 px-4 backdrop-blur-sm md:mx-0 md:rounded-xl md:border lg:top-[var(--site-header-visible-height,6.25rem)]"
+              className="sticky top-[var(--site-header-visible-height,0px)] z-20 -mx-4 overflow-x-auto border-y border-[var(--brand-color-hairline)] bg-[var(--brand-color-bg-container)]/95 px-4 backdrop-blur-sm md:mx-0 md:rounded-brand-lg md:border lg:top-[var(--site-header-visible-height,6.25rem)]"
             >
               <div className="flex min-w-max items-center gap-1 py-1">
                 {sectionLinks.map(({ href, label }) => (
@@ -1007,7 +1007,7 @@ export default function ProductDetailClient({
             {categorized.background && <ProductBackgroundSection key={product.id} group={categorized.background} />}
 
             {product.pmids && product.pmids.length > 0 && (
-              <section className={`rounded-xl p-5 ${uiSurfaces.panel}`}>
+              <section className={`rounded-brand-lg p-5 ${uiSurfaces.panel}`}>
                 <h2 className={`mb-2 text-sm font-medium ${uiSurfaces.titleText}`}>引用文献</h2>
                 <div className="flex flex-wrap gap-2 tabular-nums">
                   {product.pmids.map((pmid) => (
@@ -1026,7 +1026,7 @@ export default function ProductDetailClient({
             )}
 
             {product.hazardous && (
-              <section className="rounded-xl border border-[var(--brand-color-error-border)] bg-[var(--brand-color-error-bg)] p-5 text-[var(--brand-color-error-text)]">
+              <section className="rounded-brand-lg border border-[var(--brand-color-error-border)] bg-[var(--brand-color-error-bg)] p-5 text-[var(--brand-color-error-text)]">
                 <h2 className="mb-2 flex items-center gap-2 text-sm font-medium">
                   <AlertTriangle aria-hidden="true" className="size-4" />
                   危险化学品安全提示
@@ -1041,7 +1041,7 @@ export default function ProductDetailClient({
             )}
 
             {documentLinks.length > 0 && (
-              <section id="sec-docs" aria-labelledby="technical-documents-heading" className={`scroll-mt-28 rounded-xl p-5 ${uiSurfaces.panel}`}>
+              <section id="sec-docs" aria-labelledby="technical-documents-heading" className={`scroll-mt-28 rounded-brand-lg p-5 ${uiSurfaces.panel}`}>
                 <h2 id="technical-documents-heading" className={`mb-3 text-base font-medium leading-snug ${uiSurfaces.titleText}`}>参考文档</h2>
                 <div className="flex flex-wrap gap-2">
                   <ProductDocumentLinks links={documentLinks} variant="inline" />
@@ -1059,7 +1059,7 @@ export default function ProductDetailClient({
               {related.map((p: Product) => (
                 <Link key={p.id} href={`/products/${encodeURIComponent(p.catalogNumber)}?brand=${encodeURIComponent(p.brand)}`} className="group">
                   <div className={`rounded-[var(--brand-border-radius-lg)] p-4 transition-all hover:-translate-y-0.5 hover:shadow-[var(--shadow-panel)] ${uiSurfaces.panel}`}>
-                    <div className="relative mb-3 flex h-20 w-full items-center justify-center overflow-hidden rounded-xl border border-white/50 bg-white/60 backdrop-blur-sm dark:border-slate-300/70 dark:bg-slate-100/58">
+                    <div className="relative mb-3 flex h-20 w-full items-center justify-center overflow-hidden rounded-brand border border-[var(--brand-color-hairline)] bg-[var(--brand-color-bg-subtle)]">
                       <ProductImage
                         product={p}
                         alt={getProductImageAlt(p)}

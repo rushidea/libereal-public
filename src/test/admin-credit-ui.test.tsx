@@ -47,6 +47,7 @@ vi.mock('next/link', () => ({
 vi.mock('@/components/AdaptiveHeader', () => ({ default: () => null }));
 vi.mock('@/components/SiteFooter', () => ({ default: () => null }));
 vi.mock('@/components/mobile/MobileBottomNav', () => ({ default: () => null }));
+vi.mock('@/components/account/AccountSidebar', () => ({ default: () => null }));
 vi.mock('@/context/CustomerNotificationsContext', () => ({
   useMarkNotificationModuleRead: () => {},
 }));

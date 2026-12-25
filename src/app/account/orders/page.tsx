@@ -9,6 +9,7 @@ import { useSession } from 'next-auth/react';
 
 import { Package, Search, Check, Truck, Eye, XCircle, RotateCcw } from 'lucide-react';
 import AdaptiveHeader from '@/components/AdaptiveHeader';
+import AccountSidebar from '@/components/account/AccountSidebar';
 import { useMarkNotificationModuleRead } from '@/context/CustomerNotificationsContext';
 import SiteFooter from '@/components/SiteFooter';
 import MobileBottomNav from '@/components/mobile/MobileBottomNav';
@@ -269,7 +270,7 @@ function OrdersContent({ viewer }: { viewer: string }) {
   if (result.status !== 'ready') return (
     <div className="min-h-screen libereal-service-page flex flex-col">
       <AdaptiveHeader />
-      <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-8">
+      <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-8">
         <h1 className="mb-4 text-[length:var(--type-display)] font-medium">我的订单</h1>
         <AccountRecordState message="订单暂时加载失败，请重试。" onRetry={retry} />
       </main>
@@ -283,13 +284,16 @@ function OrdersContent({ viewer }: { viewer: string }) {
       <AdaptiveHeader />
 
       <main className="flex-1">
-        <div className="mx-auto max-w-6xl px-4 pb-10">
+        <div className="mx-auto max-w-7xl px-4 pb-24 sm:px-6 lg:pb-12">
           <Breadcrumb items={[
             { label: '首页', href: '/' },
             { label: '我的账户', href: '/account' },
             { label: '我的订单' }
           ]} />
 
+          <div className="flex flex-col gap-6 lg:flex-row lg:items-start">
+            <AccountSidebar activeKey="orders" />
+            <div className="min-w-0 flex-1">
           <header className="mb-5 flex flex-wrap items-end justify-between gap-3 pt-1">
             <div>
               <h1 className="libereal-heading-balance text-[length:var(--type-display)] font-medium leading-[1.15] tracking-[-0.03em] text-[var(--brand-color-text)]">我的订单</h1>
@@ -754,6 +758,8 @@ function OrdersContent({ viewer }: { viewer: string }) {
               </button>
             </div>
           )}
+            </div>
+          </div>
         </div>
       </main>
 

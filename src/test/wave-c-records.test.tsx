@@ -24,6 +24,7 @@ vi.mock('next/navigation', () => ({
 vi.mock('@/components/AdaptiveHeader', () => ({ default: () => null }));
 vi.mock('@/components/SiteFooter', () => ({ default: () => null }));
 vi.mock('@/components/mobile/MobileBottomNav', () => ({ default: () => null }));
+vi.mock('@/components/account/AccountSidebar', () => ({ default: () => null }));
 vi.mock('@/components/account/OrderAfterSales', () => ({ default: () => null }));
 vi.mock('@/context/CustomerNotificationsContext', () => ({ useMarkNotificationModuleRead: () => {} }));
 vi.mock('@/components/account/OrderPrepaySettlement', () => ({
