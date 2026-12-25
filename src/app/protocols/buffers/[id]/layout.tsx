@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import { notFound } from 'next/navigation';
 import JsonLd from '@/components/JsonLd';
 import { getBufferById } from '@/data/buffers-detail';
 import { buildBreadcrumbListJsonLd, buildTechArticleJsonLd } from '@/lib/seo/json-ld';
@@ -43,7 +44,7 @@ export default async function BufferDetailLayout({ children, params }: LayoutPro
   const { id } = await params;
   const buffer = getBufferById(id);
   if (!buffer) {
-    return children;
+    notFound();
   }
 
   return (

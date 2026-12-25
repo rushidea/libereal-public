@@ -7,19 +7,14 @@ import ResearchTrendsExplorer from '@/components/research/ResearchTrendsExplorer
 import SiteFooter from '@/components/SiteFooter';
 import { researchTrendsSnapshot } from '@/data/knowledge/research-trends';
 import { getResearchTrendsCorpusMetrics } from '@/lib/research-trends-mini-review';
+import { buildSeoPageMetadata } from '@/lib/seo/page-metadata';
 import { uiSurfaces } from '@/lib/ui-surfaces';
 
-export const metadata: Metadata = {
+export const metadata: Metadata = buildSeoPageMetadata({
   title: '生命科学与医学研究热点',
-  description: '按研究类别浏览 Libereal 整理的生命科学与医学研究热点及代表性来源。',
-  robots: {
-    index: false,
-    follow: false,
-    nocache: true,
-    googleBot: { index: false, follow: false, noimageindex: true },
-  },
-  other: { bingbot: 'noindex, nofollow, noarchive' },
-};
+  description: '按研究类别系统梳理 2020–2026 生命科学与医学前沿研究热点、代表性文献来源与方法学进展，助力科研选题与实验设计。LIBEREAL 科研知识库。',
+  path: '/research/trends',
+});
 
 export default function ResearchTrendsPage() {
   const corpusMetrics = getResearchTrendsCorpusMetrics();

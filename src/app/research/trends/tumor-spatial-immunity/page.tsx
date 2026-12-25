@@ -24,6 +24,7 @@ import ResearchDeepDiveToc from '@/components/research/ResearchDeepDiveToc';
 import { tumorSpatialImmunityChapters } from '@/components/research/TumorSpatialImmunityToc';
 import { spatialOrganizationTerms, tumorSpatialImmunitySnapshot } from '@/data/knowledge/tumor-spatial-immunity';
 import { getRelatedResearchTopics, splitOverviewParagraphs } from '@/lib/research-trends-mini-review';
+import { buildSeoPageMetadata } from '@/lib/seo/page-metadata';
 import { uiSurfaces } from '@/lib/ui-surfaces';
 
 const heroArtwork = {
@@ -44,17 +45,12 @@ const chapters = {
 };
 const tocItems = Object.values(chapters);
 
-export const metadata: Metadata = {
+export const metadata: Metadata = buildSeoPageMetadata({
   title: '肿瘤空间免疫研究热点',
-  description: '概述肿瘤不同组织区域的免疫状态，并比较空间免疫特征的跨癌种共性与癌种间异质性。',
-  robots: {
-    index: false,
-    follow: false,
-    nocache: true,
-    googleBot: { index: false, follow: false, noimageindex: true },
-  },
-  other: { bingbot: 'noindex, nofollow, noarchive' },
-};
+  description: '概述肿瘤不同组织区域的免疫状态与三级淋巴结构特征，比较跨癌种空间免疫共性、异质性及主流空间组学研究方法。LIBEREAL 科研知识库。',
+  path: '/research/trends/tumor-spatial-immunity',
+  type: 'article',
+});
 
 export default function TumorSpatialImmunityPage() {
   const topic = tumorSpatialImmunitySnapshot;

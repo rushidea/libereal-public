@@ -14,15 +14,20 @@ const { pathToRegexp } = createRequire(import.meta.url)('next/dist/compiled/path
 };
 
 const PUBLIC_ASSET_CACHE = 'public, max-age=86400, stale-while-revalidate=604800';
+const PUBLIC_CONTENT_CACHE = 'public, max-age=0, s-maxage=3600, stale-while-revalidate=86400';
 const NO_STORE = 'no-store, must-revalidate';
 
-type HeaderRule = { source: string; headers: { key: string; value: string }[] };
+type HeaderRule = {
+  source: string;
+  missing?: { type: string; key: string }[];
+  headers: { key: string; value: string }[];
+};
 
 /**
  * Same compilation Next uses for next.config headers(): path-to-regexp with
  * strict matching, then later rules overwrite the same header key.
  */
-function cacheControlFor(pathname: string, rules: HeaderRule[]): string | undefined {
+function cacheControlFor(pathname: string, rules: HeaderRule[], cookies: string[] = []): string | undefined {
   let value: string | undefined;
   for (const rule of rules) {
     const compiled = pathToRegexp(rule.source, [], {
@@ -32,6 +37,7 @@ function cacheControlFor(pathname: string, rules: HeaderRule[]): string | undefi
     });
     const regex = new RegExp(normalizeRouteRegex(compiled.source));
     if (!regex.test(pathname)) continue;
+    if (rule.missing?.some((cond) => cond.type === 'cookie' && cookies.includes(cond.key))) continue;
     const header = rule.headers.find((item) => item.key.toLowerCase() === 'cache-control');
     if (header) value = header.value;
   }
@@ -85,8 +91,21 @@ describe('next.config Cache-Control', () => {
     expect(header('/brand-logo-transparent.png')).toBe(PUBLIC_ASSET_CACHE);
     expect(header('/footer-logo.png')).toBe(PUBLIC_ASSET_CACHE);
 
-    expect(header('/brands')).toBe(NO_STORE);
-    expect(header('/brands/biosharp')).toBe(NO_STORE);
+    expect(header('/brands')).toBe(PUBLIC_CONTENT_CACHE);
+    expect(header('/brands/biosharp')).toBe(PUBLIC_CONTENT_CACHE);
+    expect(header('/protocols/western-blot')).toBe(PUBLIC_CONTENT_CACHE);
+    expect(header('/research/trends')).toBe(PUBLIC_CONTENT_CACHE);
+
+    for (const authCookie of [['__Secure-authjs.session-token'], ['authjs.session-token']]) {
+      expect(cacheControlFor('/brands', rules, authCookie)).toBe(NO_STORE);
+      expect(cacheControlFor('/brands/biosharp', rules, authCookie)).toBe(NO_STORE);
+      expect(cacheControlFor('/protocols/western-blot', rules, authCookie)).toBe(NO_STORE);
+      expect(cacheControlFor('/research/trends', rules, authCookie)).toBe(NO_STORE);
+    }
+
+    expect(header('/protocols/user/abc')).toBe(NO_STORE);
+    expect(header('/protocols/buffers/user/abc')).toBe(NO_STORE);
+    expect(header('/research/trends/trac-engineering-components')).toBe(NO_STORE);
 
     expect(header('/sitemap.xml')).toBe('public, max-age=300, s-maxage=3600, stale-while-revalidate=86400');
     expect(header('/sitemaps/products.xml')).toBe('public, max-age=300, s-maxage=3600, stale-while-revalidate=86400');

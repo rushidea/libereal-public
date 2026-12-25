@@ -34,10 +34,12 @@ describe('public SEO URL rules', () => {
     expect(isPrivateSeoPath('/products/9272S?brand=CST')).toBe(false);
   });
 
-  it('publishes the LIBEREAL MAIL homepage and open-platform page', () => {
+  it('publishes the LIBEREAL MAIL homepage, research trends index, and open-platform page', () => {
     expect(STATIC_SITEMAP_PATHS).toContain('/mail');
+    expect(STATIC_SITEMAP_PATHS).toContain('/research/trends');
     expect(STATIC_SITEMAP_PATHS).toContain('/open-platform');
     expect(isPrivateSeoPath('/mail')).toBe(false);
+    expect(isPrivateSeoPath('/research/trends')).toBe(false);
     expect(isPrivateSeoPath('/open-platform')).toBe(false);
   });
 

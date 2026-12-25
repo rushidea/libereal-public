@@ -21,6 +21,10 @@ import { metadata as catalogMetadata } from '@/app/products/catalog/layout';
 import { metadata as promiseMetadata } from '@/app/promise/page';
 import { metadata as protocolsMetadata } from '@/app/protocols/layout';
 import { metadata as researchToolsMetadata } from '@/app/research-tools/page';
+import { metadata as researchTrendsMetadata } from '@/app/research/trends/page';
+import { metadata as tumorSpatialImmunityMetadata } from '@/app/research/trends/tumor-spatial-immunity/page';
+import { metadata as tracEngineeringMetadata } from '@/app/research/trends/trac-engineering-components/page';
+import { generateMetadata as generateResearchTrendMetadata } from '@/app/research/trends/[slug]/page';
 import { metadata as resourcesMetadata } from '@/app/resources/page';
 import { metadata as scenesMetadata } from '@/app/scenes/page';
 import { metadata as supportMetadata } from '@/app/support/layout';
@@ -44,6 +48,8 @@ const STATIC_PAGES = [
   ['/promise', promiseMetadata],
   ['/protocols', protocolsMetadata],
   ['/research-tools', researchToolsMetadata],
+  ['/research/trends', researchTrendsMetadata],
+  ['/research/trends/tumor-spatial-immunity', tumorSpatialImmunityMetadata],
   ['/resources', resourcesMetadata],
   ['/scenes', scenesMetadata],
   ['/support', supportMetadata],
@@ -109,5 +115,20 @@ describe('public static page SEO metadata', () => {
     expect(meta.twitter).toMatchObject({
       card: 'summary_large_image',
     });
+  });
+
+  it('allows indexing published research trend topics while keeping internal TRAC preview noindex', async () => {
+    const publishedMeta = await generateResearchTrendMetadata({
+      params: Promise.resolve({ slug: 'ai-virtual-cells-biological-foundation-models' }),
+    });
+    expect(publishedMeta.robots).toBeUndefined();
+    expect(publishedMeta.alternates?.canonical).toBe(
+      canonicalSiteUrl('/research/trends/ai-virtual-cells-biological-foundation-models'),
+    );
+    expect(Array.from(publishedMeta.description ?? '').length).toBeGreaterThanOrEqual(55);
+
+    expect(researchTrendsMetadata.robots).toBeUndefined();
+    expect(tumorSpatialImmunityMetadata.robots).toBeUndefined();
+    expect(tracEngineeringMetadata.robots).toMatchObject({ index: false, follow: false });
   });
 });

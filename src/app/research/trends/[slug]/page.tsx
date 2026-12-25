@@ -14,6 +14,7 @@ import {
 import { researchTrendTopicBySlug, researchTrendTopics } from '@/data/research-trends-navigation';
 import { scenes, type SceneResource } from '@/data/scenes';
 import { getRelatedResearchTopics } from '@/lib/research-trends-mini-review';
+import { buildSeoPageMetadata, enrichSeoDescription } from '@/lib/seo/page-metadata';
 import { uiSurfaces } from '@/lib/ui-surfaces';
 
 export const dynamicParams = false;
@@ -35,24 +36,21 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
       description: `${topic.label}专题已纳入 Libereal 2020–2026 生命科学与医学研究热点知识体系。`,
       robots: {
         index: false,
-        follow: false,
-        nocache: true,
-        googleBot: { index: false, follow: false, noimageindex: true },
+        follow: true,
       },
-      other: { bingbot: 'noindex, nofollow, noarchive' },
     };
   }
-  return {
+  const overviewLead = result.topic.overview.split('\n')[0] ?? '';
+  const description = enrichSeoDescription(
+    overviewLead,
+    `涵盖 ${result.topic.title} 的核心研究方向、代表性方法学比较与原始文献来源。LIBEREAL 生命科学研究热点知识库。`,
+  );
+  return buildSeoPageMetadata({
     title: `${result.topic.title}研究热点`,
-    description: result.topic.overview.split('\n')[0],
-    robots: {
-      index: false,
-      follow: false,
-      nocache: true,
-      googleBot: { index: false, follow: false, noimageindex: true },
-    },
-    other: { bingbot: 'noindex, nofollow, noarchive' },
-  };
+    description,
+    path: `/research/trends/${slug}`,
+    type: 'article',
+  });
 }
 
 const publicToolLabelsByTopic: Readonly<Record<string, readonly string[]>> = {

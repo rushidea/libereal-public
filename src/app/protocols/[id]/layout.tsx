@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import { notFound } from 'next/navigation';
 import JsonLd from '@/components/JsonLd';
 import { getProtocolById } from '@/data/protocols-detail';
 import { buildBreadcrumbListJsonLd, buildTechArticleJsonLd } from '@/lib/seo/json-ld';
@@ -33,7 +34,7 @@ export default async function ProtocolDetailLayout({ children, params }: LayoutP
   const { id } = await params;
   const protocol = getProtocolById(id);
   if (!protocol) {
-    return children;
+    notFound();
   }
 
   return (

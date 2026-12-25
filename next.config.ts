@@ -125,6 +125,40 @@ const nextConfig: NextConfig = {
           { key: 'Cache-Control', value: 'public, max-age=3600' },
         ],
       },
+      // First-batch public read-only content pages: allow CDN edge caching for anonymous
+      // requests (and search crawlers) while keeping authenticated requests on no-store.
+      ...(() => {
+        const publicContentCache = 'public, max-age=0, s-maxage=3600, stale-while-revalidate=86400';
+        const anonymousSessionMissing = [
+          { type: 'cookie' as const, key: 'authjs.session-token' },
+          { type: 'cookie' as const, key: '__Secure-authjs.session-token' },
+          { type: 'cookie' as const, key: 'next-auth.session-token' },
+          { type: 'cookie' as const, key: '__Secure-next-auth.session-token' },
+        ];
+        const publicContentSources = [
+          '/protocols',
+          '/protocols/:path((?!user(?:/|$)|buffers/user(?:/|$)).+)',
+          '/scenes',
+          '/scenes/:path*',
+          '/discoveries',
+          '/discoveries/:path*',
+          '/research/trends',
+          '/research/trends/:path((?!trac-engineering-components(?:/|$)).+)',
+          '/brands',
+          '/brands/:path*',
+          '/products/categories',
+          '/products/categories/:path*',
+          '/:page(about|faq|help|support|resources|research-tools|academic-support|open-platform|updates|contact|legal|privacy|terms|cookies|promise|mail)',
+          '/legal/sales-terms',
+        ];
+        return publicContentSources.map((source) => ({
+          source,
+          missing: anonymousSessionMissing,
+          headers: [
+            { key: 'Cache-Control', value: publicContentCache },
+          ],
+        }));
+      })(),
     ];
   },
   // Allow <Image> to load from these external hosts (news thumbnails, vendor CDNs, etc.)

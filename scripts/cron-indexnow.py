@@ -25,6 +25,10 @@ BAIDU_ENDPOINT = "http://data.zz.baidu.com/urls"
 BING_SUBMIT_URL_BATCH_ENDPOINT = "https://ssl.bing.com/webmaster/api.svc/json/SubmitUrlbatch"
 LOOKBACK_HOURS = 26
 URL_LIMIT = 10_000
+DEFAULT_PRODUCT_URL_LIMIT = 200
+MIN_DESCRIPTION_LENGTH = 50
+MIN_APPLICATIONS_LENGTH = 10
+MIN_TARGET_LENGTH = 2
 BAIDU_BATCH = 2000
 BING_API_BATCH = 500
 
@@ -40,6 +44,7 @@ CORE_LANDING_PATHS = (
     "/brands",
     "/protocols",
     "/discoveries",
+    "/research/trends",
     "/scenes",
     "/open-platform",
     "/faq",
@@ -66,6 +71,12 @@ def parse_args() -> argparse.Namespace:
         "--no-write-key-file",
         action="store_true",
         help="Do not write IndexNow key files under public/ (use when served dynamically).",
+    )
+    parser.add_argument(
+        "--product-limit",
+        type=int,
+        default=int(os.environ.get("INDEXNOW_PRODUCT_URL_LIMIT", str(DEFAULT_PRODUCT_URL_LIMIT))),
+        help="Max recently updated Tier A product URLs to push per run (avoid Bing batch-mode throttling).",
     )
     return parser.parse_args()
 
@@ -104,27 +115,56 @@ def product_url(catalog_number: str, brand: str) -> str:
     )
 
 
-def list_recent_urls(db_path: str) -> list[str]:
+def list_recent_urls(db_path: str, limit: int = DEFAULT_PRODUCT_URL_LIMIT) -> list[str]:
+    clamped_limit = max(0, min(int(limit), URL_LIMIT))
+    if clamped_limit <= 0:
+        return []
     since = (datetime.now(timezone.utc) - timedelta(hours=LOOKBACK_HOURS)).strftime(
         "%Y-%m-%dT%H:%M:%S.000Z"
     )
     con = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
     try:
+        has_product_image = (
+            con.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='ProductImage'"
+            ).fetchone()
+            is not None
+        )
+        image_clause = (
+            "((p.imageUrl IS NOT NULL AND trim(p.imageUrl) != '') "
+            "OR EXISTS (SELECT 1 FROM ProductImage pi WHERE pi.productId = p.id))"
+            if has_product_image
+            else "(p.imageUrl IS NOT NULL AND trim(p.imageUrl) != '')"
+        )
         rows = con.execute(
-            """
-            SELECT catalogNumber, brand
-            FROM Product
-            WHERE hazardous = 0
-              AND isListed = 1
-              AND deletedAt IS NULL
-              AND catalogNumber != ''
-              AND brand != ''
-              AND name != ''
-              AND updatedAt >= ?
-            ORDER BY updatedAt DESC
+            f"""
+            SELECT p.catalogNumber, p.brand
+            FROM Product p
+            WHERE p.hazardous = 0
+              AND p.isListed = 1
+              AND p.loginOnly = 0
+              AND p.deletedAt IS NULL
+              AND p.catalogNumber != ''
+              AND p.brand != ''
+              AND p.name != ''
+              AND p.updatedAt >= ?
+              AND {image_clause}
+              AND (
+                length(trim(coalesce(p.description, ''))) >= ?
+                OR length(trim(coalesce(p.applications, ''))) >= ?
+                OR length(trim(coalesce(p.target, ''))) >= ?
+              )
+            GROUP BY p.brand, p.catalogNumber
+            ORDER BY MAX(p.updatedAt) DESC
             LIMIT ?
             """,
-            (since, URL_LIMIT),
+            (
+                since,
+                MIN_DESCRIPTION_LENGTH,
+                MIN_APPLICATIONS_LENGTH,
+                MIN_TARGET_LENGTH,
+                clamped_limit,
+            ),
         ).fetchall()
     finally:
         con.close()
@@ -312,7 +352,7 @@ def main() -> int:
         public_dir = app_root / "public"
         write_key_file(public_dir / "indexnow-key.txt", key)
         write_key_file(public_dir / f"{key}.txt", key)
-    product_urls = list_recent_urls(db_path)
+    product_urls = list_recent_urls(db_path, limit=args.product_limit)
     if args.include_pages:
         page_urls = fetch_pages_sitemap_urls(args.pages_sitemap_url)
         urls = merge_unique_urls(page_urls, product_urls)
