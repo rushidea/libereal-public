@@ -15,7 +15,6 @@ import MobileBottomNav from '@/components/mobile/MobileBottomNav';
 import { PASSWORD_MIN_LENGTH, PASSWORD_TOO_SHORT_MESSAGE } from '@/lib/password-policy';
 
 function ResetPasswordForm() {
-
   const searchParams = useSearchParams();
   const token = searchParams.get('token') ?? '';
 
@@ -63,12 +62,14 @@ function ResetPasswordForm() {
     return (
       <div className="min-h-screen libereal-service-page flex flex-col">
         <AdaptiveHeader />
-        <main className="flex-1 flex items-center justify-center px-4 pt-12 pb-[calc(var(--mobile-bottom-nav-height)+1.5rem)] lg:py-12">
-          <div className="w-full max-w-md text-center">
-            <AlertCircle className="w-12 h-12 text-[var(--brand-color-text-secondary)] mx-auto mb-4" />
-            <h2 className="text-[length:var(--type-section)] font-medium text-[var(--brand-color-text)] mb-2 libereal-heading-balance">无效的重置链接</h2>
-            <p className="text-[var(--brand-color-text-secondary)] mb-6">该重置链接无效或已过期，请重新申请</p>
-            <Link href="/login" className="text-[var(--brand-color-text-interactive)] hover:text-[var(--brand-color-text-interactive-hover)] font-medium min-h-[44px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-color-focus-ring-readable)] inline-flex items-center text-[length:var(--type-button)]">返回登录</Link>
+        <main className="flex flex-1 items-center justify-center px-4 pb-[calc(var(--mobile-bottom-nav-height)+1.5rem)] pt-6 lg:pb-12">
+          <div className="w-full max-w-[440px]">
+            <div className={`${uiSurfaces.panel} rounded-brand-lg p-6 text-center sm:p-8`}>
+              <AlertCircle className="mx-auto mb-4 h-12 w-12 text-[var(--brand-color-text-secondary)]" />
+              <h2 className="libereal-heading-balance mb-2 text-[length:var(--type-section)] font-medium text-[var(--brand-color-text)]">无效的重置链接</h2>
+              <p className="mb-6 text-[length:var(--type-card-body)] text-[var(--brand-color-text-secondary)]">该重置链接无效或已过期，请重新申请</p>
+              <Link href="/login" className={`inline-flex min-h-[44px] items-center justify-center rounded-brand px-5 text-[length:var(--type-button)] font-medium ${uiSurfaces.buttonPrimary} hover:bg-[var(--brand-color-primary-active)]! ${uiSurfaces.focusRing}`}>返回登录</Link>
+            </div>
           </div>
         </main>
         <MobileBottomNav />
@@ -80,15 +81,17 @@ function ResetPasswordForm() {
     return (
       <div className="min-h-screen libereal-service-page flex flex-col">
         <AdaptiveHeader />
-        <main className="flex-1 flex items-center justify-center px-4 pt-12 pb-[calc(var(--mobile-bottom-nav-height)+1.5rem)] lg:py-12">
-          <div className="w-full max-w-md text-center">
-            <StepIndicator steps={['设置新密码', '重置完成']} currentStep={1} label="重置密码进度" className="mb-5" />
-            <CheckCircle className="w-14 h-14 text-[var(--brand-color-text-interactive)] mx-auto mb-4" />
-            <h2 className="text-[length:var(--type-section)] font-medium text-[var(--brand-color-text)] mb-2 libereal-heading-balance">密码重置成功</h2>
-            <p className="text-[var(--brand-color-text-secondary)] mb-6">请使用新密码登录您的账户</p>
-            <Link href="/login" className="inline-flex items-center justify-center gap-2 bg-[var(--brand-color-primary)] hover:bg-[var(--brand-color-primary-active)]! text-[var(--brand-color-primary-text)] px-6 py-3 rounded-lg font-medium transition-colors min-h-[44px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-color-focus-ring-readable)] text-[length:var(--type-button)]">
-              前往登录
-            </Link>
+        <main className="flex flex-1 items-center justify-center px-4 pb-[calc(var(--mobile-bottom-nav-height)+1.5rem)] pt-6 lg:pb-12">
+          <div className="w-full max-w-[440px]">
+            <div className={`${uiSurfaces.panel} rounded-brand-lg p-6 text-center sm:p-8`}>
+              <StepIndicator steps={['设置新密码', '重置完成']} currentStep={1} label="重置密码进度" className="mb-6" />
+              <CheckCircle className="mx-auto mb-4 h-12 w-12 text-[var(--brand-color-text-interactive)]" />
+              <h2 className="libereal-heading-balance mb-2 text-[length:var(--type-section)] font-medium text-[var(--brand-color-text)]">密码重置成功</h2>
+              <p className="mb-6 text-[length:var(--type-card-body)] text-[var(--brand-color-text-secondary)]">请使用新密码登录您的账户</p>
+              <Link href="/login" className={`inline-flex min-h-[44px] items-center justify-center gap-2 rounded-brand px-6 py-2.5 text-[length:var(--type-button)] font-medium ${uiSurfaces.buttonPrimary} hover:bg-[var(--brand-color-primary-active)]! ${uiSurfaces.focusRing}`}>
+                前往登录
+              </Link>
+            </div>
           </div>
         </main>
         <MobileBottomNav />
@@ -100,53 +103,58 @@ function ResetPasswordForm() {
     <div className="min-h-screen libereal-service-page flex flex-col">
       <AdaptiveHeader />
 
-      <main className="flex-1 flex items-center justify-center px-4 pt-12 pb-[calc(var(--mobile-bottom-nav-height)+1.5rem)] lg:py-12">
-        <div className="w-full max-w-md">
-          <div className="libereal-panel rounded-brand-lg p-8">
-            <StepIndicator steps={['设置新密码', '重置完成']} currentStep={0} label="重置密码进度" className="mb-5" />
-            <div className="text-center mb-8">
-              <h1 className="text-[length:var(--type-display)] font-medium text-[var(--brand-color-text)] mb-1 libereal-heading-balance">设置新密码</h1>
-              <p className="text-[var(--brand-color-text-secondary)] text-[length:var(--type-body)]">请输入您的新密码</p>
+      <main className="flex flex-1 items-center justify-center px-4 pb-[calc(var(--mobile-bottom-nav-height)+1.5rem)] pt-6 lg:pb-12">
+        <div className="w-full max-w-[440px]">
+          <div className={`${uiSurfaces.panel} overflow-hidden rounded-brand-lg`}>
+            <div className="p-6 sm:p-8">
+              <StepIndicator steps={['设置新密码', '重置完成']} currentStep={0} label="重置密码进度" className="mb-6" />
+              <div className="mb-6">
+                <h1 className="libereal-heading-balance mb-1 text-[length:var(--type-display)] font-medium leading-[1.15] tracking-[-0.03em] text-[var(--brand-color-text)]">设置新密码</h1>
+                <p className="text-[length:var(--type-card-body)] text-[var(--brand-color-text-secondary)]">请输入至少 {PASSWORD_MIN_LENGTH} 位新密码</p>
+              </div>
+
+              {error && (
+                <div role="alert" className="mb-5 flex items-center gap-2 rounded-brand border border-[var(--brand-color-error-border)] bg-[var(--brand-color-error-bg)] px-4 py-3 text-[length:var(--type-card-body)] text-[var(--brand-color-error-text)] dark:text-red-200">
+                  <AlertCircle className="h-4 w-4 shrink-0" />
+                  <span>{error}</span>
+                </div>
+              )}
+
+              <form onSubmit={handleSubmit} className="space-y-4">
+                <div>
+                  <TurnstileWidget
+                    onVerify={(token) => setTurnstileToken(token)}
+                    onExpire={() => setTurnstileToken('')}
+                  />
+                </div>
+
+                <div>
+                  <label htmlFor="reset-password" className="mb-1.5 block text-[length:var(--type-card-body)] font-medium text-[var(--brand-color-text)]">新密码</label>
+                  <PasswordInput id="reset-password" label="新密码" autoComplete="new-password" required
+                      placeholder={`至少 ${PASSWORD_MIN_LENGTH} 位`}
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)} />
+                </div>
+
+                <div>
+                  <label htmlFor="reset-confirm-password" className="mb-1.5 block text-[length:var(--type-card-body)] font-medium text-[var(--brand-color-text)]">确认密码</label>
+                  <PasswordInput id="reset-confirm-password" label="确认密码" autoComplete="new-password" required
+                      placeholder="再次输入新密码"
+                      value={confirm}
+                      onChange={(e) => setConfirm(e.target.value)} />
+                </div>
+
+                <LoadingButton type="submit" loading={loading} loadingLabel="正在重置密码" disabled={!turnstileToken} className={`min-h-[44px] w-full ${uiSurfaces.buttonPrimary} hover:bg-[var(--brand-color-primary-active)]!`}>确认重置</LoadingButton>
+              </form>
             </div>
-
-            {error && (
-              <div role="alert" className="mb-5 flex items-center gap-2 bg-[var(--brand-color-error-bg)] border border-[var(--brand-color-error-border)] text-[var(--brand-color-error-text)] dark:text-red-200 rounded-lg px-4 py-3 text-[length:var(--type-body)]">
-                <AlertCircle className="w-4 h-4 flex-shrink-0" />
-                <span>{error}</span>
-              </div>
-            )}
-
-            <form onSubmit={handleSubmit} className="space-y-4">
-              <div>
-                <TurnstileWidget
-                  onVerify={(token) => setTurnstileToken(token)}
-                  onExpire={() => setTurnstileToken('')}
-                />
-              </div>
-
-              <div>
-                <label htmlFor="reset-password" className="block text-[length:var(--type-body)] font-medium text-[var(--brand-color-text)] mb-1.5">新密码</label>
-                <PasswordInput id="reset-password" label="新密码" autoComplete="new-password" required
-                    placeholder={`至少 ${PASSWORD_MIN_LENGTH} 位`}
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)} />
-              </div>
-
-              <div>
-                <label htmlFor="reset-confirm-password" className="block text-[length:var(--type-body)] font-medium text-[var(--brand-color-text)] mb-1.5">确认密码</label>
-                <PasswordInput id="reset-confirm-password" label="确认密码" autoComplete="new-password" required
-                    placeholder="再次输入新密码"
-                    value={confirm}
-                    onChange={(e) => setConfirm(e.target.value)} />
-              </div>
-
-              <LoadingButton type="submit" loading={loading} loadingLabel="正在重置密码" disabled={!turnstileToken} className={`w-full ${uiSurfaces.buttonPrimary} hover:bg-[var(--brand-color-primary-active)]!`}>确认重置</LoadingButton>
-            </form>
           </div>
 
-          <div className="mt-4 text-center">
-            <Link href="/login" className="text-[var(--brand-color-text-secondary)] hover:text-[var(--brand-color-text-interactive-hover)] flex items-center justify-center gap-1 min-h-[44px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-color-focus-ring-readable)] text-[length:var(--type-button)]">
-              <ArrowLeft className="w-4 h-4" /> 返回登录
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-2 px-1 text-[length:var(--type-button)]">
+            <Link href="/login" className={`inline-flex min-h-[44px] items-center gap-1 ${uiSurfaces.textInteractive} ${uiSurfaces.textInteractiveHover} ${uiSurfaces.focusRing}`}>
+              <ArrowLeft className="h-4 w-4" /> 返回登录
+            </Link>
+            <Link href="/" className={`inline-flex min-h-[44px] items-center text-[var(--brand-color-text-secondary)] ${uiSurfaces.textInteractiveHover} ${uiSurfaces.focusRing}`}>
+              返回首页
             </Link>
           </div>
         </div>
