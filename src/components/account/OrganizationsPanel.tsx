@@ -506,131 +506,137 @@ function OrganizationManagement({ currentUserId }: { currentUserId: string }) {
       )}
 
       {pendingInvitations.length > 0 && (
-        <section className={`rounded-brand-lg border ${uiSurfaces.border} ${uiSurfaces.panelStrong} p-5`}>
-          <div className="flex items-start gap-3">
-            <Mail className={uiSurfaces.textInteractive} size={22} aria-hidden="true" />
-            <div>
-              <h2 className={`text-[length:var(--type-body)] font-medium ${uiSurfaces.titleText} libereal-heading-balance`}>待确认的组织邀请</h2>
-              <p className={`mt-1 text-[length:var(--type-body)] ${uiSurfaces.mutedText}`}>确认后加入组织，获得邀请中指定的角色。</p>
-            </div>
-          </div>
-          <div className="mt-5 space-y-3">
+        <section className={`${uiSurfaces.panel} overflow-hidden rounded-brand-lg`}>
+          <div className="divide-y divide-[var(--brand-color-border)]">
             {pendingInvitations.map((invitation) => (
-              <div key={invitation.id} className={`flex flex-col gap-3 rounded-brand border ${uiSurfaces.border} ${uiSurfaces.toolbar} p-4 sm:flex-row sm:items-center sm:justify-between`}>
-                <div>
-                  <p className={`text-[length:var(--type-body)] font-medium ${uiSurfaces.titleText}`}>{invitation.organizationName}</p>
-                  <p className={`mt-1 text-[length:var(--type-meta)] ${uiSurfaces.mutedText}`}>邀请角色：{invitation.requestedRole ? roleLabels[invitation.requestedRole as RoleKey] || invitation.requestedRole : '—'} · {formatDate(invitation.invitedAt)}</p>
+              <div key={invitation.id} className="flex flex-col gap-3 bg-[var(--surface-muted)] px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <StatusDot label="待确认的组织邀请" tone="warning" />
+                  </div>
+                  <p className={`mt-1.5 text-[length:var(--type-body)] font-medium ${uiSurfaces.titleText}`}>{invitation.organizationName}</p>
+                  <p className={`mt-0.5 text-[length:var(--type-card-meta)] tabular-nums ${uiSurfaces.mutedText}`}>邀请角色：{invitation.requestedRole ? roleLabels[invitation.requestedRole as RoleKey] || invitation.requestedRole : '—'} · {formatDate(invitation.invitedAt)}</p>
                 </div>
-                <button type="button" onClick={() => void acceptInvitation(invitation.organizationId)} disabled={saving} className={`${uiSurfaces.primaryButton} hover:bg-[var(--brand-color-primary-active)]! shrink-0 text-[length:var(--type-meta)] min-h-[44px] min-w-[44px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-color-focus-ring-readable)]`}>确认加入</button>
+                <button type="button" onClick={() => void acceptInvitation(invitation.organizationId)} disabled={saving} className={`${uiSurfaces.primaryButton} hover:bg-[var(--brand-color-primary-active)]! shrink-0 text-[length:var(--type-button)] min-h-[44px] min-w-[44px] px-5 ${uiSurfaces.focusRing}`}>确认加入</button>
               </div>
             ))}
           </div>
         </section>
       )}
 
-      <section className={`rounded-brand-lg border ${uiSurfaces.border} ${uiSurfaces.panelStrong} p-5`}>
-        <div className="flex flex-wrap items-center justify-between gap-3">
+      <section className={`${uiSurfaces.panel} overflow-hidden rounded-brand-lg`}>
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--brand-color-border)] px-5 py-4">
           <div className="flex items-center gap-3">
-            <Building2 className={uiSurfaces.textInteractive} size={22} aria-hidden="true" />
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-brand border border-[var(--brand-color-border)] bg-[var(--surface-muted)] text-[var(--brand-color-text-secondary)]">
+              <Building2 size={18} aria-hidden="true" />
+            </span>
             <div>
-              <h2 className={`text-[length:var(--type-body)] font-medium ${uiSurfaces.titleText} libereal-heading-balance`}>我的组织</h2>
-              <p className={`mt-1 text-[length:var(--type-body)] ${uiSurfaces.mutedText}`}>组织通过平台审核后，所有者和审计员可管理成员。</p>
+              <h2 className={`text-[length:var(--type-section)] font-medium ${uiSurfaces.titleText} libereal-heading-balance`}>我的组织</h2>
+              <p className={`mt-0.5 text-[length:var(--type-card-meta)] ${uiSurfaces.mutedText}`}>组织通过平台审核后，所有者和审计员可管理成员。</p>
             </div>
           </div>
           <div className="flex flex-wrap items-center justify-end gap-2">
             {canCreateOrganizationEntry ? (
-              <button type="button" onClick={() => setCreateDialogOpen(true)} className={`${uiSurfaces.primaryButton} hover:bg-[var(--brand-color-primary-active)]! inline-flex items-center gap-2 text-[length:var(--type-meta)] min-h-[44px] min-w-[44px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-color-focus-ring-readable)]`}>
+              <button type="button" onClick={() => setCreateDialogOpen(true)} className={`${uiSurfaces.primaryButton} hover:bg-[var(--brand-color-primary-active)]! inline-flex items-center gap-2 text-[length:var(--type-button)] min-h-[44px] min-w-[44px] px-4 ${uiSurfaces.focusRing}`}>
                 <Plus size={15} />创建组织
               </button>
-            ) : !canCreateOrganization && <span className={`${uiSurfaces.badgeWarning} shrink-0`}>当前账户未获得创建权限</span>}
-            {canLeaveSelectedOrganization && <button type="button" onClick={leaveSelectedOrganization} disabled={saving} className={`${uiSurfaces.buttonDanger} hover:bg-[var(--brand-color-error-bg)]! dark:text-red-200! text-[length:var(--type-meta)] min-h-[44px] min-w-[44px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-color-focus-ring-readable)]`}>退出组织</button>}
-            {canEditProfile && <button type="button" onClick={() => setProfileEditing(true)} className={`${uiSurfaces.buttonGhost} text-[length:var(--type-meta)] min-h-[44px] min-w-[44px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-color-focus-ring-readable)]`}>编辑资料</button>}
+            ) : !canCreateOrganization && <StatusDot label="当前账户未获得创建权限" tone="warning" className="shrink-0" />}
+            {canEditProfile && <button type="button" onClick={() => setProfileEditing(true)} className={`${uiSurfaces.buttonSecondary} text-[length:var(--type-button)] min-h-[44px] min-w-[44px] px-3.5 ${uiSurfaces.focusRing}`}>编辑资料</button>}
             {selectedOrganization?.status === 'active' && canReadRecords && selectedId && (
-              <Link href={`/account/organizations/history?organizationId=${encodeURIComponent(selectedId)}`} className={`${uiSurfaces.buttonGhost} text-[length:var(--type-meta)] min-h-[44px] inline-flex items-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-color-focus-ring-readable)]`}>组织历史</Link>
+              <Link href={`/account/organizations/history?organizationId=${encodeURIComponent(selectedId)}`} className={`${uiSurfaces.buttonSecondary} text-[length:var(--type-button)] min-h-[44px] inline-flex items-center px-3.5 ${uiSurfaces.focusRing}`}>组织历史</Link>
             )}
             <button type="button" onClick={() => void (async () => {
               const effectiveId = await loadOrganizations();
               if (effectiveId) await loadDetails(effectiveId);
-            })()} className={`${uiSurfaces.buttonGhost} inline-flex items-center gap-2 text-[length:var(--type-body)] min-h-[44px] min-w-[44px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-color-focus-ring-readable)]`} disabled={loading}>
+            })()} className={`${uiSurfaces.buttonGhost} inline-flex items-center gap-1.5 text-[length:var(--type-button)] min-h-[44px] min-w-[44px] px-3 ${uiSurfaces.focusRing}`} disabled={loading}>
               <RefreshCw size={15} className={loading ? 'motion-safe:animate-spin' : ''} />刷新
             </button>
           </div>
         </div>
 
-        {loading ? (
-          <AccountRecordLoading inline message="正在读取组织列表…" />
-        ) : organizations.length > 0 ? (
-          <div className="mt-5 grid gap-3 sm:grid-cols-2">
-            {organizations.map((organization) => (
-              <div
-                key={organization.id}
-                className={`rounded-brand border p-4 transition ${selectedId === organization.id ? 'border-[var(--brand-color-primary)] bg-[var(--brand-color-primary-light)]' : `${uiSurfaces.border} ${uiSurfaces.toolbar}`}`}
-              >
-                <div className="flex items-start justify-between gap-3">
-                  <button
-                    type="button"
-                    onClick={() => setSelectedId(organization.id)}
-                    className={`min-w-0 flex-1 text-left ${uiSurfaces.focusRing} min-h-[44px] min-w-[44px]`}
-                  >
-                    <span className={`block break-words font-medium ${uiSurfaces.titleText}`}>{organization.name}</span>
-                    <span className={`mt-2 block text-[length:var(--type-meta)] ${uiSurfaces.mutedText}`}>{organization.roles.map((role) => role.name).join('、')}</span>
-                  </button>
-                  <StatusDot label={statusLabel(organization.status)} tone={organization.status === 'active' ? 'success' : 'warning'} />
-                </div>
-                {organization.status === 'rejected' && organization.ownerUserId === currentUserId && (
-                  <div className={`mt-3 flex justify-end border-t pt-3 ${uiSurfaces.border}`}>
+        <div className="p-5">
+          {loading ? (
+            <AccountRecordLoading inline message="正在读取组织列表…" />
+          ) : organizations.length > 0 ? (
+            <div className="grid gap-3 sm:grid-cols-2">
+              {organizations.map((organization) => (
+                <div
+                  key={organization.id}
+                  className={`rounded-brand border p-4 transition-colors ${selectedId === organization.id ? 'border-[var(--brand-color-primary)] bg-[var(--brand-color-primary-light)]' : `${uiSurfaces.border} bg-[var(--brand-color-bg-container)] hover:border-[var(--brand-color-primary)]`}`}
+                >
+                  <div className="flex items-start justify-between gap-3">
                     <button
                       type="button"
-                      onClick={() => deleteOrganization(organization)}
-                      disabled={saving}
-                      className={`${uiSurfaces.buttonDanger} hover:bg-[var(--brand-color-error-bg)]! dark:text-red-200! text-[length:var(--type-meta)] min-h-[44px] min-w-[44px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-color-focus-ring-readable)]`}
+                      onClick={() => setSelectedId(organization.id)}
+                      className={`min-w-0 flex-1 text-left ${uiSurfaces.focusRing} min-h-[44px] min-w-[44px]`}
                     >
-                      删除组织
+                      <span className={`block break-words text-[length:var(--type-body)] font-medium ${uiSurfaces.titleText}`}>{organization.name}</span>
+                      <span className={`mt-1.5 block text-[length:var(--type-card-meta)] ${uiSurfaces.mutedText}`}>{organization.roles.map((role) => role.name).join('、')}</span>
                     </button>
+                    <StatusDot label={statusLabel(organization.status)} tone={organization.status === 'active' ? 'success' : 'warning'} className="shrink-0" />
                   </div>
-                )}
+                  {organization.status === 'rejected' && organization.ownerUserId === currentUserId && (
+                    <div className={`mt-3 flex justify-end border-t pt-3 ${uiSurfaces.border}`}>
+                      <button
+                        type="button"
+                        onClick={() => deleteOrganization(organization)}
+                        disabled={saving}
+                        className={`${uiSurfaces.buttonDanger} hover:bg-[var(--brand-color-error-bg)]! dark:text-red-200! text-[length:var(--type-button)] min-h-[44px] min-w-[44px] ${uiSurfaces.focusRing}`}
+                      >
+                        删除组织
+                      </button>
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+          ) : (
+            <EmptyState title="当前账户还没有组织" icon={<Building2 />} />
+          )}
+
+          {selectedOrganization?.status === 'active' && (canAccessMemberManagement || canReadRecords) && (
+            <nav className={`mt-5 grid gap-2 border-t pt-5 sm:grid-cols-3 ${uiSurfaces.border}`} aria-label="组织管理功能">
+              {canAccessMemberManagement && <a href="#organization-members" className={`flex min-h-[44px] flex-col justify-center rounded-brand border p-3.5 transition-colors hover:border-[var(--brand-color-primary)] ${uiSurfaces.border} bg-[var(--surface-muted)] ${uiSurfaces.focusRing}`}>
+                <span className={`block text-[length:var(--type-body)] font-medium ${uiSurfaces.titleText}`}>成员管理</span>
+                <span className={`mt-1 block text-[length:var(--type-card-meta)] ${uiSurfaces.mutedText}`}>邀请成员、调整角色、处理审批</span>
+              </a>}
+              {canReadRecords && <Link href={`/account/organizations/history?organizationId=${encodeURIComponent(selectedId)}&view=orders`} className={`flex min-h-[44px] flex-col justify-center rounded-brand border p-3.5 transition-colors hover:border-[var(--brand-color-primary)] ${uiSurfaces.border} bg-[var(--surface-muted)] ${uiSurfaces.focusRing}`}>
+                <span className={`block text-[length:var(--type-body)] font-medium ${uiSurfaces.titleText}`}>订单记录</span>
+                <span className={`mt-1 block text-[length:var(--type-card-meta)] ${uiSurfaces.mutedText}`}>查看组织采购和积分抵扣</span>
+              </Link>}
+              {canReadRecords && <Link href={`/account/organizations/history?organizationId=${encodeURIComponent(selectedId)}&view=payables`} className={`flex min-h-[44px] flex-col justify-center rounded-brand border p-3.5 transition-colors hover:border-[var(--brand-color-primary)] ${uiSurfaces.border} bg-[var(--surface-muted)] ${uiSurfaces.focusRing}`}>
+                <span className={`block text-[length:var(--type-body)] font-medium ${uiSurfaces.titleText}`}>应付款记录</span>
+                <span className={`mt-1 block text-[length:var(--type-card-meta)] ${uiSurfaces.mutedText}`}>查看账期、到期日和回款状态</span>
+              </Link>}
+            </nav>
+          )}
+
+          {profileEditing && canEditProfile && (
+            <form className={`mt-4 flex flex-col gap-2 rounded-brand border p-4 sm:flex-row sm:items-end ${uiSurfaces.border} bg-[var(--surface-muted)]`} onSubmit={(event) => { event.preventDefault(); void updateProfile(); }}>
+              <div className="min-w-0 flex-1">
+                <label className={`block text-[length:var(--type-meta)] font-medium ${uiSurfaces.textSecondary}`} htmlFor="organization-profile-name">组织名称</label>
+                <input id="organization-profile-name" value={profileName} onChange={(event) => setProfileName(event.target.value)} maxLength={100} aria-describedby="organization-profile-count" className={`${uiSurfaces.inputDefault} mt-1 w-full min-h-[44px] ${uiSurfaces.focusRing}`} />
+                <CharCounter id="organization-profile-count" value={profileName} max={100} />
+                <p className={`mt-1 text-[length:var(--type-card-meta)] ${uiSurfaces.mutedText}`}>修改后需要平台重新审核。</p>
               </div>
-            ))}
+              <div className="flex gap-2">
+                <button type="button" onClick={() => { setProfileName(selectedOrganization?.name || ''); setProfileEditing(false); }} disabled={saving} className={`${uiSurfaces.buttonSecondary} text-[length:var(--type-button)] min-h-[44px] min-w-[44px] ${uiSurfaces.focusRing}`}>取消</button>
+                <button type="submit" disabled={saving || !selectedOrganization || profileName.trim() === selectedOrganization.name} className={`${uiSurfaces.primaryButton} hover:bg-[var(--brand-color-primary-active)]! text-[length:var(--type-button)] min-h-[44px] min-w-[44px] ${uiSurfaces.focusRing}`}>保存修改</button>
+              </div>
+            </form>
+          )}
+        </div>
+
+        {canLeaveSelectedOrganization && (
+          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--brand-color-border)] bg-[var(--surface-muted)] px-5 py-3.5">
+            <p className={`text-[length:var(--type-card-meta)] ${uiSurfaces.mutedText}`}>退出申请经组织所有者审核通过后，将失去该组织的访问权限，个人资料与个人记录不受影响。</p>
+            <button type="button" onClick={leaveSelectedOrganization} disabled={saving} className={`${uiSurfaces.buttonDanger} hover:bg-[var(--brand-color-error-bg)]! shrink-0 dark:text-red-200! text-[length:var(--type-button)] min-h-[44px] min-w-[44px] px-4 ${uiSurfaces.focusRing}`}>退出组织</button>
           </div>
-        ) : (
-          <EmptyState title="当前账户还没有组织" icon={<Building2 />} />
-        )}
-
-        {selectedOrganization?.status === 'active' && (canAccessMemberManagement || canReadRecords) && (
-          <nav className={`mt-5 grid gap-2 border-t pt-5 sm:grid-cols-3 ${uiSurfaces.border}`} aria-label="组织管理功能">
-            {canAccessMemberManagement && <a href="#organization-members" className={`rounded-brand border p-3 transition hover:border-[var(--brand-color-primary)] ${uiSurfaces.border} ${uiSurfaces.toolbar}`}>
-              <span className={`block text-[length:var(--type-body)] font-medium ${uiSurfaces.titleText}`}>成员管理</span>
-              <span className={`mt-1 block text-[length:var(--type-meta)] ${uiSurfaces.mutedText}`}>邀请成员、调整角色、处理审批</span>
-            </a>}
-            {canReadRecords && <Link href={`/account/organizations/history?organizationId=${encodeURIComponent(selectedId)}&view=orders`} className={`rounded-brand border p-3 transition hover:border-[var(--brand-color-primary)] ${uiSurfaces.border} ${uiSurfaces.toolbar} min-h-[44px] inline-flex items-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-color-focus-ring-readable)]`}>
-              <span className={`block text-[length:var(--type-body)] font-medium ${uiSurfaces.titleText}`}>订单记录</span>
-              <span className={`mt-1 block text-[length:var(--type-meta)] ${uiSurfaces.mutedText}`}>查看组织采购和积分抵扣</span>
-            </Link>}
-            {canReadRecords && <Link href={`/account/organizations/history?organizationId=${encodeURIComponent(selectedId)}&view=payables`} className={`rounded-brand border p-3 transition hover:border-[var(--brand-color-primary)] ${uiSurfaces.border} ${uiSurfaces.toolbar} min-h-[44px] inline-flex items-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-color-focus-ring-readable)]`}>
-              <span className={`block text-[length:var(--type-body)] font-medium ${uiSurfaces.titleText}`}>应付款记录</span>
-              <span className={`mt-1 block text-[length:var(--type-meta)] ${uiSurfaces.mutedText}`}>查看账期、到期日和回款状态</span>
-            </Link>}
-          </nav>
-        )}
-
-        {profileEditing && canEditProfile && (
-          <form className={`mt-4 flex flex-col gap-2 rounded-brand border p-4 sm:flex-row sm:items-end ${uiSurfaces.border} ${uiSurfaces.toolbar}`} onSubmit={(event) => { event.preventDefault(); void updateProfile(); }}>
-            <div className="min-w-0 flex-1">
-              <label className={`block text-[length:var(--type-meta)] font-medium ${uiSurfaces.textSecondary}`} htmlFor="organization-profile-name">组织名称</label>
-              <input id="organization-profile-name" value={profileName} onChange={(event) => setProfileName(event.target.value)} maxLength={100} aria-describedby="organization-profile-count" className={`${uiSurfaces.inputDefault} mt-1 w-full min-h-[44px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-color-focus-ring-readable)]`} />
-              <CharCounter id="organization-profile-count" value={profileName} max={100} />
-              <p className={`mt-1 text-[length:var(--type-meta)] ${uiSurfaces.mutedText}`}>修改后需要平台重新审核。</p>
-            </div>
-            <div className="flex gap-2">
-              <button type="button" onClick={() => { setProfileName(selectedOrganization?.name || ''); setProfileEditing(false); }} disabled={saving} className={`${uiSurfaces.buttonSecondary} text-[length:var(--type-meta)] min-h-[44px] min-w-[44px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-color-focus-ring-readable)]`}>取消</button>
-              <button type="submit" disabled={saving || !selectedOrganization || profileName.trim() === selectedOrganization.name} className={`${uiSurfaces.primaryButton} hover:bg-[var(--brand-color-primary-active)]! text-[length:var(--type-meta)] min-h-[44px] min-w-[44px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-color-focus-ring-readable)]`}>保存修改</button>
-            </div>
-          </form>
         )}
       </section>
 
       {selectedOrganization && selectedOrganization.status !== 'active' && (
-        <section className={`rounded-brand-lg border ${uiSurfaces.border} ${uiSurfaces.panelStrong} p-5`}>
+        <section className={`${uiSurfaces.panel} rounded-brand-lg p-5`}>
           <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
             <div>
               <h2 className={`text-[length:var(--type-body)] font-medium ${uiSurfaces.titleText} libereal-heading-balance`}>{selectedOrganization.name}</h2>
@@ -648,95 +654,99 @@ function OrganizationManagement({ currentUserId }: { currentUserId: string }) {
 
       {selectedOrganization?.status === 'active' && (
         <>
-          {canAccessMemberManagement && <section id="organization-members" className={`scroll-mt-24 rounded-brand-lg border ${uiSurfaces.border} ${uiSurfaces.panelStrong} p-5`}>
-            <div className="flex flex-wrap items-start justify-between gap-3">
-              <div className="flex items-start gap-3">
-                <Users className={uiSurfaces.textInteractive} size={22} aria-hidden="true" />
+          {canAccessMemberManagement && <section id="organization-members" className={`${uiSurfaces.panel} scroll-mt-24 overflow-hidden rounded-brand-lg`}>
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--brand-color-border)] px-5 py-4">
+              <div className="flex items-center gap-3">
+                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-brand border border-[var(--brand-color-border)] bg-[var(--surface-muted)] text-[var(--brand-color-text-secondary)]">
+                  <Users size={18} aria-hidden="true" />
+                </span>
                 <div>
-                  <h2 className={`text-[length:var(--type-body)] font-medium ${uiSurfaces.titleText} libereal-heading-balance`}>{selectedOrganization.name} · 成员</h2>
-                  {canManageMemberSettings && <p className={`mt-1 text-[length:var(--type-body)] ${uiSurfaces.mutedText}`}>所有者和具备成员管理权限的成员可调整下级成员权限。</p>}
+                  <h2 className={`text-[length:var(--type-section)] font-medium ${uiSurfaces.titleText} libereal-heading-balance`}>{selectedOrganization.name} · 成员</h2>
+                  {canManageMemberSettings && <p className={`mt-0.5 text-[length:var(--type-card-meta)] ${uiSurfaces.mutedText}`}>所有者和具备成员管理权限的成员可调整下级成员权限。</p>}
                 </div>
               </div>
               <div className="flex shrink-0 items-center gap-2">
-                {canInvite && <span className={`${uiSurfaces.badgeInfo} shrink-0`}>可管理成员</span>}
+                {canInvite && <StatusDot label="可管理成员" tone="success" className="shrink-0" />}
               </div>
             </div>
 
             {canInvite && (
-              <form className={`mt-5 grid gap-2 border-b pb-5 sm:grid-cols-[1fr_180px_auto] ${uiSurfaces.border}`} onSubmit={(event) => { event.preventDefault(); void inviteMember(); }}>
+              <form className="grid gap-2 border-b border-[var(--brand-color-border)] bg-[var(--surface-muted)] px-5 py-4 sm:grid-cols-[1fr_180px_auto]" onSubmit={(event) => { event.preventDefault(); void inviteMember(); }}>
                 <label className="sr-only" htmlFor="invite-email">成员邮箱</label>
                 <div className="relative">
                   <Mail className={`pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 ${uiSurfaces.textQuaternary}`} size={16} />
-                  <input id="invite-email" value={inviteEmail} onChange={(event) => setInviteEmail(event.target.value)} placeholder="成员邮箱" type="email" className={`${uiSurfaces.inputDefault} pl-9 min-h-[44px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-color-focus-ring-readable)]`} />
+                  <input id="invite-email" value={inviteEmail} onChange={(event) => setInviteEmail(event.target.value)} placeholder="成员邮箱" type="email" className={`${uiSurfaces.inputDefault} pl-9 min-h-[44px] w-full ${uiSurfaces.focusRing}`} />
                 </div>
                 <label className="sr-only" htmlFor="invite-role">成员角色</label>
-                <select id="invite-role" value={inviteRole} onChange={(event) => setInviteRole(event.target.value as Exclude<RoleKey, 'owner'>)} className={`min-h-[44px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-color-focus-ring-readable)] ${uiSurfaces.inputDefault}`}>
+                <select id="invite-role" value={inviteRole} onChange={(event) => setInviteRole(event.target.value as Exclude<RoleKey, 'owner'>)} className={`min-h-[44px] ${uiSurfaces.focusRing} ${uiSurfaces.inputDefault}`}>
                   {availableMemberRoleOptions.map((role) => <option key={role.key} value={role.key}>{role.label}</option>)}
                 </select>
-                <button type="submit" disabled={saving || !inviteEmail.trim()} className={`${uiSurfaces.primaryButton} hover:bg-[var(--brand-color-primary-active)]! inline-flex items-center justify-center gap-2 min-h-[44px] min-w-[44px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-color-focus-ring-readable)]`}><Plus size={16} />邀请成员</button>
+                <button type="submit" disabled={saving || !inviteEmail.trim()} className={`${uiSurfaces.primaryButton} hover:bg-[var(--brand-color-primary-active)]! inline-flex items-center justify-center gap-2 min-h-[44px] min-w-[44px] px-4 ${uiSurfaces.focusRing}`}><Plus size={16} />邀请成员</button>
               </form>
             )}
 
-            {detailLoading ? <AccountRecordLoading inline message="正在读取成员信息…" /> : members.length > 0 ? (
-              <div className="mt-5 space-y-3">
+            {detailLoading ? <div className="p-5"><AccountRecordLoading inline message="正在读取成员信息…" /></div> : members.length > 0 ? (
+              <div className="divide-y divide-[var(--brand-color-border)]">
                 {members.map((member) => {
                   const memberRole = member.roles[0]?.key || member.pendingRole || '';
                   const isOwner = memberRole === 'owner' || member.userId === selectedOrganization.ownerUserId;
                   const isCurrentUser = member.userId === currentUserId;
                   const roleText = member.roles.map((role) => role.name).join('、') || (member.pendingRole ? roleLabels[member.pendingRole as RoleKey] || member.pendingRole : '未分配角色');
                   return (
-                    <div key={member.id} className={`rounded-brand border ${uiSurfaces.border} ${uiSurfaces.toolbar} p-4`}>
+                    <div key={member.id} className="px-5 py-4">
                       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                         <div className="min-w-0">
-                          <p className={`truncate text-[length:var(--type-body)] font-medium ${uiSurfaces.titleText}`}>{member.name || member.email}</p>
-                          <p className={`mt-1 truncate text-[length:var(--type-meta)] ${uiSurfaces.mutedText}`}>{member.email} · {memberStatusLabel(member.status)}</p>
+                          <div className="flex flex-wrap items-center gap-2.5">
+                            <p className={`truncate text-[length:var(--type-body)] font-medium ${uiSurfaces.titleText}`}>{member.name || member.email}</p>
+                            <StatusDot label={memberStatusLabel(member.status)} tone={member.status === 'active' ? 'success' : 'warning'} />
+                          </div>
+                          <p className={`mt-1 truncate text-[length:var(--type-card-meta)] ${uiSurfaces.mutedText}`}>{member.email} · <span className="tabular-nums">{member.status === 'pending' ? '邀请时间' : '加入时间'}：{formatDate(member.status === 'pending' ? member.createdAt : member.joinedAt)}</span></p>
                         </div>
                         <div className="flex flex-wrap items-center gap-2">
-                          <span className={memberRole === 'owner' ? uiSurfaces.badgeWarning : uiSurfaces.badgeInfo}>身份：{roleText}</span>
+                          <span className={`text-[length:var(--type-card-meta)] ${memberRole === 'owner' ? 'font-medium text-[var(--brand-color-text)]' : uiSurfaces.textSecondary}`}>身份：{roleText}</span>
                           {canManageMemberSettings && !isOwner && member.status === 'active' && (
                             <>
                               {canRequestRoleChange && (
                                 <>
-                                    <select aria-label={`${member.email} 的新角色`} value={roleDrafts[member.id] || defaultRoleForMember(memberRole)} onChange={(event) => changeRoleDraft(member.id, event.target.value as Exclude<RoleKey, 'owner'>)} className={`${uiSurfaces.inputCompact} w-32 min-h-[44px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-color-focus-ring-readable)]`}>
+                                  <select aria-label={`${member.email} 的新角色`} value={roleDrafts[member.id] || defaultRoleForMember(memberRole)} onChange={(event) => changeRoleDraft(member.id, event.target.value as Exclude<RoleKey, 'owner'>)} className={`${uiSurfaces.inputCompact} w-32 min-h-[44px] ${uiSurfaces.focusRing}`}>
                                     {availableMemberRoleOptions.map((role) => <option key={role.key} value={role.key}>{role.label}</option>)}
                                   </select>
-                                  <button type="button" onClick={() => void requestRoleChange(member.id)} disabled={saving || (roleDrafts[member.id] || defaultRoleForMember(memberRole)) === memberRole} className={`${uiSurfaces.buttonSecondary} text-[length:var(--type-meta)] min-h-[44px] min-w-[44px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-color-focus-ring-readable)]`}>{isOrganizationOwner ? '修改角色' : '申请变更'}</button>
+                                  <button type="button" onClick={() => void requestRoleChange(member.id)} disabled={saving || (roleDrafts[member.id] || defaultRoleForMember(memberRole)) === memberRole} className={`${uiSurfaces.buttonSecondary} text-[length:var(--type-button)] min-h-[44px] min-w-[44px] px-3 ${uiSurfaces.focusRing}`}>{isOrganizationOwner ? '修改角色' : '申请变更'}</button>
                                 </>
                               )}
-                              <button type="button" onClick={() => permissionEditingMemberId === member.id ? setPermissionEditingMemberId(null) : openMemberPermissions(member)} disabled={saving} className={`${uiSurfaces.buttonSecondary} text-[length:var(--type-meta)] min-h-[44px] min-w-[44px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-color-focus-ring-readable)]`}>
+                              <button type="button" onClick={() => permissionEditingMemberId === member.id ? setPermissionEditingMemberId(null) : openMemberPermissions(member)} disabled={saving} className={`${uiSurfaces.buttonSecondary} text-[length:var(--type-button)] min-h-[44px] min-w-[44px] px-3 ${uiSurfaces.focusRing}`}>
                                 {permissionEditingMemberId === member.id ? '收起权限' : '权限设置'}
                               </button>
                             </>
                           )}
                           {isCurrentUser && member.status === 'active' && isOwner && (
-                            <span className={`${uiSurfaces.badgeWarning} shrink-0`}>所有者不能退出</span>
+                            <span className={`text-[length:var(--type-card-meta)] ${uiSurfaces.mutedText}`}>所有者不能退出</span>
                           )}
                         </div>
                       </div>
-                      <p className={`mt-2 text-[length:var(--type-meta)] ${uiSurfaces.mutedText}`}>{member.status === 'pending' ? '邀请时间' : '加入时间'}：{formatDate(member.status === 'pending' ? member.createdAt : member.joinedAt)}</p>
-                      {member.status === 'pending' && <p className={`mt-1 break-all text-[length:var(--type-meta)] ${uiSurfaces.mutedText}`}>邀请 ID：{member.id}</p>}
+                      {member.status === 'pending' && <p className={`mt-1 break-all text-[length:var(--type-card-meta)] ${uiSurfaces.mutedText}`}>邀请 ID：{member.id}</p>}
                       {permissionEditingMemberId === member.id && canManageMemberSettings && (
-                        <div className={`mt-4 rounded-brand border p-4 ${uiSurfaces.border} ${uiSurfaces.panel}`}>
+                        <div className={`mt-4 rounded-brand border p-4 ${uiSurfaces.border} bg-[var(--surface-muted)]`}>
                           <p className={`text-[length:var(--type-body)] font-medium ${uiSurfaces.titleText}`}>成员权限</p>
-                          <p className={`mt-1 text-[length:var(--type-meta)] ${uiSurfaces.mutedText}`}>在成员角色权限基础上增加或减少权限。角色管理和组织资料编辑仍由所有者控制。</p>
+                          <p className={`mt-1 text-[length:var(--type-card-meta)] ${uiSurfaces.mutedText}`}>在成员角色权限基础上增加或减少权限。角色管理和组织资料编辑仍由所有者控制。</p>
                           <div className="mt-3 grid gap-2 sm:grid-cols-2">
                             {memberPermissionOptions.map((permission) => {
                               const checked = (permissionDrafts[member.id] || member.permissions || []).includes(permission.key);
                               return (
-                                <label key={permission.key} className={`flex items-center gap-2 rounded-lg border px-3 py-2 text-[length:var(--type-body)] ${uiSurfaces.border}`}>
+                                <label key={permission.key} className={`flex min-h-[44px] items-center gap-2 rounded-brand border bg-[var(--brand-color-bg-container)] px-3 py-2 text-[length:var(--type-body)] ${uiSurfaces.border}`}>
                                   <input type="checkbox" checked={checked} onChange={(event) => setPermissionDrafts((current) => ({
                                     ...current,
                                     [member.id]: event.target.checked
                                       ? [...(current[member.id] || member.permissions || []), permission.key]
                                       : (current[member.id] || member.permissions || []).filter((item) => item !== permission.key),
-                                  }))} className="rounded border-gray-300 text-[var(--brand-color-text-interactive)] focus:ring-brand-500" />
+                                  }))} className="rounded border-[var(--brand-color-border)] text-[var(--brand-color-text-interactive)]" />
                                   {permission.label}
                                 </label>
                               );
                             })}
                           </div>
                           <div className="mt-4 flex justify-end">
-                            <button type="button" onClick={() => void saveMemberPermissions(member.id)} disabled={saving} className={`${uiSurfaces.primaryButton} hover:bg-[var(--brand-color-primary-active)]! text-[length:var(--type-meta)] min-h-[44px] min-w-[44px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-color-focus-ring-readable)]`}>保存权限</button>
+                            <button type="button" onClick={() => void saveMemberPermissions(member.id)} disabled={saving} className={`${uiSurfaces.primaryButton} hover:bg-[var(--brand-color-primary-active)]! text-[length:var(--type-button)] min-h-[44px] min-w-[44px] px-4 ${uiSurfaces.focusRing}`}>保存权限</button>
                           </div>
                         </div>
                       )}
@@ -745,38 +755,40 @@ function OrganizationManagement({ currentUserId }: { currentUserId: string }) {
                 })}
               </div>
             ) : (
-              <p className={`mt-5 text-[length:var(--type-body)] ${uiSurfaces.mutedText}`}>暂无可显示的成员。</p>
+              <p className={`px-5 py-6 text-[length:var(--type-body)] ${uiSurfaces.mutedText}`}>暂无可显示的成员。</p>
             )}
           </section>}
 
           {canReviewApprovals && (
-            <section className={`rounded-brand-lg border ${uiSurfaces.border} ${uiSurfaces.panelStrong} p-5`}>
-              <div className="flex items-start gap-3">
-                <Clock3 className={uiSurfaces.textInteractive} size={22} aria-hidden="true" />
+            <section className={`${uiSurfaces.panel} overflow-hidden rounded-brand-lg`}>
+              <div className="flex items-start gap-3 border-b border-[var(--brand-color-border)] px-5 py-4">
+                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-brand border border-[var(--brand-color-border)] bg-[var(--surface-muted)] text-[var(--brand-color-text-secondary)]">
+                  <Clock3 size={18} aria-hidden="true" />
+                </span>
                 <div>
-                  <h2 className={`text-[length:var(--type-body)] font-medium ${uiSurfaces.titleText} libereal-heading-balance`}>待处理审批</h2>
-                  <p className={`mt-1 text-[length:var(--type-body)] ${uiSurfaces.mutedText}`}>角色变更和成员退出需要组织审批，成员邀请由受邀成员本人确认。</p>
+                  <h2 className={`text-[length:var(--type-section)] font-medium ${uiSurfaces.titleText} libereal-heading-balance`}>待处理审批</h2>
+                  <p className={`mt-0.5 text-[length:var(--type-card-meta)] ${uiSurfaces.mutedText}`}>角色变更和成员退出需要组织审批，成员邀请由受邀成员本人确认。</p>
                 </div>
               </div>
               {detailLoading ? (
-                <p className={`mt-5 text-[length:var(--type-body)] ${uiSurfaces.mutedText}`}>正在读取审批信息…</p>
+                <p className={`px-5 py-6 text-[length:var(--type-body)] ${uiSurfaces.mutedText}`}>正在读取审批信息…</p>
               ) : approvals.filter((approval) => approval.status === 'pending').length > 0 ? (
-                <div className="mt-5 space-y-3">
+                <div className="divide-y divide-[var(--brand-color-border)]">
                   {approvals.filter((approval) => approval.status === 'pending').map((approval) => {
                     const isOwnApproval = Boolean(currentUserId && approval.requester.id === currentUserId);
                     return (
-                      <div key={approval.id} className={`rounded-brand border ${uiSurfaces.border} ${uiSurfaces.toolbar} p-4`}>
+                      <div key={approval.id} className="px-5 py-4">
                         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                           <div>
                             <p className={`text-[length:var(--type-body)] font-medium ${uiSurfaces.titleText}`}>{approval.kind === 'member_exit' ? '成员退出' : '角色变更'} · {approval.member?.email || '成员资料不可用'}</p>
-                            <p className={`mt-1 text-[length:var(--type-meta)] ${uiSurfaces.mutedText}`}>{approval.kind === 'member_exit' ? '退出申请' : `申请角色：${approval.requestedRole ? roleLabels[approval.requestedRole as RoleKey] || approval.requestedRole : '—'}`} · 提交时间：{formatDate(approval.createdAt)}</p>
+                            <p className={`mt-1 text-[length:var(--type-card-meta)] tabular-nums ${uiSurfaces.mutedText}`}>{approval.kind === 'member_exit' ? '退出申请' : `申请角色：${approval.requestedRole ? roleLabels[approval.requestedRole as RoleKey] || approval.requestedRole : '—'}`} · 提交时间：{formatDate(approval.createdAt)}</p>
                           </div>
                           {!canReviewApprovals || isOwnApproval ? (
                             <StatusDot label="等待组织所有者审批" tone="info" />
                           ) : (
                             <div className="flex shrink-0 gap-2">
-                              <button type="button" onClick={() => void reviewApproval(approval, 'reject')} disabled={saving} className={`${uiSurfaces.buttonDanger} hover:bg-[var(--brand-color-error-bg)]! dark:text-red-200! text-[length:var(--type-meta)] min-h-[44px] min-w-[44px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-color-focus-ring-readable)]`}>拒绝</button>
-                              <button type="button" onClick={() => void reviewApproval(approval, 'approve')} disabled={saving} className={`${uiSurfaces.primaryButton} hover:bg-[var(--brand-color-primary-active)]! text-[length:var(--type-meta)] min-h-[44px] min-w-[44px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-color-focus-ring-readable)]`}>通过</button>
+                              <button type="button" onClick={() => void reviewApproval(approval, 'reject')} disabled={saving} className={`${uiSurfaces.buttonDanger} hover:bg-[var(--brand-color-error-bg)]! dark:text-red-200! text-[length:var(--type-button)] min-h-[44px] min-w-[44px] px-4 ${uiSurfaces.focusRing}`}>拒绝</button>
+                              <button type="button" onClick={() => void reviewApproval(approval, 'approve')} disabled={saving} className={`${uiSurfaces.primaryButton} hover:bg-[var(--brand-color-primary-active)]! text-[length:var(--type-button)] min-h-[44px] min-w-[44px] px-4 ${uiSurfaces.focusRing}`}>通过</button>
                             </div>
                           )}
                         </div>
@@ -785,7 +797,7 @@ function OrganizationManagement({ currentUserId }: { currentUserId: string }) {
                   })}
                 </div>
               ) : (
-                <p className={`mt-5 text-[length:var(--type-body)] ${uiSurfaces.mutedText}`}>暂无待处理审批。</p>
+                <p className={`px-5 py-6 text-[length:var(--type-body)] ${uiSurfaces.mutedText}`}>暂无待处理审批。</p>
               )}
             </section>
           )}

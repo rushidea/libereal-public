@@ -6,6 +6,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { Bell, Check, CheckCheck, Package, FileText, Truck, ExternalLink } from 'lucide-react';
 import AdaptiveHeader from '@/components/AdaptiveHeader';
+import AccountSidebar from '@/components/account/AccountSidebar';
 import { useCustomerNotifications, useMarkNotificationModuleRead } from '@/context/CustomerNotificationsContext';
 import { AccountRecordLoading } from '@/components/account/AccountRecordState';
 import { EmptyState, LoadingButton, RelativeTime, StatusDot } from '@/components/ui';
@@ -30,14 +31,14 @@ type Notification = {
   acknowledgedAt?: string | null;
 };
 
-const TYPE_CONFIG: Record<string, { icon: React.ComponentType<{ className?: string }>; color: string; label: string }> = {
-  'quote_received': { icon: FileText, color: 'bg-brand-50 text-[var(--brand-color-text-interactive)]', label: '报价通知' },
-  'order_created': { icon: Package, color: 'bg-blue-50 text-blue-600', label: '订单生成' },
-  'order_status_changed': { icon: Truck, color: 'bg-purple-50 text-purple-600', label: '状态更新' },
-  'shipping_notification': { icon: Truck, color: 'bg-amber-50 text-amber-600', label: '物流通知' },
-  'inquiry_received': { icon: Bell, color: 'bg-amber-50 text-amber-600', label: '新询价' },
-  'public_announcement': { icon: Bell, color: 'bg-emerald-50 text-[var(--brand-color-text-interactive)]', label: '公共通知' },
-  'default': { icon: Bell, color: 'bg-gray-50 text-[var(--brand-color-text-secondary)]', label: '通知' },
+const TYPE_CONFIG: Record<string, { icon: React.ComponentType<{ className?: string }>; label: string }> = {
+  'quote_received': { icon: FileText, label: '报价通知' },
+  'order_created': { icon: Package, label: '订单生成' },
+  'order_status_changed': { icon: Truck, label: '状态更新' },
+  'shipping_notification': { icon: Truck, label: '物流通知' },
+  'inquiry_received': { icon: Bell, label: '新询价' },
+  'public_announcement': { icon: Bell, label: '公共通知' },
+  'default': { icon: Bell, label: '通知' },
 };
 
 export default function NotificationsPage() {
@@ -107,115 +108,119 @@ export default function NotificationsPage() {
   return (
     <div className="min-h-screen libereal-service-page flex flex-col">
       <AdaptiveHeader />
-      <main className="flex-1 max-w-6xl mx-auto w-full px-4 pb-8">
-        <Breadcrumb items={[
-          { label: '首页', href: '/' },
-          { label: '我的账户', href: '/account' },
-          { label: '消息中心' }
-        ]} />
+      <main className="mx-auto w-full max-w-7xl flex-1 px-3 py-4 pb-24 sm:px-6 sm:py-8 lg:pb-8">
+        <div className="hidden sm:block">
+          <Breadcrumb items={[
+            { label: '首页', href: '/' },
+            { label: '我的账户', href: '/account' },
+            { label: '消息通知' }
+          ]} />
+        </div>
 
-        <div className={`mb-4 rounded-brand-lg p-4 ${uiSurfaces.panelStrong}`}>
-          <div className="flex items-center justify-between gap-4">
-            <div className="flex items-center gap-3">
-              <Bell className="text-[var(--brand-color-text-interactive)]" size={22} />
+        <div className="flex flex-col gap-6 lg:flex-row lg:items-start">
+          <AccountSidebar activeKey="notifications" />
+          <div className="min-w-0 flex-1">
+            <header className="mb-5 flex flex-wrap items-end justify-between gap-3 border-b border-[var(--brand-color-border)] pb-4 pt-1">
               <div>
-              <h1 className="text-[length:var(--type-section)] font-medium text-[var(--brand-color-text)] libereal-heading-balance">消息中心</h1>
-              <p className="text-[length:var(--type-meta)] text-[var(--brand-color-text-secondary)] mt-0.5">查看您的所有消息</p>
+                <h1 className="libereal-heading-balance text-[length:var(--type-display)] font-medium leading-[1.15] tracking-[-0.03em] text-[var(--brand-color-text)]">消息通知</h1>
+                <p className="mt-1 text-[length:var(--type-meta)] text-[var(--brand-color-text-secondary)]">查看您的所有报价、订单与物流动态</p>
               </div>
-            </div>
-            {unreadCount > 0 && (
-              <LoadingButton onClick={markAllAsRead} loading={marking} className={uiSurfaces.buttonSecondary}>
-                <span className="inline-flex items-center gap-1"><CheckCheck className="size-4" />全部已读</span>
-              </LoadingButton>
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="inline-flex rounded-brand border border-[var(--brand-color-border)] bg-[var(--surface-muted)] p-0.5" role="group" aria-label="消息筛选">
+                  {[
+                    { key: 'all', label: '全部', count: 0 },
+                    { key: 'unread', label: '未读', count: unreadCount },
+                  ].map(f => (
+                    <button
+                      key={f.key}
+                      type="button"
+                      onClick={() => setFilter(f.key as 'all' | 'unread')}
+                      aria-pressed={filter === f.key}
+                      className={`inline-flex min-h-[44px] min-w-[64px] items-center justify-center gap-1.5 rounded-brand px-3.5 text-[length:var(--type-button)] font-medium transition-colors ${
+                        filter === f.key
+                          ? `${uiSurfaces.buttonPrimary} hover:bg-[var(--brand-color-primary-active)]!`
+                          : `${uiSurfaces.textSecondary} hover:bg-[var(--surface-hover)] hover:text-[var(--brand-color-text)]`
+                      } ${uiSurfaces.focusRing}`}
+                    >
+                      {f.label}
+                      {f.count > 0 && (
+                        <span className="text-[length:var(--type-card-meta)] tabular-nums">
+                          {f.count}
+                        </span>
+                      )}
+                    </button>
+                  ))}
+                </div>
+                {unreadCount > 0 && (
+                  <LoadingButton onClick={markAllAsRead} loading={marking} className={`shrink-0 ${uiSurfaces.buttonSecondary}`}>
+                    <span className="inline-flex items-center gap-1.5"><CheckCheck className="size-4" />全部已读</span>
+                  </LoadingButton>
+                )}
+              </div>
+            </header>
+
+            {filtered.length === 0 ? (
+              <EmptyState title={filter === 'unread' ? '暂无未读消息' : '暂无消息'} icon={<Bell />} className={`rounded-brand-lg ${uiSurfaces.panel}`} />
+            ) : (
+              <div className={`${uiSurfaces.panel} divide-y divide-[var(--brand-color-border)] overflow-hidden rounded-brand-lg`}>
+                {filtered.map(notif => {
+                  const cfg = TYPE_CONFIG[notif.type] || TYPE_CONFIG['default'];
+                  const Icon = cfg.icon;
+
+                  return (
+                    <div
+                      key={notif.id}
+                      className={`flex items-start gap-3.5 px-4 py-4 sm:px-5 ${notif.isRead ? '' : 'bg-[var(--surface-muted)]/40'}`}
+                    >
+                      <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-brand border border-[var(--brand-color-border)] bg-[var(--surface-muted)] text-[var(--brand-color-text-secondary)]">
+                        <Icon className="h-4 w-4" />
+                      </div>
+
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-2 text-[length:var(--type-card-meta)] text-[var(--brand-color-text-secondary)]">
+                          {!notif.isRead && <StatusDot label="未读" tone="success" className="shrink-0" />}
+                          <span>{cfg.label}</span>
+                          <span aria-hidden="true">·</span>
+                          <RelativeTime value={notif.createdAt} />
+                          {notif.requiresAck && <StatusDot label={notif.acknowledgedAt ? '已确认' : '需确认'} tone={notif.acknowledgedAt ? 'success' : 'warning'} />}
+                        </div>
+                        <p className="mt-1 text-[length:var(--type-body)] font-medium text-[var(--brand-color-text)]">
+                          {notif.title}
+                        </p>
+                        <InquiryIdText
+                          as="p"
+                          text={notif.content}
+                          className="mt-1 text-[length:var(--type-card-body)] leading-relaxed text-[var(--brand-color-text-secondary)]"
+                        />
+                      </div>
+
+                      <div className="flex shrink-0 items-center gap-1.5">
+                        {notif.linkUrl && (
+                          <Link
+                            href={notif.linkUrl}
+                            className={`inline-flex min-h-[44px] items-center gap-1 rounded-brand px-2.5 text-[length:var(--type-card-meta)] font-medium ${uiSurfaces.textInteractive} ${uiSurfaces.textInteractiveHover} ${uiSurfaces.focusRing}`}
+                          >
+                            查看详情 <ExternalLink className="h-3 w-3" />
+                          </Link>
+                        )}
+                        {!notif.isRead && (
+                          <button
+                            type="button"
+                            onClick={() => markAsRead(notif.id)}
+                            className={`grid size-[44px] shrink-0 place-items-center rounded-brand border border-[var(--brand-color-border)] bg-[var(--brand-color-bg-container)] text-[var(--brand-color-text-secondary)] transition-colors hover:border-[var(--brand-color-primary)] hover:text-[var(--brand-color-text-interactive)] ${uiSurfaces.focusRing}`}
+                            aria-label="标记为已读"
+                          >
+                            <Check className="h-4 w-4" />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
             )}
           </div>
         </div>
-        <div className="flex gap-2 mb-4">
-          {[
-            { key: 'all', label: '全部', count: 0 },
-            { key: 'unread', label: '未读', count: unreadCount },
-          ].map(f => (
-            <button
-              key={f.key}
-              onClick={() => setFilter(f.key as 'all' | 'unread')}
-              aria-pressed={filter === f.key}
-              className={`px-4 py-2 rounded-full text-[length:var(--type-body)] font-medium transition-colors flex items-center gap-1.5 ${
- filter === f.key
-  ? `${uiSurfaces.buttonPrimary} hover:bg-[var(--brand-color-primary-active)]!`
- : uiSurfaces.button
- } min-h-[44px] min-w-[44px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-color-focus-ring-readable)]`}
-            >
-              {f.label}
-              {f.count > 0 && (
-                <span className="tabular-nums text-[length:var(--type-meta)]">
-                  {f.count}
-                </span>
-              )}
-            </button>
-          ))}
-        </div>
-
-        {filtered.length === 0 ? (
-          <EmptyState title={filter === 'unread' ? '暂无未读消息' : '暂无消息'} icon={<Bell />} className={`rounded-brand-lg ${uiSurfaces.panel}`} />
-        ) : (
-          <div className="space-y-3">
-            {filtered.map(notif => {
-              const cfg = TYPE_CONFIG[notif.type] || TYPE_CONFIG['default'];
-              const Icon = cfg.icon;
-
-              return (
-                <div
-                  key={notif.id}
-                  className={`rounded-brand-lg ${notif.isRead ? uiSurfaces.panel : uiSurfaces.panelStrong}`}
-                >
-                  <div className="p-4 flex items-start gap-3">
-                    <div className={`size-10 shrink-0 ${uiSurfaces.iconTile}`}>
-                      <Icon className="w-5 h-5" />
-                    </div>
-
-                    <div className="flex-1 min-w-0">
-                      <div className="flex items-start justify-between gap-2">
-                        <div>
-                          <p className={`text-[length:var(--type-body)] font-medium ${notif.isRead ? 'text-[var(--brand-color-text)]' : 'text-[var(--brand-color-text)]'}`}>
-                            {notif.title}
-                            {notif.requiresAck && <StatusDot label={notif.acknowledgedAt ? '已确认' : '需确认'} tone={notif.acknowledgedAt ? 'success' : 'warning'} className="ml-2" />}
-                          </p>
-                          <p className="text-[length:var(--type-meta)] text-[var(--brand-color-text-secondary)] mt-0.5">{cfg.label} · <RelativeTime value={notif.createdAt} /></p>
-                        </div>
-                        {!notif.isRead && (
-                          <StatusDot label="未读" tone="info" className="shrink-0" />
-                        )}
-                      </div>
-                      <InquiryIdText
-                        as="p"
-                        text={notif.content}
-                        className={`mt-1 text-[length:var(--type-body)] leading-relaxed ${notif.isRead ? 'text-[var(--brand-color-text)]' : 'text-[var(--brand-color-text)]'}`}
-                      />
-                      {notif.linkUrl && (
-                        <Link
-                          href={notif.linkUrl}
-                          className="inline-flex items-center gap-1 text-[length:var(--type-meta)] text-[var(--brand-color-text-interactive)] hover:text-[var(--brand-color-text-interactive-hover)] dark:hover:text-brand-400 mt-2 font-medium min-h-[44px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-color-focus-ring-readable)]"
-                        >
-                          查看详情 <ExternalLink className="w-3 h-3" />
-                        </Link>
-                      )}
-                    </div>
-
-                    {!notif.isRead && (
-                      <button
-                        onClick={() => markAsRead(notif.id)}
-                        className={`grid size-[44px] shrink-0 place-items-center ${uiSurfaces.buttonGhost} ${uiSurfaces.focusRing}`}
-                        aria-label="标记为已读"
-                      >
-                        <Check className="w-4 h-4" />
-                      </button>
-                    )}
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        )}
       </main>
 
       <SiteFooter />
