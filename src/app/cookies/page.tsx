@@ -1,11 +1,8 @@
 import type { Metadata } from 'next';
 import { HangingList } from '@/components/ui/HangingList';
+import LegalDocumentLayout from '@/components/legal/LegalDocumentLayout';
 import { uiSurfaces } from '@/lib/ui-surfaces';
-import SiteFooter from '@/components/SiteFooter';
 import Link from 'next/link';
-import { ArrowLeft } from 'lucide-react';
-import AdaptiveHeader from '@/components/AdaptiveHeader';
-import MobileBottomNav from '@/components/mobile/MobileBottomNav';
 import { buildSeoPageMetadata } from '@/lib/seo/page-metadata';
 
 export const metadata: Metadata = buildSeoPageMetadata({
@@ -56,18 +53,12 @@ const STORAGE_ITEMS = [
 
 export default function CookiesPage() {
   return (
-    <div className={`${uiSurfaces.servicePage} flex min-h-screen flex-col`}>
-      <AdaptiveHeader />
-      <main id="page-top" tabIndex={-1} className="mx-auto w-full max-w-[736px] flex-1 px-4 pb-16 pt-8 sm:px-8 sm:pt-12">
-        <div className="mb-4">
-          <Link href="/" className={`${uiSurfaces.linkButton} ${uiSurfaces.focusRing} inline-flex min-h-[44px] items-center gap-2`}>
-            <ArrowLeft aria-hidden="true" className="size-4" /> 返回首页
-          </Link>
-        </div>
-        <h1 className="text-[var(--brand-color-text)] mb-2 text-[length:var(--type-display-mobile)] sm:text-[length:var(--type-display)] leading-[var(--type-leading-display)] tracking-[var(--type-tracking-display)] font-medium libereal-heading-balance">Cookie 政策</h1>
-        <p className="mb-8 text-[length:var(--type-meta)] tabular-nums text-[var(--brand-color-text-secondary)]">更新日期：2026年12月21日</p>
-
-        <article className={`${uiSurfaces.panel} space-y-8 p-4 [overflow-wrap:anywhere] [&_p]:leading-[1.75] [&_strong]:font-medium sm:space-y-10 sm:p-8`}>
+    <LegalDocumentLayout
+      activeKey="cookies"
+      title="Cookie 政策"
+      updatedDate="更新日期：2026年12月21日"
+      breadcrumbs={[{ label: '首页', href: '/' }, { label: 'Cookie 政策' }]}
+    >
           <section>
             <h2 className="text-[var(--brand-color-text)] mb-3 text-[length:var(--type-section-mobile)] leading-[var(--type-leading-section)] tracking-[var(--type-tracking-section)] font-medium libereal-heading-balance sm:text-[length:var(--type-section)]">什么是 Cookie 与本地存储？</h2>
             <p className="text-[length:var(--type-body)] text-[var(--brand-color-text-secondary)] leading-relaxed">
@@ -77,8 +68,8 @@ export default function CookiesPage() {
 
           <section>
             <h2 className="text-[var(--brand-color-text)] mb-3 text-[length:var(--type-section-mobile)] leading-[var(--type-leading-section)] tracking-[var(--type-tracking-section)] font-medium libereal-heading-balance sm:text-[length:var(--type-section)]">我们使用的 Cookie 与本地存储清单</h2>
-            <div className="overflow-x-auto rounded-[var(--brand-border-radius)] border border-[var(--brand-color-border)]">
-              <table className="w-full border-collapse text-left text-sm">
+            <div className="overflow-x-auto rounded-brand border border-[var(--brand-color-border)]">
+              <table className="w-full border-collapse text-left text-[length:var(--type-body)] tabular-nums">
                 <thead>
                   <tr className="border-b border-[var(--brand-color-border)] bg-[var(--brand-color-bg-subtle)]">
                     <th className={`px-3 py-2 font-medium ${uiSurfaces.titleText}`}>类别</th>
@@ -87,7 +78,7 @@ export default function CookiesPage() {
                     <th className={`px-3 py-2 font-medium whitespace-nowrap ${uiSurfaces.titleText}`}>典型有效期</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-[var(--brand-color-border)]">
+                <tbody className="divide-y divide-[var(--brand-color-hairline)]">
                   {STORAGE_ITEMS.map((item) => (
                     <tr key={item.category}>
                       <td className={`px-3 py-2 align-top font-medium ${uiSurfaces.titleText}`}>{item.category}</td>
@@ -130,14 +121,6 @@ export default function CookiesPage() {
             <h2 className="text-[var(--brand-color-text)] mb-3 text-[length:var(--type-section-mobile)] leading-[var(--type-leading-section)] tracking-[var(--type-tracking-section)] font-medium libereal-heading-balance sm:text-[length:var(--type-section)]">联系我们</h2>
             <p className="text-[length:var(--type-body)] text-[var(--brand-color-text-secondary)]">如对本政策有疑问，请联系：<a href="mailto:legal@libereal.cn" className={`${uiSurfaces.textInteractive} ${uiSurfaces.focusRing} rounded-sm underline underline-offset-2`}>legal@libereal.cn</a>。更多个人信息保护说明请查阅 <Link href="/privacy" className={`${uiSurfaces.textInteractive} ${uiSurfaces.focusRing} rounded-sm underline underline-offset-2`}>《隐私政策》</Link>。</p>
           </section>
-        </article>
-        <a href="#page-top" className={`${uiSurfaces.linkButton} ${uiSurfaces.focusRing} mt-6 inline-flex min-h-[44px] items-center`}>
-          返回页首
-        </a>
-      </main>
-
-      <SiteFooter />
-      <MobileBottomNav />
-    </div>
+    </LegalDocumentLayout>
   );
 }
