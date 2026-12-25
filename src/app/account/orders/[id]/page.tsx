@@ -11,7 +11,7 @@ import { useRouter } from 'next/navigation';
 import OrderAfterSales from '@/components/account/OrderAfterSales';
 import Link from 'next/link';
 import {
-  ArrowLeft, XCircle, RotateCcw, User, CreditCard
+  ArrowLeft, XCircle, RotateCcw, User, CreditCard, FileText, Download
 } from 'lucide-react';
 import AdaptiveHeader from '@/components/AdaptiveHeader';
 import AccountSidebar from '@/components/account/AccountSidebar';
@@ -107,6 +107,17 @@ type Order = {
     groupId: string | null;
   } | null;
   creditReviewPending?: boolean;
+  customerInvoices?: Array<{
+    id: string;
+    number: string;
+    issuer: string;
+    recipient: string;
+    amountCents: number;
+    grossCents: number;
+    issuedAt: string;
+    downloadable: boolean;
+    ext: 'pdf' | 'ofd' | null;
+  }>;
 };
 
 const STATUS_CONFIG: Record<string, { label: string; tone: 'neutral' | 'success' | 'warning' | 'error' | 'info' }> = {
@@ -373,6 +384,40 @@ function OrderDetail({ id, viewer }: { id: string; viewer: string }) {
                 <AlipayPaymentButton order={order} payment={order.payment} className="pt-1" />
               </div>
             </div>
+
+            {order.customerInvoices && order.customerInvoices.length > 0 && (
+              <div className={`rounded-brand-lg p-5 ${uiSurfaces.panelStrong}`}>
+                <h2 className={`mb-4 flex items-center gap-2 font-medium ${uiSurfaces.titleText}`}>
+                  <FileText className={`h-4 w-4 ${uiSurfaces.textInteractive}`} /> 电子发票
+                </h2>
+                <div className="space-y-4">
+                  {order.customerInvoices.map((inv) => (
+                    <div key={inv.id} className="space-y-3 border-t border-[var(--brand-color-hairline)] pt-3 first:border-t-0 first:pt-0">
+                      <KeyValueList items={[
+                        { label: '发票号码', value: <span className="font-mono tabular-nums">{inv.number}</span> },
+                        { label: '开票金额', value: <span className="tabular-nums">{formatPrice(inv.amountCents / 100)}</span> },
+                        { label: '开票时间', value: <span className="tabular-nums">{formatDate(inv.issuedAt)}</span> },
+                        ...(inv.recipient ? [{ label: '受票方', value: inv.recipient }] : []),
+                      ]} />
+                      {inv.downloadable ? (
+                        <a
+                          href={`/api/orders/${encodeURIComponent(order.id)}/invoices/${encodeURIComponent(inv.id)}/download`}
+                          download
+                          className={`inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-brand bg-[var(--brand-color-primary)] px-4 py-2 text-[length:var(--type-meta)] font-medium text-[var(--brand-color-primary-text)] transition-[background-color,transform] duration-150 [transition-timing-function:var(--brand-motion-ease-out)] hover:bg-[var(--brand-color-primary-hover)] active:scale-[0.975] ${uiSurfaces.focusRing}`}
+                        >
+                          <Download className="h-4 w-4 shrink-0" />
+                          <span>下载电子发票{inv.ext ? `（${inv.ext.toUpperCase()}）` : ''}</span>
+                        </a>
+                      ) : (
+                        <p className={`text-[length:var(--type-meta)] ${uiSurfaces.mutedText}`}>
+                          电子发票文件上传后可在此下载
+                        </p>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
 
           <div className="lg:col-span-2">

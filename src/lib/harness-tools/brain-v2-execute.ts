@@ -1,42 +1,68 @@
 import type { Prisma } from '@prisma/client';
 import { z } from 'zod';
 import { isAdminEmail } from '@/lib/auth-helpers';
+import { afterSaleAction } from '@/lib/after-sale-actions';
+import { refundTerms } from '@/lib/after-sale-refunds';
+import { afterSaleCaseInclude } from '@/lib/after-sale-workspace';
 import { getAdminPermissions } from '@/lib/admin-user-permissions';
 import type { AdminPermissionKey } from '@/lib/admin-permissions';
 import { writeAuditLog } from '@/lib/audit';
 import { LetterError } from '@/lib/business-letter-render';
 import { previewLetterContact, readContact, saveLetterContact } from '@/lib/business-letter-contacts';
+import { bankTraceKey } from '@/lib/bank-document';
 import { reviewCommerceLinesWithCatalog } from '@/lib/commerce-line-catalog';
+import { applyFinanceAction, canMatchSupplierFinance, previewFinanceAction, type FinanceInput } from '@/lib/finance-actions';
+import { financeIdentity, financeWorkspace } from '@/lib/finance-workspace';
+import { previewParcelEvent, recordParcelEvent } from '@/lib/fulfillment-events';
+import { ensureLocalStockShipment } from '@/lib/fulfillment-legacy';
+import { dispatchParcel, previewDispatchParcel } from '@/lib/fulfillment-parcels';
+import { parcelInclude } from '@/lib/fulfillment-records';
+import { receiptInventoryOptions, selectReceiptInventory } from '@/lib/fulfillment-stock';
 import { currentCatalogRepricingDraft, InquiryQuotePublishRejected, persistInquiryQuotePublication } from '@/lib/inquiry-quote-publish';
+import { shipOrderInventory } from '@/lib/inventory';
+import { isApiTrackingSupported } from '@/lib/logistics/adapters';
+import { normalizePhoneLast4 } from '@/lib/logistics/carrier-registry';
+import { ensureShipmentTracking } from '@/lib/logistics/sync-service';
 import { acceptMerchantOrder } from '@/lib/merchant-order-acceptance';
+import { applyOrderAmountAdjustment } from '@/lib/order-amount-adjustment';
 import { orderApprovalConflict } from '@/lib/order-approval';
 import { jsonObject } from '@/lib/order-catalog-repricing';
+import { fulfillmentStatus, validateShipmentItems } from '@/lib/order-domain';
 import { assertBrandDiscountPricesCurrent, discountPricingFailure, verifyAndPriceItems } from '@/lib/pricing';
 import { pricingContentHash } from '@/lib/pricing-adjustment-approval';
 import { prisma } from '@/lib/prisma';
-import { addPurchaseActivity, type PurchaseActor } from '@/lib/purchase-activity';
-import { dispatchParcel, previewDispatchParcel } from '@/lib/fulfillment-parcels';
+import { addPurchaseActivity, purchaseObject, type PurchaseActor, type PurchaseAuthorization } from '@/lib/purchase-activity';
 import { applyPurchaseAction, prepareOrderPurchases, previewPurchaseAction, purchaseWorkspace, savePurchaseLine } from '@/lib/purchase-orders';
 import { normalizePurchaseTerms, PurchaseError } from '@/lib/purchase-terms';
 import { mergeQuoteConstraintMetadata, packageConstraintFromVariant, readExplicitQuantityConstraint } from '@/lib/quote-acceptance';
+import { sha256Hex, yubikeyAssertionSchema } from './auth';
+import { approvedBrainV2Credential, consumeBrainV2Approval, issueBrainV2Approval } from './brain-approval';
 import { dayMilliseconds } from './brain-board-contract';
-import { redactBrainV2, brainV2Privacy } from './brain-v2-redaction';
+import { getFinanceSnapshotForBrainV2 } from './business-finance';
 import {
+  brainV2AfterSaleVersion,
   brainV2ContactVersion,
+  brainV2FulfillmentWarehouseVersion,
   brainV2InquiryPreview,
   brainV2OrderAcceptance,
   brainV2OrderBounds,
   brainV2PurchaseContext,
   brainV2UserSelect,
   brainV2UserVersion,
+  computeCustomerInvoiceEligibility,
+  isMonthlyCreditTermsText,
 } from './brain-v2-read';
+import { brainV2Privacy, redactBrainV2 } from './brain-v2-redaction';
 import { BrainV2Error, brainV2BrandId, brainV2Id, brainV2Parse, brainV2Version, type BrainV2Identity } from './brain-v2-route';
-import { sha256Hex } from './auth';
 
 type Db = Prisma.TransactionClient;
 const note = z.string().trim().min(1).max(2_000);
 const channel = z.enum(['email', 'wechat', 'phone', 'offline', 'website', 'other']);
 const manualChannel = z.enum(['wechat', 'phone', 'offline', 'manual']);
+const deliveryRouteEnum = z.enum(['supplier_to_libereal', 'supplier_to_customer']);
+const positiveMoneyCents = z.number().int().positive().max(1_000_000_000);
+const positiveQuantity = z.number().int().positive().max(1_000_000);
+
 const common = {
   idempotencyKey: z.string().regex(/^[A-Za-z0-9._:-]{1,128}$/),
   expectedVersion: brainV2Version,
@@ -48,6 +74,27 @@ const purchaseTerms = z.strictObject({
   settlementSha256: brainV2Version,
   identityReference: note.optional(), identitySha256: brainV2Version.optional(),
   leadTimeAssessment: z.enum(['within_agreement', 'exception_required']),
+  deliveryRoute: deliveryRouteEnum.optional(),
+});
+
+const purchaseLineOverrideSchema = z.strictObject({
+  orderItemId: brainV2Id,
+  deliveryRoute: deliveryRouteEnum.optional(),
+  supplierContactId: brainV2Id.optional(),
+  supplierExpectedVersion: brainV2Version.optional(),
+  channel: channel.optional(),
+  terms: purchaseTerms.optional(),
+});
+
+const purchasePaymentSchema = z.strictObject({
+  amountCents: positiveMoneyCents,
+  payee: note,
+  bankTrace: note,
+  occurredAt: z.string().trim().min(1).max(64),
+  reference: note,
+  referenceSha256: brainV2Version,
+  conditionReference: note.optional(),
+  accountTail4: z.string().regex(/^\d{4}$/).optional(),
 });
 
 const contactText = (limit: number) => z.string().trim().max(limit).default('');
@@ -68,11 +115,13 @@ const contactInput = z.strictObject({
   }),
 });
 
-const inputSchema = z.discriminatedUnion('action', [
+const l2Schemas = [
   z.strictObject({ ...common, action: z.literal('inquiry.publish_quote'), inquiryId: brainV2Id }),
   z.strictObject({ ...common, action: z.literal('order.accept'), orderId: brainV2Id }),
   z.strictObject({ ...common, action: z.literal('purchase.create_order'), orderId: brainV2Id, orderItemId: brainV2Id,
     supplierContactId: brainV2Id, supplierExpectedVersion: brainV2Version, channel, terms: purchaseTerms }),
+  z.strictObject({ ...common, action: z.literal('purchase.set_delivery_route'), orderId: brainV2Id, orderItemId: brainV2Id,
+    deliveryRoute: deliveryRouteEnum }),
   z.strictObject({ ...common, action: z.literal('purchase.register_order'), orderId: brainV2Id, purchaseOrderId: brainV2Id,
     reference: note, referenceSha256: brainV2Version,
     occurredAt: z.string().trim().min(1).max(64) }),
@@ -81,7 +130,7 @@ const inputSchema = z.discriminatedUnion('action', [
     lines: z.array(z.strictObject({
       purchaseOrderId: brainV2Id,
       orderItemId: brainV2Id,
-      quantity: z.number().int().positive().max(1_000_000),
+      quantity: positiveQuantity,
     })).min(1).max(50),
     carrier: z.string().trim().min(1).max(80),
     trackingNumber: z.string().trim().min(1).max(120),
@@ -91,6 +140,53 @@ const inputSchema = z.discriminatedUnion('action', [
     reference: note,
     sha256: brainV2Version,
     documentRow: z.number().int().positive().optional() }),
+  z.strictObject({ ...common, action: z.literal('fulfillment.confirm_inbound_receipt'), orderId: brainV2Id, parcelId: brainV2Id,
+    lines: z.array(z.strictObject({
+      parcelLineId: brainV2Id,
+      quantity: positiveQuantity,
+      batchNumber: z.string().trim().min(1).max(80),
+      productId: brainV2Id.optional(),
+      variantId: brainV2Id.optional(),
+      inventoryAccountId: brainV2Id.optional(),
+      identityReference: note.optional(),
+      identitySha256: brainV2Version.optional(),
+      identityDocumentRow: z.number().int().positive().optional(),
+    })).min(1).max(50),
+    occurredAt: z.string().trim().min(1).max(64),
+    reference: note,
+    sha256: brainV2Version,
+    documentRow: z.number().int().positive().optional(),
+    description: note.optional() }),
+  z.strictObject({ ...common, action: z.literal('fulfillment.dispatch_from_warehouse'), orderId: brainV2Id,
+    forwardedLines: z.array(z.strictObject({
+      purchaseOrderId: brainV2Id,
+      orderItemId: brainV2Id,
+      sourceReceiptId: brainV2Id,
+      quantity: positiveQuantity,
+    })).max(50).optional(),
+    stockLines: z.array(z.strictObject({
+      orderItemId: brainV2Id,
+      quantity: positiveQuantity,
+      batchId: brainV2Id.optional(),
+    })).max(50).optional(),
+    carrier: z.string().trim().min(1).max(80),
+    trackingNumber: z.string().trim().min(1).max(120),
+    checkPhoneLast4: z.string().regex(/^\d{4}$/).optional(),
+    packageLabel: z.string().trim().min(1).max(40).optional(),
+    occurredAt: z.string().trim().min(1).max(64),
+    reference: note,
+    sha256: brainV2Version,
+    documentRow: z.number().int().positive().optional() }),
+  z.strictObject({ ...common, action: z.literal('finance.record_supplier_invoice'), orderId: brainV2Id, purchaseOrderId: brainV2Id,
+    number: z.string().trim().min(1).max(80),
+    issuer: note,
+    recipient: note,
+    grossCents: positiveMoneyCents,
+    amountCents: positiveMoneyCents,
+    issuedAt: z.string().trim().min(1).max(64),
+    reference: note,
+    sha256: brainV2Version,
+    description: note.optional() }),
   z.strictObject({ ...common, action: z.literal('supplier.upsert_contact'), contactId: brainV2Id.optional(), contact: contactInput }),
   z.strictObject({ ...common, action: z.literal('purchase.record_offline_or_manual'), orderId: brainV2Id,
     orderItemId: brainV2Id.optional(), purchaseOrderId: brainV2Id.optional(), channel: manualChannel,
@@ -98,21 +194,147 @@ const inputSchema = z.discriminatedUnion('action', [
   z.strictObject({ ...common, action: z.literal('user.approve'), userId: brainV2Id, note: note.optional() }),
   z.strictObject({ ...common, action: z.literal('user.reject'), userId: brainV2Id, note: note.optional() }),
   z.strictObject({ ...common, action: z.literal('user.set_freeze'), userId: brainV2Id, frozen: z.boolean(), note: note.optional() }),
+  z.strictObject({ ...common, action: z.literal('after_sale.claim_case'), caseId: brainV2Id, orderId: brainV2Id.optional(),
+    note: note.optional(), reference: note.optional(), sha256: brainV2Version.optional(),
+    occurredAt: z.string().trim().min(1).max(64).optional(), documentRow: z.number().int().positive().optional() }),
+  z.strictObject({ ...common, action: z.literal('after_sale.record_technical_review'), caseId: brainV2Id, orderId: brainV2Id.optional(),
+    authority: z.enum(['supplier', 'brand']), party: note, contact: note, note,
+    reference: note, sha256: brainV2Version, occurredAt: z.string().trim().min(1).max(64),
+    documentRow: z.number().int().positive().optional() }),
+  z.strictObject({ ...common, action: z.literal('after_sale.approve_reship_or_exchange'), caseId: brainV2Id, orderId: brainV2Id.optional(),
+    remedy: z.enum(['exchange', 'resend']),
+    parcelLineId: brainV2Id.optional(),
+    quantity: positiveQuantity.optional(),
+    supplier: note.optional(),
+    returnRequirement: z.enum(['required', 'waived']).optional(),
+    freeOfCharge: z.boolean().optional(),
+    approvalId: brainV2Id.optional(),
+    customerDecision: note.optional(),
+    customerDecisionReference: note.optional(),
+    customerDecisionSha256: brainV2Version.optional(),
+    customerDecisionOccurredAt: z.string().trim().min(1).max(64).optional(),
+    note, reference: note, sha256: brainV2Version, occurredAt: z.string().trim().min(1).max(64),
+    documentRow: z.number().int().positive().optional() }),
+  z.strictObject({ ...common, action: z.literal('after_sale.close_case'), caseId: brainV2Id, orderId: brainV2Id.optional(),
+    note, reference: note.optional(), sha256: brainV2Version.optional(),
+    occurredAt: z.string().trim().min(1).max(64).optional(), documentRow: z.number().int().positive().optional() }),
+] as const;
+
+const tier3CashPostingSchema = z.strictObject({ ...common, action: z.literal('finance.record_cash_posting'), orderId: brainV2Id,
+  amountCents: positiveMoneyCents,
+  payerName: note,
+  accountTail4: z.string().regex(/^\d{4}$/).optional(),
+  bankTrace: note,
+  occurredAt: z.string().trim().min(1).max(64),
+  reference: note,
+  sha256: brainV2Version,
+  description: note.optional() });
+
+const tier3PurchaseApproveSchema = z.strictObject({ ...common, action: z.literal('purchase.approve'), orderId: brainV2Id,
+  purchaseOrderId: brainV2Id.optional(),
+  lines: z.array(purchaseLineOverrideSchema).min(1).max(50).optional() });
+
+const tier3PurchaseConfirmAndPaySchema = z.strictObject({ ...common, action: z.literal('purchase.confirm_and_pay'), orderId: brainV2Id,
+  purchaseOrderId: brainV2Id.optional(),
+  lines: z.array(purchaseLineOverrideSchema).min(1).max(50).optional(),
+  payment: purchasePaymentSchema });
+
+const tier3PurchaseRecordPaymentSchema = z.strictObject({ ...common, action: z.literal('purchase.record_payment'), orderId: brainV2Id,
+  purchaseOrderId: brainV2Id,
+  payment: purchasePaymentSchema });
+
+const tier3CustomerInvoiceSchema = z.strictObject({ ...common, action: z.literal('finance.record_customer_invoice'), orderId: brainV2Id,
+  number: z.string().trim().min(1).max(80),
+  issuer: note,
+  recipient: note,
+  grossCents: positiveMoneyCents,
+  amountCents: positiveMoneyCents,
+  issuedAt: z.string().trim().min(1).max(64),
+  reference: note,
+  sha256: brainV2Version,
+  description: note.optional() });
+
+const tier3AfterSaleApproveRefundSchema = z.strictObject({ ...common, action: z.literal('after_sale.approve_refund'), caseId: brainV2Id, orderId: brainV2Id.optional(),
+  amountCents: positiveMoneyCents.optional(),
+  recipient: note.optional(),
+  destination: note.optional(),
+  method: z.enum(['bank', 'alipay', 'other']).optional(),
+  customerDecision: note.optional(),
+  historyReview: note.optional(),
+  note,
+  reference: note,
+  sha256: brainV2Version,
+  occurredAt: z.string().trim().min(1).max(64),
+  documentRow: z.number().int().positive().optional() });
+
+const tier3OrderAdjustAmountSchema = z.strictObject({ ...common, action: z.literal('order.adjust_amount'), orderId: brainV2Id,
+  op: z.enum(['create', 'delete']).default('create'),
+  type: z.enum(['discount', 'shipping', 'tax', 'platform_fee', 'transfer_fee', 'manual']).optional(),
+  label: z.string().trim().min(1).max(120).optional(),
+  amountCents: z.number().int().refine(v => v !== 0 && Math.abs(v) <= 1_000_000_000).optional(),
+  adjustmentId: brainV2Id.optional() });
+
+const tier3BaseSchemas = [
+  tier3CashPostingSchema,
+  tier3PurchaseApproveSchema,
+  tier3PurchaseConfirmAndPaySchema,
+  tier3PurchaseRecordPaymentSchema,
+  tier3CustomerInvoiceSchema,
+  tier3AfterSaleApproveRefundSchema,
+  tier3OrderAdjustAmountSchema,
+] as const;
+
+const tier3ChallengeSchema = z.discriminatedUnion('action', tier3BaseSchemas);
+const tier3ExecuteSchemas = [
+  tier3CashPostingSchema.extend({ yubikeyAssertion: yubikeyAssertionSchema }),
+  tier3PurchaseApproveSchema.extend({ yubikeyAssertion: yubikeyAssertionSchema }),
+  tier3PurchaseConfirmAndPaySchema.extend({ yubikeyAssertion: yubikeyAssertionSchema }),
+  tier3PurchaseRecordPaymentSchema.extend({ yubikeyAssertion: yubikeyAssertionSchema }),
+  tier3CustomerInvoiceSchema.extend({ yubikeyAssertion: yubikeyAssertionSchema }),
+  tier3AfterSaleApproveRefundSchema.extend({ yubikeyAssertion: yubikeyAssertionSchema }),
+  tier3OrderAdjustAmountSchema.extend({ yubikeyAssertion: yubikeyAssertionSchema }),
+] as const;
+
+const inputSchema = z.discriminatedUnion('action', [
+  ...l2Schemas,
+  ...tier3ExecuteSchemas,
 ]);
 
 type Input = z.infer<typeof inputSchema>;
+type Tier3ChallengeInput = z.infer<typeof tier3ChallengeSchema>;
+type Tier3Action = Tier3ChallengeInput['action'];
+type AnyActionInput = Input | Tier3ChallengeInput;
+
+const TIER3_ACTIONS = new Set<string>(tier3BaseSchemas.map(s => s.shape.action.value));
+
 const permissions = {
   'inquiry.publish_quote': ['inquiries.write'],
   'order.accept': ['orders.read', 'orders.write'],
   'purchase.create_order': ['purchases.read', 'purchases.write'],
+  'purchase.set_delivery_route': ['purchases.read', 'purchases.write'],
   'purchase.register_order': ['purchases.read', 'purchases.write'],
-  'fulfillment.record_dispatch': ['orders.read', 'orders.write'],
-  'supplier.upsert_contact': ['inquiries.write'],
   'purchase.record_offline_or_manual': ['purchases.read', 'purchases.write'],
+  'purchase.approve': ['purchases.read', 'purchases.write', 'purchases.approve'],
+  'purchase.confirm_and_pay': ['purchases.read', 'purchases.write', 'purchases.approve', 'purchases.pay'],
+  'purchase.record_payment': ['purchases.read', 'purchases.pay'],
+  'fulfillment.record_dispatch': ['orders.read', 'orders.write'],
+  'fulfillment.confirm_inbound_receipt': ['orders.read', 'orders.write'],
+  'fulfillment.dispatch_from_warehouse': ['orders.read', 'orders.write'],
+  'finance.record_cash_posting': ['finance.read', 'finance.write'],
+  'finance.record_supplier_invoice': ['finance.read', 'finance.write'],
+  'finance.record_customer_invoice': ['finance.read', 'finance.write'],
+  'supplier.upsert_contact': ['inquiries.write'],
   'user.approve': ['customers.write'],
   'user.reject': ['customers.write'],
   'user.set_freeze': ['customers.write'],
+  'after_sale.claim_case': ['orders.read', 'orders.write'],
+  'after_sale.record_technical_review': ['orders.read', 'orders.write'],
+  'after_sale.approve_reship_or_exchange': ['purchases.read'],
+  'after_sale.approve_refund': ['finance.read', 'finance.write'],
+  'after_sale.close_case': ['orders.read', 'orders.write'],
+  'order.adjust_amount': ['admin.access'],
 } as const satisfies Record<Input['action'], readonly AdminPermissionKey[]>;
+
 const transaction = { isolationLevel: 'Serializable', timeout: 15_000, maxWait: 5_000 } as const;
 
 const purchaseEvidenceReceipt = z.strictObject({
@@ -129,17 +351,38 @@ const purchaseEvidenceReceipt = z.strictObject({
 
 const receiptData = z.strictObject({
   action: z.enum([
-    'inquiry.publish_quote', 'order.accept', 'purchase.create_order', 'purchase.register_order',
-    'fulfillment.record_dispatch', 'supplier.upsert_contact', 'purchase.record_offline_or_manual',
-    'user.approve', 'user.reject', 'user.set_freeze',
+    'inquiry.publish_quote', 'order.accept',
+    'purchase.create_order', 'purchase.set_delivery_route', 'purchase.register_order',
+    'purchase.record_offline_or_manual', 'purchase.approve', 'purchase.confirm_and_pay', 'purchase.record_payment',
+    'fulfillment.record_dispatch', 'fulfillment.confirm_inbound_receipt', 'fulfillment.dispatch_from_warehouse',
+    'finance.record_cash_posting', 'finance.record_supplier_invoice', 'finance.record_customer_invoice',
+    'supplier.upsert_contact', 'user.approve', 'user.reject', 'user.set_freeze',
+    'after_sale.claim_case', 'after_sale.record_technical_review', 'after_sale.approve_reship_or_exchange',
+    'after_sale.approve_refund', 'after_sale.close_case', 'order.adjust_amount',
   ]),
   subjectId: brainV2Id,
-  status: z.enum(['sent', 'confirmed', 'draft', 'ordered', 'dispatched', 'saved', 'in_progress', 'approved', 'rejected', 'frozen', 'active']),
+  status: z.enum([
+    'sent', 'confirmed', 'draft', 'ordered', 'dispatched', 'received',
+    'saved', 'in_progress', 'approved', 'paid', 'posted', 'recorded',
+    'claimed', 'closed', 'adjusted', 'rejected', 'frozen', 'active',
+  ]),
   newVersion: brainV2Version,
   quoteId: brainV2Id.optional(), quoteVersion: z.number().int().positive().optional(),
   orderId: brainV2Id.optional(), purchaseOrderId: brainV2Id.optional(), orderItemId: brainV2Id.optional(),
   parcelId: brainV2Id.optional(), shipmentId: brainV2Id.optional(),
+  forwardedShipmentId: brainV2Id.optional(), stockShipmentId: brainV2Id.optional(),
   activityId: brainV2Id.optional(), contactId: brainV2Id.optional(), userId: brainV2Id.optional(),
+  postingId: brainV2Id.optional(), invoiceId: brainV2Id.optional(), caseId: brainV2Id.optional(),
+  adjustmentId: brainV2Id.optional(),
+  deliveryRoute: deliveryRouteEnum.optional(),
+  reconciled: z.boolean().optional(),
+  releasedCents: z.number().int().nonnegative().optional(),
+  remainingCents: z.number().int().nonnegative().optional(),
+  paidCents: z.number().int().nonnegative().optional(),
+  totalCents: z.number().int().nonnegative().optional(),
+  amountCents: z.number().int().positive().optional(),
+  customerState: z.string().optional(),
+  supplierState: z.string().optional(),
   approvalStatus: z.enum(['pending', 'approved', 'rejected']).optional(), isFrozen: z.boolean().optional(),
   purchaseEvidence: purchaseEvidenceReceipt.optional(),
 });
@@ -147,14 +390,51 @@ const receiptData = z.strictObject({
 type Receipt = z.infer<typeof receiptData>;
 type Effect = { result: Receipt; before: unknown; after: unknown };
 
+function validateActionCrossFields(parsed: AnyActionInput) {
+  if (parsed.action === 'fulfillment.dispatch_from_warehouse') {
+    if ((parsed.forwardedLines?.length ?? 0) === 0 && (parsed.stockLines?.length ?? 0) === 0) {
+      throw new BrainV2Error(400, 'INVALID_BRAIN_V2_REQUEST');
+    }
+  }
+  if (parsed.action === 'order.adjust_amount') {
+    if (parsed.op === 'create') {
+      if (!parsed.type || !parsed.label || parsed.amountCents === undefined || parsed.adjustmentId !== undefined) {
+        throw new BrainV2Error(400, 'INVALID_BRAIN_V2_REQUEST');
+      }
+    } else if (!parsed.adjustmentId || parsed.type !== undefined || parsed.label !== undefined || parsed.amountCents !== undefined) {
+      throw new BrainV2Error(400, 'INVALID_BRAIN_V2_REQUEST');
+    }
+  }
+}
+
 function parseInput(raw: unknown) {
   const action = z.looseObject({ action: z.string().min(1).max(160) }).safeParse(raw);
   if (!action.success) throw new BrainV2Error(400, 'INVALID_BRAIN_V2_REQUEST');
-  if (!Object.hasOwn(permissions, action.data.action)) throw new BrainV2Error(403, 'TIER3_YUBIKEY_REQUIRED');
-  return brainV2Parse(inputSchema, raw);
+  const actionName = action.data.action;
+  if (!Object.hasOwn(permissions, actionName)) throw new BrainV2Error(403, 'TIER3_YUBIKEY_REQUIRED');
+  if (TIER3_ACTIONS.has(actionName)) {
+    const assertion = (raw as Record<string, unknown>).yubikeyAssertion;
+    if (assertion === undefined || assertion === null || assertion === '') {
+      throw new BrainV2Error(403, 'TIER3_YUBIKEY_REQUIRED');
+    }
+  }
+  const parsed = brainV2Parse(inputSchema, raw);
+  validateActionCrossFields(parsed);
+  return parsed;
 }
 
-function authorization(input: Input, identity: BrainV2Identity) {
+function parseTier3ChallengeInput(raw: unknown): Tier3ChallengeInput {
+  const action = z.looseObject({ action: z.string().min(1).max(160) }).safeParse(raw);
+  if (!action.success) throw new BrainV2Error(400, 'INVALID_BRAIN_V2_REQUEST');
+  if (!TIER3_ACTIONS.has(action.data.action)) {
+    throw new BrainV2Error(400, 'INVALID_BRAIN_V2_REQUEST');
+  }
+  const parsed = brainV2Parse(tier3ChallengeSchema, raw);
+  validateActionCrossFields(parsed);
+  return parsed;
+}
+
+function authorization(input: AnyActionInput, identity: BrainV2Identity) {
   identity.assertCurrent();
   const policy = identity.client.brainV2;
   if (!policy || !identity.client.scopes.includes('harness.brain.v2.execute')) throw new BrainV2Error(403, 'BRAIN_V2_FORBIDDEN');
@@ -166,13 +446,34 @@ function authorization(input: Input, identity: BrainV2Identity) {
     case 'order.accept':
       allowed = Boolean(policy.orderExecute || policy.orderIds?.includes(input.orderId));
       break;
+    case 'order.adjust_amount':
+      allowed = Boolean(policy.orderExecute || policy.financeExecute || policy.orderIds?.includes(input.orderId));
+      break;
     case 'purchase.create_order':
+    case 'purchase.set_delivery_route':
     case 'purchase.register_order':
     case 'purchase.record_offline_or_manual':
+    case 'purchase.approve':
+    case 'purchase.confirm_and_pay':
+    case 'purchase.record_payment':
       allowed = Boolean(policy.purchaseExecute || policy.orderIds?.includes(input.orderId));
       break;
     case 'fulfillment.record_dispatch':
+    case 'fulfillment.confirm_inbound_receipt':
+    case 'fulfillment.dispatch_from_warehouse':
       allowed = Boolean(policy.fulfillmentExecute || policy.orderIds?.includes(input.orderId));
+      break;
+    case 'finance.record_cash_posting':
+    case 'finance.record_supplier_invoice':
+    case 'finance.record_customer_invoice':
+      allowed = Boolean(policy.financeExecute || policy.orderIds?.includes(input.orderId));
+      break;
+    case 'after_sale.claim_case':
+    case 'after_sale.record_technical_review':
+    case 'after_sale.approve_reship_or_exchange':
+    case 'after_sale.approve_refund':
+    case 'after_sale.close_case':
+      allowed = Boolean(policy.afterSaleExecute || policy.afterSaleCaseIds?.includes(input.caseId));
       break;
     case 'user.approve':
     case 'user.reject':
@@ -188,15 +489,42 @@ function authorization(input: Input, identity: BrainV2Identity) {
   return policy.actorId;
 }
 
-async function serviceActor(tx: Db, input: Input, identity: BrainV2Identity) {
-  const actorId = authorization(input, identity);
+function extraRequiredPermissions(input: AnyActionInput, current: readonly AdminPermissionKey[]): boolean {
+  if (input.action === 'after_sale.record_technical_review' && input.authority === 'supplier') {
+    return current.includes('purchases.write');
+  }
+  if (input.action === 'after_sale.approve_reship_or_exchange') {
+    if (input.remedy === 'exchange' && !current.includes('purchases.approve')) return false;
+    if (input.remedy === 'resend' && !current.includes('purchases.write')) return false;
+    if (input.customerDecision !== undefined && !current.includes('orders.write')) return false;
+  }
+  if (input.action === 'order.adjust_amount') {
+    return current.includes('orders.write') || current.includes('finance.write');
+  }
+  return true;
+}
+
+export async function verifyBrainV2ActorPermissions(
+  tx: Db,
+  actorId: string,
+  requiredPermissions: readonly AdminPermissionKey[],
+) {
   const actor = await tx.user.findUnique({ where: { id: actorId },
     select: { id: true, email: true, role: true, isFrozen: true, isBlacklisted: true, approvalStatus: true } });
   if (!actor || actor.isFrozen || actor.isBlacklisted || actor.approvalStatus !== 'approved' || actor.role !== 'admin') {
     throw new BrainV2Error(403, 'BRAIN_V2_ACTOR_FORBIDDEN');
   }
   const current = await getAdminPermissions(actor, tx);
-  if (!current.includes('admin.access') || permissions[input.action].some(key => !current.includes(key))) {
+  if (!current.includes('admin.access') || requiredPermissions.some(key => !current.includes(key))) {
+    throw new BrainV2Error(403, 'BRAIN_V2_ACTOR_FORBIDDEN');
+  }
+  return { id: actor.id, email: actor.email, permissions: current };
+}
+
+async function serviceActor(tx: Db, input: AnyActionInput, identity: BrainV2Identity) {
+  const actorId = authorization(input, identity);
+  const actor = await verifyBrainV2ActorPermissions(tx, actorId, permissions[input.action]);
+  if (!extraRequiredPermissions(input, actor.permissions)) {
     throw new BrainV2Error(403, 'BRAIN_V2_ACTOR_FORBIDDEN');
   }
   return { id: actor.id, email: actor.email };
@@ -204,6 +532,151 @@ async function serviceActor(tx: Db, input: Input, identity: BrainV2Identity) {
 
 function version(actual: string, expected: string) {
   if (actual !== expected) throw new BrainV2Error(409, 'BRAIN_V2_VERSION_CONFLICT');
+}
+
+function buildAdminAuthorization(
+  permission: AdminPermissionKey,
+  actorId: string,
+  clientId: string,
+  yubikeyAuthenticatorId?: string,
+): PurchaseAuthorization & { actorId: string } {
+  return {
+    action: 'admin_sensitive',
+    permission,
+    actorId,
+    sessionFingerprint: pricingContentHash({
+      protocol: 'brain_v2_tier3',
+      actorId,
+      clientId,
+      yubikeyAuthenticatorId: yubikeyAuthenticatorId ?? null,
+    }),
+    verifiedAt: new Date().toISOString(),
+  };
+}
+
+const TIER3_ACTION_LABELS: Record<Tier3Action, string> = {
+  'finance.record_cash_posting': '核验银行来款并核销应收',
+  'purchase.approve': '审批采购单',
+  'purchase.confirm_and_pay': '确认采购并登记付款',
+  'purchase.record_payment': '登记采购付款',
+  'finance.record_customer_invoice': '开具并登记客户发票',
+  'after_sale.approve_refund': '批准售后退款',
+  'order.adjust_amount': '调整订单金额',
+};
+
+async function buildTier3HumanSummary(
+  tx: Db,
+  input: Tier3ChallengeInput,
+  binding: string,
+) {
+  const actionLabel = TIER3_ACTION_LABELS[input.action];
+  const base = {
+    action: input.action,
+    actionLabel,
+    headline: `签批后执行：${actionLabel}`,
+    actionHashShort: binding.slice(0, 12),
+    ...(input.reason ? { reason: input.reason } : {}),
+  };
+  if (input.action === 'finance.record_cash_posting') {
+    return {
+      ...base,
+      orderId: input.orderId,
+      amountCents: input.amountCents,
+      partyName: input.payerName,
+    };
+  }
+  if (input.action === 'purchase.confirm_and_pay' || input.action === 'purchase.record_payment') {
+    return {
+      ...base,
+      orderId: input.orderId,
+      ...(input.purchaseOrderId ? { purchaseOrderId: input.purchaseOrderId } : {}),
+      amountCents: input.payment.amountCents,
+      partyName: input.payment.payee,
+    };
+  }
+  if (input.action === 'purchase.approve') {
+    const workspace = await purchaseWorkspace(tx, input.orderId).catch(() => null);
+    const drafts = workspace?.orders.filter(o => o.status === 'draft' && !o.orderedBefore && o.paidCents === 0) ?? [];
+    let po = input.purchaseOrderId
+      ? workspace?.orders.find(o => o.id === input.purchaseOrderId)
+      : drafts.length === 1 && !input.lines?.some(l => l.supplierContactId && l.terms)
+        ? drafts[0]
+        : undefined;
+    if (!input.purchaseOrderId && !po && input.lines?.length && !input.lines.some(l => l.supplierContactId && l.terms)) {
+      const lineIds = new Set(input.lines.map(l => l.orderItemId));
+      const matched = drafts.filter(candidate => candidate.lines.some(l => lineIds.has(l.orderItemId)));
+      if (matched.length === 1) po = matched[0];
+    }
+    const partyName = po
+      ? (po.lines[0]?.terms.writtenSupplier || po.lines[0]?.terms.supplier)
+      : input.lines?.[0]?.terms?.payee;
+    return {
+      ...base,
+      orderId: input.orderId,
+      ...(po?.id || input.purchaseOrderId ? { purchaseOrderId: po?.id ?? input.purchaseOrderId } : {}),
+      ...(po ? { amountCents: po.totalCents } : {}),
+      ...(partyName ? { partyName } : {}),
+    };
+  }
+  if (input.action === 'finance.record_customer_invoice') {
+    return {
+      ...base,
+      orderId: input.orderId,
+      amountCents: input.amountCents,
+      partyName: input.recipient,
+    };
+  }
+  if (input.action === 'after_sale.approve_refund') {
+    const row = await tx.afterSaleCase.findUnique({ where: { id: input.caseId }, include: afterSaleCaseInclude });
+    let agreementAmount = input.amountCents;
+    let partyName = input.recipient;
+    if (row && ['awaiting_refund', 'refund_prepared'].includes(row.customerState)) {
+      try {
+        const terms = refundTerms(row);
+        agreementAmount = agreementAmount ?? terms.amountCents;
+        partyName = partyName ?? terms.recipient;
+      } catch { /* fallback to input */ }
+    }
+    return {
+      ...base,
+      caseId: input.caseId,
+      ...(row?.orderId || input.orderId ? { orderId: row?.orderId ?? input.orderId } : {}),
+      ...(agreementAmount !== undefined ? { amountCents: agreementAmount } : {}),
+      ...(partyName ? { partyName } : {}),
+    };
+  }
+  const adjustOp = 'op' in input ? input.op : 'create';
+  const adjustHeadline = adjustOp === 'delete'
+    ? '签批后执行：撤销订单调价'
+    : typeof input.amountCents === 'number'
+      ? `签批后执行：${input.amountCents < 0 ? '订单减免' : '订单加收'} ¥${(Math.abs(input.amountCents) / 100).toFixed(2)}${input.label ? `（${input.label}）` : ''}`
+      : base.headline;
+  return {
+    ...base,
+    headline: adjustHeadline,
+    orderId: input.orderId,
+    ...(input.amountCents !== undefined ? { amountCents: Math.abs(input.amountCents) } : {}),
+  };
+}
+
+export async function requestBrainV2Approval(raw: unknown, identity: BrainV2Identity) {
+  const input = parseTier3ChallengeInput(raw);
+  const actorId = authorization(input, identity);
+  const binding = pricingContentHash({
+    protocol: 'brain_v2_tier3',
+    actorId,
+    clientId: identity.client.clientId,
+    region: identity.region,
+    input,
+  });
+  return prisma.$transaction(async tx => {
+    await serviceActor(tx, input, identity);
+    const credential = await approvedBrainV2Credential(tx, identity);
+    const challenge = await issueBrainV2Approval(tx, binding, identity, credential);
+    const humanSummary = await buildTier3HumanSummary(tx, input, binding);
+    identity.assertCurrent();
+    return { ...challenge, humanSummary };
+  }, transaction);
 }
 
 async function publishQuote(tx: Db, input: Extract<Input, { action: 'inquiry.publish_quote' }>, actor: PurchaseActor, identity: BrainV2Identity): Promise<Effect> {
@@ -321,6 +794,45 @@ async function upsertContact(tx: Db, input: Extract<Input, { action: 'supplier.u
     newVersion: brainV2ContactVersion(contact) }, before: prior ?? null, after: contact };
 }
 
+async function buildMachineVerifiedTerms(
+  tx: Db,
+  line: Awaited<ReturnType<typeof brainV2PurchaseContext>>['lines'][number],
+  supplierContactId: string,
+  channelValue: z.infer<typeof channel>,
+  rawTerms: z.infer<typeof purchaseTerms>,
+) {
+  if (!line.supplierQuote) throw new BrainV2Error(409, 'BRAIN_V2_PURCHASE_QUOTE_REQUIRED');
+  if (!line.canCreatePurchase) throw new BrainV2Error(409, 'BRAIN_V2_PURCHASE_LINE_BLOCKED');
+  const contact = await readContact(tx, supplierContactId);
+  const brand = line.brandId ?? (line.brandName ? (await tx.brand.findUnique({ where: { name: line.brandName },
+    select: { id: true } }))?.id : null);
+  if (!contact.enabled || !brand || !contact.brandIds.includes(brand)
+    || (channelValue === 'email' && !contact.email) || (channelValue === 'phone' && !contact.phone)) {
+    throw new BrainV2Error(409, 'BRAIN_V2_SUPPLIER_NOT_MATCHED');
+  }
+  const written = line.supplierQuote;
+  if (written.taxBasis !== 'included') throw new BrainV2Error(409, 'BRAIN_V2_PURCHASE_TAX_REVIEW_REQUIRED');
+  const linePayableCents = written.unitPriceCents * line.shortageQuantity;
+  if (!Number.isSafeInteger(linePayableCents)) throw new BrainV2Error(400, 'INVALID_BRAIN_V2_PURCHASE_TERMS');
+  const terms = normalizePurchaseTerms({
+    ...rawTerms,
+    supplier: contact.companyName,
+    linePayableCents,
+    deliveryRoute: rawTerms.deliveryRoute ?? 'supplier_to_libereal',
+    sourceDocumentKind: 'single_item',
+    writtenSupplier: written.supplier,
+    unitPriceCents: written.unitPriceCents,
+    currency: written.currency,
+    taxBasis: written.taxBasis,
+    leadTime: written.leadTime,
+    validUntil: written.validUntil,
+    supplierConditions: written.conditions,
+    sourceReference: written.reference,
+    sourceSha256: written.replyHash,
+  });
+  return { contact, written, linePayableCents, terms };
+}
+
 async function createPurchase(tx: Db, input: Extract<Input, { action: 'purchase.create_order' }>, actor: PurchaseActor,
   identity: BrainV2Identity, requestKey: string): Promise<Effect> {
   await brainV2OrderBounds(tx, input.orderId);
@@ -352,7 +864,7 @@ async function createPurchase(tx: Db, input: Extract<Input, { action: 'purchase.
   const linePayableCents = written.unitPriceCents * requirement.source.quantity;
   if (!Number.isSafeInteger(linePayableCents)) throw new BrainV2Error(400, 'INVALID_BRAIN_V2_PURCHASE_TERMS');
   const terms = normalizePurchaseTerms({ ...input.terms, supplier: contact.companyName, linePayableCents,
-    deliveryRoute: 'supplier_to_libereal',
+    deliveryRoute: input.terms.deliveryRoute ?? 'supplier_to_libereal',
     sourceDocumentKind: 'single_item', writtenSupplier: written.supplier, unitPriceCents: written.unitPriceCents,
     currency: written.currency, taxBasis: written.taxBasis, leadTime: written.leadTime, validUntil: written.validUntil,
     supplierConditions: written.conditions, sourceReference: written.reference, sourceSha256: written.replyHash });
@@ -386,7 +898,333 @@ async function createPurchase(tx: Db, input: Extract<Input, { action: 'purchase.
     channel: input.channel, supplierContactId: contact.id, supplierContactRevision: contact.revision, activityId, purchaseEvidence: evidence } };
 }
 
-const MONTHLY_CREDIT_TERMS_RE = /月结|账期|货到付款|签收后付款/;
+async function setPurchaseDeliveryRoute(
+  tx: Db,
+  input: Extract<Input, { action: 'purchase.set_delivery_route' }>,
+  actor: PurchaseActor,
+  identity: BrainV2Identity,
+): Promise<Effect> {
+  await brainV2OrderBounds(tx, input.orderId);
+  const context = await brainV2PurchaseContext(tx, input.orderId);
+  const line = context.lines.find(row => row.item.id === input.orderItemId);
+  if (!line) throw new BrainV2Error(404, 'BRAIN_V2_ORDER_LINE_NOT_FOUND');
+  const po = line.requirement?.purchaseOrderId
+    ? context.workspace.orders.find(row => row.id === line.requirement?.purchaseOrderId)
+    : undefined;
+  if (input.expectedVersion !== line.expectedVersion && input.expectedVersion !== context.expectedVersion && (!po || input.expectedVersion !== po.version)) {
+    throw new BrainV2Error(409, 'BRAIN_V2_VERSION_CONFLICT');
+  }
+  if (po && (po.status !== 'draft' || po.orderedBefore || po.paidCents > 0)) {
+    throw new BrainV2Error(409, 'BRAIN_V2_PURCHASE_LINE_BLOCKED');
+  }
+  if (!context.workspace.eligibility.eligible) throw new BrainV2Error(409, 'BRAIN_V2_PURCHASE_LINE_BLOCKED');
+  const workspace = line.requirement ? context.workspace : await prepareOrderPurchases(tx, input.orderId, actor);
+  const requirement = workspace.lines.find(candidate => candidate.orderItemId === input.orderItemId);
+  if (!requirement) throw new BrainV2Error(409, 'BRAIN_V2_PURCHASE_LINE_BLOCKED');
+
+  const updatedTerms = normalizePurchaseTerms({ ...requirement.terms, deliveryRoute: input.deliveryRoute });
+  const priorDeliveryRoute = requirement.terms.deliveryRoute ?? null;
+  identity.assertCurrent();
+  const saved = requirement.terms.verification
+    ? await savePurchaseLine(tx, {
+        orderId: input.orderId, orderItemId: input.orderItemId, revision: requirement.revision,
+        terms: updatedTerms, checkedEvidence: true,
+      }, actor)
+    : requirement.purchaseOrderId && requirement.source.written
+      ? await savePurchaseLine(tx, {
+          orderId: input.orderId, orderItemId: input.orderItemId, revision: requirement.revision,
+          terms: updatedTerms,
+          machineDraft: {
+            clientId: identity.client.clientId,
+            supplierQuoteHash: requirement.source.written.replyHash,
+            quantity: requirement.source.quantity,
+          },
+        }, actor)
+      : await savePurchaseLine(tx, {
+          orderId: input.orderId, orderItemId: input.orderItemId, revision: requirement.revision,
+          terms: updatedTerms, checkedEvidence: false,
+        }, actor);
+
+  const bound = saved.lines.find(candidate => candidate.orderItemId === input.orderItemId);
+  const refreshed = await brainV2PurchaseContext(tx, input.orderId);
+  const refreshedLine = refreshed.lines.find(candidate => candidate.item.id === input.orderItemId);
+  if (!refreshedLine) throw new BrainV2Error(409, 'BRAIN_V2_PURCHASE_LINE_BLOCKED');
+  return {
+    result: {
+      action: input.action,
+      subjectId: input.orderId,
+      orderId: input.orderId,
+      orderItemId: input.orderItemId,
+      ...(bound?.purchaseOrderId ? { purchaseOrderId: bound.purchaseOrderId } : {}),
+      deliveryRoute: input.deliveryRoute,
+      status: 'saved',
+      newVersion: refreshedLine.expectedVersion,
+    },
+    before: { orderItemId: input.orderItemId, purchaseOrderId: requirement.purchaseOrderId, deliveryRoute: priorDeliveryRoute },
+    after: { orderItemId: input.orderItemId, purchaseOrderId: bound?.purchaseOrderId ?? null, deliveryRoute: input.deliveryRoute },
+  };
+}
+
+async function prepareAndApproveDraftPo(
+  tx: Db,
+  input: {
+    orderId: string;
+    expectedVersion: string;
+    purchaseOrderId?: string;
+    lines?: z.infer<typeof purchaseLineOverrideSchema>[];
+  },
+  actor: PurchaseActor,
+  identity: BrainV2Identity,
+  requestKey: string,
+  yubikeyAuthenticatorId: string,
+) {
+  await brainV2OrderBounds(tx, input.orderId);
+  const context = await brainV2PurchaseContext(tx, input.orderId);
+  if (!context.workspace.eligibility.eligible || context.order.archivedAt || !['confirmed', 'partially_shipped'].includes(context.order.status)) {
+    throw new BrainV2Error(409, 'BRAIN_V2_PURCHASE_LINE_BLOCKED');
+  }
+  const drafts = context.workspace.orders.filter(row => row.status === 'draft' && !row.orderedBefore && row.paidCents === 0);
+  let targetPo = input.purchaseOrderId
+    ? context.workspace.orders.find(row => row.id === input.purchaseOrderId)
+    : drafts.length === 1 && !input.lines?.some(l => l.supplierContactId && l.terms)
+      ? drafts[0]
+      : undefined;
+
+  if (input.purchaseOrderId && !targetPo) {
+    throw new BrainV2Error(404, 'BRAIN_V2_PURCHASE_TARGET_NOT_FOUND');
+  }
+  if (!input.purchaseOrderId && !targetPo && input.lines?.length && !input.lines.some(l => l.supplierContactId && l.terms)) {
+    const lineIds = new Set(input.lines.map(l => l.orderItemId));
+    const matched = drafts.filter(po => po.lines.some(l => lineIds.has(l.orderItemId)));
+    if (matched.length === 1) targetPo = matched[0];
+    else if (matched.length > 1) throw new BrainV2Error(409, 'BRAIN_V2_PURCHASE_REVIEW_REQUIRED');
+  }
+
+  if (targetPo) {
+    if (input.expectedVersion !== targetPo.version && input.expectedVersion !== context.expectedVersion) {
+      throw new BrainV2Error(409, 'BRAIN_V2_VERSION_CONFLICT');
+    }
+    if (targetPo.status !== 'draft' || targetPo.orderedBefore || targetPo.paidCents > 0) {
+      throw new BrainV2Error(409, 'BRAIN_V2_PURCHASE_REVIEW_REQUIRED');
+    }
+    if (input.lines?.some(override => !targetPo!.lines.some(line => line.orderItemId === override.orderItemId))) {
+      throw new BrainV2Error(404, 'BRAIN_V2_ORDER_LINE_NOT_FOUND');
+    }
+    for (const poLine of targetPo.lines) {
+      const override = input.lines?.find(l => l.orderItemId === poLine.orderItemId);
+      if (override || poLine.missing.length > 0 || !poLine.terms.verification) {
+        const latestWorkspace = await purchaseWorkspace(tx, input.orderId);
+        const reqLine = latestWorkspace.lines.find(l => l.orderItemId === poLine.orderItemId);
+        if (!reqLine) throw new BrainV2Error(409, 'BRAIN_V2_PURCHASE_LINE_BLOCKED');
+        const merged = normalizePurchaseTerms({
+          ...reqLine.terms,
+          ...(override?.terms ? {
+            ...override.terms,
+            supplier: reqLine.terms.supplier,
+            writtenSupplier: reqLine.terms.writtenSupplier,
+            unitPriceCents: reqLine.terms.unitPriceCents,
+            linePayableCents: reqLine.terms.linePayableCents,
+            currency: reqLine.terms.currency,
+            taxBasis: reqLine.terms.taxBasis,
+            leadTime: reqLine.terms.leadTime,
+            validUntil: reqLine.terms.validUntil,
+            supplierConditions: reqLine.terms.supplierConditions,
+            sourceReference: reqLine.terms.sourceReference,
+            sourceSha256: reqLine.terms.sourceSha256,
+          } : {}),
+          deliveryRoute: override?.deliveryRoute ?? reqLine.terms.deliveryRoute ?? 'supplier_to_libereal',
+        });
+        await savePurchaseLine(tx, {
+          orderId: input.orderId, orderItemId: poLine.orderItemId, revision: reqLine.revision,
+          terms: merged, checkedEvidence: true,
+        }, actor);
+      }
+    }
+  } else {
+    version(context.expectedVersion, input.expectedVersion);
+    if (!input.lines?.length) throw new BrainV2Error(404, 'BRAIN_V2_PURCHASE_TARGET_NOT_FOUND');
+    const attachedPoIds = new Set<string>();
+    for (const override of input.lines) {
+      if (!override.supplierContactId || !override.terms) {
+        throw new BrainV2Error(409, 'BRAIN_V2_PURCHASE_EVIDENCE_REQUIRED');
+      }
+      const lineCtx = context.lines.find(l => l.item.id === override.orderItemId);
+      if (!lineCtx) throw new BrainV2Error(404, 'BRAIN_V2_ORDER_LINE_NOT_FOUND');
+      const { contact, terms } = await buildMachineVerifiedTerms(
+        tx, lineCtx, override.supplierContactId, override.channel ?? 'email',
+        { ...override.terms, ...(override.deliveryRoute ? { deliveryRoute: override.deliveryRoute } : {}) },
+      );
+      if (override.supplierExpectedVersion) {
+        version(brainV2ContactVersion(contact), override.supplierExpectedVersion);
+      }
+      const workspace = lineCtx.requirement ? await purchaseWorkspace(tx, input.orderId) : await prepareOrderPurchases(tx, input.orderId, actor);
+      const reqLine = workspace.lines.find(l => l.orderItemId === override.orderItemId);
+      if (!reqLine || reqLine.purchaseOrderId) throw new BrainV2Error(409, 'BRAIN_V2_PURCHASE_LINE_BLOCKED');
+      const saved = await savePurchaseLine(tx, {
+        orderId: input.orderId, orderItemId: override.orderItemId, revision: reqLine.revision,
+        terms, checkedEvidence: true,
+      }, actor);
+      const bound = saved.lines.find(l => l.orderItemId === override.orderItemId);
+      if (!bound?.purchaseOrderId) throw new BrainV2Error(409, 'BRAIN_V2_PURCHASE_EVIDENCE_REQUIRED');
+      attachedPoIds.add(bound.purchaseOrderId);
+    }
+    if (attachedPoIds.size !== 1) throw new BrainV2Error(409, 'BRAIN_V2_PURCHASE_REVIEW_REQUIRED');
+    const poId = [...attachedPoIds][0];
+    const afterAttach = await purchaseWorkspace(tx, input.orderId);
+    targetPo = afterAttach.orders.find(o => o.id === poId);
+    if (!targetPo) throw new BrainV2Error(409, 'BRAIN_V2_PURCHASE_LINE_BLOCKED');
+  }
+
+  const latestBeforeApprove = await purchaseWorkspace(tx, input.orderId);
+  const poToApprove = latestBeforeApprove.orders.find(o => o.id === targetPo!.id);
+  if (!poToApprove || poToApprove.status !== 'draft') throw new BrainV2Error(409, 'BRAIN_V2_PURCHASE_REVIEW_REQUIRED');
+
+  identity.assertCurrent();
+  const approveInput = {
+    orderId: input.orderId,
+    purchaseOrderId: poToApprove.id,
+    action: 'approve' as const,
+    version: poToApprove.version,
+    requestId: `${requestKey}:approve`,
+  };
+  const approvePreview = await previewPurchaseAction(tx, approveInput, actor);
+  const approveAuth = buildAdminAuthorization('purchases.approve', actor.id, identity.client.clientId, yubikeyAuthenticatorId);
+  const afterApprove = await applyPurchaseAction(tx, { ...approveInput, actionHash: approvePreview.actionHash }, actor, approveAuth);
+  const approvedPo = afterApprove.orders.find(o => o.id === poToApprove.id)!;
+  const approvalActivity = approvedPo.ledger.findLast(row => row.action === 'approve');
+  if (!approvalActivity) throw new BrainV2Error(409, 'BRAIN_V2_PURCHASE_REVIEW_REQUIRED');
+  return { poBefore: poToApprove, approvedPo, approvalId: approvalActivity.id };
+}
+
+async function approvePurchaseOrder(
+  tx: Db,
+  input: Extract<AnyActionInput, { action: 'purchase.approve' }>,
+  actor: PurchaseActor,
+  identity: BrainV2Identity,
+  requestKey: string,
+  yubikeyAuthenticatorId: string,
+): Promise<Effect> {
+  const { poBefore, approvedPo } = await prepareAndApproveDraftPo(
+    tx, input, actor, identity, requestKey, yubikeyAuthenticatorId,
+  );
+  return {
+    result: {
+      action: input.action,
+      subjectId: input.orderId,
+      orderId: input.orderId,
+      purchaseOrderId: approvedPo.id,
+      status: 'approved',
+      totalCents: approvedPo.totalCents,
+      paidCents: approvedPo.paidCents,
+      newVersion: approvedPo.version,
+    },
+    before: { purchaseOrderId: poBefore.id, status: poBefore.status, version: poBefore.version },
+    after: { purchaseOrderId: approvedPo.id, status: approvedPo.status, version: approvedPo.version, totalCents: approvedPo.totalCents },
+  };
+}
+
+async function confirmAndPayPurchaseOrder(
+  tx: Db,
+  input: Extract<AnyActionInput, { action: 'purchase.confirm_and_pay' }>,
+  actor: PurchaseActor,
+  identity: BrainV2Identity,
+  requestKey: string,
+  yubikeyAuthenticatorId: string,
+): Promise<Effect> {
+  const { poBefore, approvedPo, approvalId } = await prepareAndApproveDraftPo(
+    tx, input, actor, identity, requestKey, yubikeyAuthenticatorId,
+  );
+  identity.assertCurrent();
+  const payInput = {
+    orderId: input.orderId,
+    purchaseOrderId: approvedPo.id,
+    action: 'record_payment' as const,
+    version: approvedPo.version,
+    requestId: `${requestKey}:payment`,
+    amountCents: input.payment.amountCents,
+    payee: input.payment.payee,
+    bankTrace: input.payment.bankTrace,
+    occurredAt: input.payment.occurredAt,
+    reference: input.payment.reference,
+    referenceSha256: input.payment.referenceSha256,
+    conditionReference: input.payment.conditionReference ?? '经办人YubiKey签批核实采购条款与预付条件',
+  };
+  const internalOptions = { coApprovedInSameTx: { approvalId } };
+  const payPreview = await previewPurchaseAction(tx, payInput, actor, internalOptions);
+  const payAuth = buildAdminAuthorization('purchases.pay', actor.id, identity.client.clientId, yubikeyAuthenticatorId);
+  const afterPay = await applyPurchaseAction(
+    tx, { ...payInput, actionHash: payPreview.actionHash }, actor, payAuth, internalOptions,
+  );
+  const finalPo = afterPay.orders.find(o => o.id === approvedPo.id)!;
+  return {
+    result: {
+      action: input.action,
+      subjectId: input.orderId,
+      orderId: input.orderId,
+      purchaseOrderId: finalPo.id,
+      status: 'approved',
+      paidCents: finalPo.paidCents,
+      totalCents: finalPo.totalCents,
+      newVersion: finalPo.version,
+    },
+    before: { purchaseOrderId: poBefore.id, status: poBefore.status, paidCents: poBefore.paidCents, version: poBefore.version },
+    after: {
+      purchaseOrderId: finalPo.id, status: finalPo.status, paidCents: finalPo.paidCents,
+      totalCents: finalPo.totalCents, version: finalPo.version,
+      ...(input.payment.accountTail4 ? { accountTail4: input.payment.accountTail4 } : {}),
+    },
+  };
+}
+
+async function recordStandalonePurchasePayment(
+  tx: Db,
+  input: Extract<AnyActionInput, { action: 'purchase.record_payment' }>,
+  actor: PurchaseActor,
+  identity: BrainV2Identity,
+  requestKey: string,
+  yubikeyAuthenticatorId: string,
+): Promise<Effect> {
+  await brainV2OrderBounds(tx, input.orderId);
+  const context = await brainV2PurchaseContext(tx, input.orderId);
+  const po = context.workspace.orders.find(row => row.id === input.purchaseOrderId);
+  if (!po) throw new BrainV2Error(404, 'BRAIN_V2_PURCHASE_TARGET_NOT_FOUND');
+  if (input.expectedVersion !== po.version && input.expectedVersion !== context.expectedVersion) {
+    throw new BrainV2Error(409, 'BRAIN_V2_VERSION_CONFLICT');
+  }
+  identity.assertCurrent();
+  const payInput = {
+    orderId: input.orderId,
+    purchaseOrderId: po.id,
+    action: 'record_payment' as const,
+    version: po.version,
+    requestId: requestKey,
+    amountCents: input.payment.amountCents,
+    payee: input.payment.payee,
+    bankTrace: input.payment.bankTrace,
+    occurredAt: input.payment.occurredAt,
+    reference: input.payment.reference,
+    referenceSha256: input.payment.referenceSha256,
+    conditionReference: input.payment.conditionReference ?? '经办人YubiKey签批登记采购付款',
+  };
+  const payPreview = await previewPurchaseAction(tx, payInput, actor);
+  const payAuth = buildAdminAuthorization('purchases.pay', actor.id, identity.client.clientId, yubikeyAuthenticatorId);
+  const afterPay = await applyPurchaseAction(tx, { ...payInput, actionHash: payPreview.actionHash }, actor, payAuth);
+  const finalPo = afterPay.orders.find(row => row.id === po.id)!;
+  return {
+    result: {
+      action: input.action,
+      subjectId: input.orderId,
+      orderId: input.orderId,
+      purchaseOrderId: finalPo.id,
+      status: 'paid',
+      paidCents: finalPo.paidCents,
+      totalCents: finalPo.totalCents,
+      newVersion: finalPo.version,
+    },
+    before: { purchaseOrderId: po.id, status: po.status, paidCents: po.paidCents, version: po.version },
+    after: { purchaseOrderId: finalPo.id, status: finalPo.status, paidCents: finalPo.paidCents, totalCents: finalPo.totalCents, version: finalPo.version },
+  };
+}
 
 async function registerPurchaseOrder(
   tx: Db,
@@ -409,7 +1247,7 @@ async function registerPurchaseOrder(
     throw new BrainV2Error(409, 'BRAIN_V2_PURCHASE_PAYMENT_EXCEPTION');
   }
   const fullyPaid = po.totalCents > 0 && po.paidCents >= po.totalCents;
-  const creditReleased = po.lines.length > 0 && po.lines.every(line => MONTHLY_CREDIT_TERMS_RE.test(line.terms.paymentTerms ?? ''));
+  const creditReleased = po.lines.length > 0 && po.lines.every(line => isMonthlyCreditTermsText(line.terms.paymentTerms));
   if (!fullyPaid && !creditReleased) {
     throw new BrainV2Error(409, 'BRAIN_V2_PURCHASE_PAYMENT_REQUIRED');
   }
@@ -453,7 +1291,7 @@ async function recordFulfillmentDispatch(
   const [order, workspace, parcels] = await Promise.all([
     tx.order.findUnique({ where: { id: input.orderId }, select: { id: true, status: true, archivedAt: true } }),
     purchaseWorkspace(tx, input.orderId),
-    tx.fulfillmentParcel.findMany({ where: { orderId: input.orderId }, select: { id: true } }),
+    tx.fulfillmentParcel.findMany({ where: { orderId: input.orderId }, orderBy: { id: 'asc' }, select: { id: true } }),
   ]);
   if (!order) throw new BrainV2Error(404, 'ORDER_NOT_FOUND');
   if (order.archivedAt || !['confirmed', 'partially_shipped'].includes(order.status)) {
@@ -495,12 +1333,19 @@ async function recordFulfillmentDispatch(
   };
   const preview = await previewDispatchParcel(tx, input.orderId, dispatchPayload, actor);
   const parcel = await dispatchParcel(tx, input.orderId, dispatchPayload, actor, preview.actionHash);
-  const refreshedOrder = await tx.order.findUniqueOrThrow({ where: { id: input.orderId }, select: { status: true } });
-  const refreshedParcels = await tx.fulfillmentParcel.findMany({ where: { orderId: input.orderId }, select: { id: true } });
+  const [refreshedOrder, refreshedWorkspace, refreshedParcels] = await Promise.all([
+    tx.order.findUniqueOrThrow({ where: { id: input.orderId }, select: { status: true } }),
+    purchaseWorkspace(tx, input.orderId),
+    tx.fulfillmentParcel.findMany({
+      where: { orderId: input.orderId },
+      orderBy: { id: 'asc' },
+      select: { id: true },
+    }),
+  ]);
   const newVersion = pricingContentHash({
     subject: 'fulfillment_dispatch',
     orderStatus: refreshedOrder.status,
-    purchaseVersions: workspace.orders.map(po => [po.id, po.version]),
+    purchaseVersions: refreshedWorkspace.orders.map(po => [po.id, po.version]),
     parcelIds: refreshedParcels.map(row => row.id),
   });
   return {
@@ -515,6 +1360,704 @@ async function recordFulfillmentDispatch(
     },
     before: { expectedVersion: currentVersion, orderStatus: order.status, parcelCount: parcels.length },
     after: { parcelId: parcel.id, shipmentId: parcel.shipmentId, route: input.route, carrier: input.carrier, trackingNumber: input.trackingNumber, orderStatus: refreshedOrder.status },
+  };
+}
+
+async function confirmInboundReceipt(
+  tx: Db,
+  input: Extract<Input, { action: 'fulfillment.confirm_inbound_receipt' }>,
+  actor: PurchaseActor,
+  identity: BrainV2Identity,
+  requestKey: string,
+): Promise<Effect> {
+  await brainV2OrderBounds(tx, input.orderId);
+  const order = await tx.order.findUnique({ where: { id: input.orderId }, select: { id: true, status: true, archivedAt: true } });
+  if (!order) throw new BrainV2Error(404, 'ORDER_NOT_FOUND');
+  if (order.archivedAt) throw new BrainV2Error(409, 'BRAIN_V2_FULFILLMENT_ORDER_BLOCKED');
+
+  const currentVersion = await brainV2FulfillmentWarehouseVersion(tx, input.orderId);
+  version(currentVersion, input.expectedVersion);
+
+  const parcel = await tx.fulfillmentParcel.findFirst({
+    where: { id: input.parcelId, orderId: input.orderId },
+    include: parcelInclude,
+  });
+  if (!parcel) throw new BrainV2Error(404, 'BRAIN_V2_PARCEL_NOT_FOUND');
+  if (parcel.route !== 'supplier_to_libereal' || parcel.status === 'exception') {
+    throw new BrainV2Error(409, 'BRAIN_V2_FULFILLMENT_ROUTE_MISMATCH');
+  }
+
+  const purchasing = await purchaseWorkspace(tx, input.orderId);
+  const resolvedLines = [];
+  for (const row of input.lines) {
+    const parcelLine = parcel.lines.find(line => line.id === row.parcelLineId);
+    if (!parcelLine) throw new BrainV2Error(404, 'BRAIN_V2_PARCEL_LINE_NOT_FOUND');
+    const purchase = purchasing.orders.find(po => po.id === parcelLine.purchaseOrderId);
+    const source = purchase?.lines.find(item => item.orderItemId === parcelLine.orderItemId)?.source;
+    if (!purchase || !source) throw new BrainV2Error(409, 'BRAIN_V2_PURCHASE_REVIEW_REQUIRED');
+    const options = await receiptInventoryOptions(tx, source, purchase.version);
+    const knownAccounts = new Set(parcelLine.receipts.map(r => r.inventoryBatch.inventoryAccountId));
+    const previousAccountId = knownAccounts.size === 1 ? knownAccounts.values().next().value : undefined;
+    const selected = selectReceiptInventory(options, {
+      productId: row.productId ?? null,
+      variantId: row.variantId ?? null,
+      inventoryAccountId: row.inventoryAccountId ?? null,
+      identityReference: row.identityReference,
+      identitySha256: row.identitySha256,
+      identityDocumentRow: row.identityDocumentRow,
+    }, previousAccountId);
+    resolvedLines.push({
+      parcelLineId: row.parcelLineId,
+      quantity: row.quantity,
+      batchNumber: row.batchNumber,
+      productId: selected.productId,
+      ...(selected.variantId ? { variantId: selected.variantId } : {}),
+      ...(selected.inventoryAccountId ? { inventoryAccountId: selected.inventoryAccountId } : {}),
+      ...(row.identityReference ? { identityReference: row.identityReference } : {}),
+      ...(row.identitySha256 ? { identitySha256: row.identitySha256 } : {}),
+      ...(row.identityDocumentRow !== undefined ? { identityDocumentRow: row.identityDocumentRow } : {}),
+    });
+  }
+
+  identity.assertCurrent();
+  const eventPayload = {
+    requestId: requestKey,
+    kind: 'warehouse_receipt' as const,
+    lines: resolvedLines,
+    occurredAt: input.occurredAt,
+    reference: input.reference,
+    sha256: input.sha256,
+    documentRow: input.documentRow ?? 1,
+    description: input.description ?? '仓库核对并确认采购入库签收',
+  };
+  const preview = await previewParcelEvent(tx, input.orderId, input.parcelId, eventPayload, actor);
+  const updatedParcel = await recordParcelEvent(tx, input.orderId, input.parcelId, eventPayload, actor, preview.actionHash);
+  const newVersion = await brainV2FulfillmentWarehouseVersion(tx, input.orderId);
+  return {
+    result: {
+      action: input.action,
+      subjectId: input.orderId,
+      orderId: input.orderId,
+      parcelId: updatedParcel.id,
+      status: 'received',
+      newVersion,
+    },
+    before: { expectedVersion: currentVersion, parcelId: parcel.id, parcelStatus: parcel.status },
+    after: { parcelId: updatedParcel.id, parcelStatus: updatedParcel.status, lines: resolvedLines.map(l => ({ parcelLineId: l.parcelLineId, quantity: l.quantity, batchNumber: l.batchNumber })) },
+  };
+}
+
+async function dispatchFromWarehouse(
+  tx: Db,
+  input: Extract<Input, { action: 'fulfillment.dispatch_from_warehouse' }>,
+  actor: PurchaseActor,
+  identity: BrainV2Identity,
+  requestKey: string,
+): Promise<Effect> {
+  await brainV2OrderBounds(tx, input.orderId);
+  const order = await tx.order.findUnique({
+    where: { id: input.orderId },
+    select: { id: true, status: true, archivedAt: true, email: true },
+  });
+  if (!order) throw new BrainV2Error(404, 'ORDER_NOT_FOUND');
+  if (order.archivedAt || !['confirmed', 'partially_shipped'].includes(order.status)) {
+    throw new BrainV2Error(409, 'BRAIN_V2_FULFILLMENT_ORDER_BLOCKED');
+  }
+  const currentVersion = await brainV2FulfillmentWarehouseVersion(tx, input.orderId);
+  version(currentVersion, input.expectedVersion);
+
+  const occurred = new Date(input.occurredAt);
+  if (!Number.isFinite(occurred.getTime()) || occurred.getTime() > Date.now()) {
+    throw new BrainV2Error(400, 'INVALID_BRAIN_V2_REQUEST');
+  }
+
+  identity.assertCurrent();
+  let forwardedParcelId: string | undefined;
+  let forwardedShipmentId: string | undefined;
+  let stockShipmentId: string | undefined;
+
+  if (input.forwardedLines?.length) {
+    const dispatchPayload = {
+      requestId: `${requestKey}:forward`,
+      route: 'libereal_to_customer' as const,
+      lines: input.forwardedLines.map(line => ({
+        purchaseOrderId: line.purchaseOrderId,
+        orderItemId: line.orderItemId,
+        sourceReceiptId: line.sourceReceiptId,
+        quantity: line.quantity,
+      })),
+      carrier: input.carrier,
+      trackingNumber: input.trackingNumber,
+      ...(input.checkPhoneLast4 ? { checkPhoneLast4: input.checkPhoneLast4 } : {}),
+      ...(input.packageLabel ? { packageLabel: input.packageLabel } : {}),
+      occurredAt: input.occurredAt,
+      reference: input.reference,
+      sha256: input.sha256,
+      documentRow: input.documentRow ?? 1,
+    };
+    const preview = await previewDispatchParcel(tx, input.orderId, dispatchPayload, actor);
+    const parcel = await dispatchParcel(tx, input.orderId, dispatchPayload, actor, preview.actionHash);
+    forwardedParcelId = parcel.id;
+    forwardedShipmentId = parcel.shipmentId ?? undefined;
+  }
+
+  if (input.stockLines?.length) {
+    const normalizedRequestedStock = [...input.stockLines]
+      .map(l => ({ orderItemId: l.orderItemId, quantity: l.quantity, batchId: l.batchId ?? null }))
+      .sort((a, b) => a.orderItemId.localeCompare(b.orderItemId));
+
+    const existingStockEvents = await tx.orderEvent.findMany({
+      where: { orderId: input.orderId, type: 'shipment_created' },
+      select: { id: true, metadata: true },
+    });
+    const matchedStockEvent = existingStockEvents.find(ev => {
+      const meta = jsonObject(ev.metadata);
+      return meta.route === 'warehouse_stock' && meta.sha256 === input.sha256;
+    });
+    if (matchedStockEvent) {
+      const meta = jsonObject(matchedStockEvent.metadata);
+      const prevItems = Array.isArray(meta.items)
+        ? meta.items
+            .map(row => {
+              const r = row as Record<string, unknown>;
+              return {
+                orderItemId: String(r?.orderItemId ?? ''),
+                quantity: Number(r?.quantity ?? 0),
+                batchId: typeof r?.batchId === 'string' && r.batchId ? r.batchId : null,
+              };
+            })
+            .sort((a, b) => a.orderItemId.localeCompare(b.orderItemId))
+        : [];
+      const prevShipment = typeof meta.shipmentId === 'string'
+        ? await tx.shipment.findUnique({ where: { id: meta.shipmentId }, select: { id: true, carrier: true, trackingNumber: true } })
+        : null;
+      const sameEvidence = prevShipment
+        && prevShipment.carrier === input.carrier
+        && prevShipment.trackingNumber === input.trackingNumber
+        && JSON.stringify(prevItems) === JSON.stringify(normalizedRequestedStock);
+      if (!sameEvidence) {
+        throw new BrainV2Error(409, 'BRAIN_V2_DUPLICATE_DISPATCH_EVIDENCE');
+      }
+      stockShipmentId = prevShipment.id;
+    } else {
+      const [context, currentOrder] = await Promise.all([
+        brainV2PurchaseContext(tx, input.orderId),
+        tx.order.findUniqueOrThrow({
+          where: { id: input.orderId },
+          include: { orderItems: { orderBy: { position: 'asc' } } },
+        }),
+      ]);
+      const requestedByItem = new Map<string, { quantity: number; batchId?: string }>();
+      for (const row of input.stockLines) {
+        if (requestedByItem.has(row.orderItemId)) throw new BrainV2Error(400, 'INVALID_BRAIN_V2_REQUEST');
+        requestedByItem.set(row.orderItemId, { quantity: row.quantity, batchId: row.batchId });
+        const ctxLine = context.lines.find(l => l.item.id === row.orderItemId);
+        if (!ctxLine) throw new BrainV2Error(404, 'BRAIN_V2_ORDER_LINE_NOT_FOUND');
+        if (ctxLine.heldQuantity < row.quantity || ctxLine.remainingQuantity < row.quantity) {
+          throw new BrainV2Error(409, 'BRAIN_V2_INSUFFICIENT_HELD_STOCK');
+        }
+      }
+
+      const shipmentLines = validateShipmentItems(
+        currentOrder.orderItems,
+        input.stockLines.map(l => ({ orderItemId: l.orderItemId, quantity: l.quantity })),
+      );
+      await ensureLocalStockShipment(tx, input.orderId, shipmentLines);
+
+      const shipmentItemsCreate: Array<{ orderItemId: string; quantity: number; batchId?: string; batchNumber?: string; batchAllocations?: string }> = [];
+      for (const line of shipmentLines) {
+        const requested = requestedByItem.get(line.orderItemId)!;
+        const allocations = await shipOrderInventory(
+          tx, input.orderId, line.orderItemId, line.quantity, actor.id,
+          requested.batchId ? { batchId: requested.batchId, reason: '库内现货出库' } : { reason: '库内现货出库' },
+        );
+        shipmentItemsCreate.push({
+          orderItemId: line.orderItemId,
+          quantity: line.quantity,
+          ...(allocations.length === 1 ? { batchId: allocations[0].batchId, batchNumber: allocations[0].batchNumber } : {}),
+          ...(allocations.length ? { batchAllocations: JSON.stringify(allocations) } : {}),
+        });
+        const item = currentOrder.orderItems.find(x => x.id === line.orderItemId)!;
+        const shippedQty = item.shippedQty + line.quantity;
+        const updated = await tx.orderItem.updateMany({
+          where: { id: item.id, orderId: input.orderId, shippedQty: item.shippedQty },
+          data: { shippedQty, status: shippedQty === item.quantity ? 'shipped' : 'partially_shipped' },
+        });
+        if (updated.count !== 1) throw new BrainV2Error(409, 'BRAIN_V2_VERSION_CONFLICT');
+      }
+
+      const stockShipment = await tx.shipment.create({
+        data: {
+          orderId: input.orderId,
+          status: 'shipped',
+          method: 'logistics',
+          carrier: input.carrier,
+          trackingNumber: input.trackingNumber,
+          shippedAt: occurred,
+          createdBy: actor.id,
+          items: { create: shipmentItemsCreate },
+        },
+      });
+      stockShipmentId = stockShipment.id;
+
+      const newItems = await tx.orderItem.findMany({ where: { orderId: input.orderId }, select: { quantity: true, shippedQty: true } });
+      const nextOrderStatus = fulfillmentStatus(newItems);
+      await tx.order.update({
+        where: { id: input.orderId },
+        data: {
+          status: nextOrderStatus,
+          ...(nextOrderStatus !== currentOrder.status ? {
+            statusHistory: {
+              create: {
+                fromStatus: currentOrder.status,
+                toStatus: nextOrderStatus,
+                actorId: actor.id,
+                actorEmail: actor.email,
+                reason: 'shipment_created',
+              },
+            },
+          } : {}),
+          events: {
+            create: {
+              type: 'shipment_created',
+              actorId: actor.id,
+              actorEmail: actor.email,
+              message: '库内现货已发出',
+              metadata: JSON.stringify({
+                shipmentId: stockShipment.id,
+                route: 'warehouse_stock',
+                reference: input.reference,
+                sha256: input.sha256,
+                items: normalizedRequestedStock,
+              }),
+            },
+          },
+        },
+      });
+      if (!forwardedShipmentId) {
+        await tx.notification.create({
+          data: {
+            role: 'customer',
+            email: order.email,
+            type: 'shipping_notification',
+            title: '订单已发货',
+            content: [input.carrier, input.trackingNumber].join(' · '),
+            linkUrl: '/account/orders/' + input.orderId,
+            metadata: JSON.stringify({ orderId: input.orderId, shipmentId: stockShipment.id }),
+          },
+        });
+      }
+      if (isApiTrackingSupported(input.carrier, input.trackingNumber)) {
+        await ensureShipmentTracking(tx, {
+          orderId: input.orderId,
+          shipmentId: stockShipment.id,
+          direction: 'outbound',
+          carrier: input.carrier,
+          trackingNumber: input.trackingNumber,
+          checkPhoneLast4: normalizePhoneLast4(input.checkPhoneLast4 ?? null),
+          packageLabel: input.packageLabel ?? null,
+          shippedAt: occurred,
+        });
+      }
+    }
+  }
+
+  const shipmentId = forwardedShipmentId ?? stockShipmentId;
+  const newVersion = await brainV2FulfillmentWarehouseVersion(tx, input.orderId);
+  return {
+    result: {
+      action: input.action,
+      subjectId: input.orderId,
+      orderId: input.orderId,
+      ...(forwardedParcelId ? { parcelId: forwardedParcelId } : {}),
+      ...(shipmentId ? { shipmentId } : {}),
+      ...(forwardedShipmentId ? { forwardedShipmentId } : {}),
+      ...(stockShipmentId ? { stockShipmentId } : {}),
+      status: 'dispatched',
+      newVersion,
+    },
+    before: { expectedVersion: currentVersion, orderStatus: order.status },
+    after: {
+      parcelId: forwardedParcelId ?? null,
+      shipmentId: shipmentId ?? null,
+      forwardedShipmentId: forwardedShipmentId ?? null,
+      stockShipmentId: stockShipmentId ?? null,
+      carrier: input.carrier,
+      trackingNumber: input.trackingNumber,
+    },
+  };
+}
+
+async function runFinanceStep(
+  tx: Db,
+  input: FinanceInput,
+  actor: PurchaseActor,
+  auth: PurchaseAuthorization,
+) {
+  const preview = await previewFinanceAction(tx, input, actor);
+  return applyFinanceAction(tx, input, actor, preview.actionHash, auth);
+}
+
+async function recordCashPosting(
+  tx: Db,
+  input: Extract<AnyActionInput, { action: 'finance.record_cash_posting' }>,
+  actor: PurchaseActor,
+  identity: BrainV2Identity,
+  requestKey: string,
+  yubikeyAuthenticatorId: string,
+): Promise<Effect> {
+  await brainV2OrderBounds(tx, input.orderId);
+  const initial = await getFinanceSnapshotForBrainV2(tx, input.orderId);
+  version(initial.objectVersion, input.expectedVersion);
+
+  const auth = buildAdminAuthorization('finance.write', actor.id, identity.client.clientId, yubikeyAuthenticatorId);
+  const normalizedTrace = bankTraceKey(input.bankTrace);
+  const existingBank = initial.view.banks.find(b =>
+    b.sha256 === input.sha256
+    && b.bankTrace === normalizedTrace
+    && b.payer === input.payerName
+    && b.occurredAt === input.occurredAt
+    && b.availableCents >= input.amountCents,
+  );
+  const priorCashIds = new Set(initial.view.cash.map(c => c.id));
+
+  let currentView = initial.view;
+  let bankReceiptId = existingBank?.id;
+  if (!bankReceiptId) {
+    identity.assertCurrent();
+    await runFinanceStep(tx, {
+      orderId: input.orderId,
+      action: 'verify_bank_receipt',
+      requestId: `${requestKey}:verify_bank`,
+      version: currentView.version,
+      data: {
+        payer: input.payerName,
+        receivingAccount: input.accountTail4 ? `尾号 ${input.accountTail4}` : 'Libereal 对公收款账户',
+        bankTrace: input.bankTrace,
+        documentKind: 'single_receipt',
+        statementRow: 1,
+        occurredAt: input.occurredAt,
+        receiptTotalCents: input.amountCents,
+        reference: input.reference,
+        sha256: input.sha256,
+        description: input.description ?? 'Harness Tier-3 客户来款银行回单核验',
+      },
+    }, actor, auth);
+    currentView = await financeWorkspace(tx, input.orderId);
+    const verified = currentView.banks.find(b => b.sha256 === input.sha256 && b.bankTrace === normalizedTrace);
+    if (!verified) throw new BrainV2Error(409, 'BRAIN_V2_PURCHASE_REVIEW_REQUIRED');
+    bankReceiptId = verified.id;
+  }
+
+  identity.assertCurrent();
+  const allocRequestId = `${requestKey}:record_receipt`;
+  const allocEventId = await runFinanceStep(tx, {
+    orderId: input.orderId,
+    action: 'record_customer_receipt',
+    requestId: allocRequestId,
+    version: currentView.version,
+    data: {
+      bankReceiptId,
+      receiptKind: 'bank_receipt',
+      amountCents: input.amountCents,
+      allocationReference: `${input.reference}:${input.orderId}`,
+      reference: input.reference,
+      sha256: input.sha256,
+      description: input.description ?? 'Harness Tier-3 客户来款入账核销',
+    },
+  }, actor, auth);
+
+  const allocEvent = await tx.financeEvent.findUniqueOrThrow({ where: { id: allocEventId }, select: { detail: true } });
+  const allocSnapshot = jsonObject(allocEvent.detail);
+  const allocOp = purchaseObject(allocSnapshot.operation);
+  const afterSnapshot = await getFinanceSnapshotForBrainV2(tx, input.orderId);
+  const createdCashIds = afterSnapshot.view.cash.filter(c => !priorCashIds.has(c.id)).map(c => c.id);
+  const latestPosting = createdCashIds.length
+    ? await tx.customerCashPosting.findFirst({
+        where: { orderId: input.orderId, id: { in: createdCashIds } },
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      })
+    : await tx.customerCashPosting.findFirst({
+        where: { orderId: input.orderId },
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      });
+  if (!latestPosting) throw new BrainV2Error(409, 'BRAIN_V2_PURCHASE_REVIEW_REQUIRED');
+
+  const releasedCents = Number(latestPosting.releasedCents);
+  const remainingCents = Math.max(0, afterSnapshot.view.postingOutstandingCents ?? 0);
+  return {
+    result: {
+      action: input.action,
+      subjectId: input.orderId,
+      orderId: input.orderId,
+      status: 'posted',
+      postingId: latestPosting.id,
+      releasedCents,
+      remainingCents,
+      newVersion: afterSnapshot.objectVersion,
+    },
+    before: { expectedVersion: initial.objectVersion, cashCents: initial.view.cashCents, postingOutstandingCents: initial.view.postingOutstandingCents },
+    after: {
+      postingId: latestPosting.id,
+      bankReceiptId,
+      amountCents: input.amountCents,
+      releasedCents,
+      remainingCents,
+      receiptReferenceKey: allocOp.receiptReferenceKey ?? null,
+    },
+  };
+}
+
+async function recordSupplierInvoice(
+  tx: Db,
+  input: Extract<Input, { action: 'finance.record_supplier_invoice' }>,
+  actor: PurchaseActor,
+  identity: BrainV2Identity,
+  requestKey: string,
+): Promise<Effect> {
+  await brainV2OrderBounds(tx, input.orderId);
+  const initial = await getFinanceSnapshotForBrainV2(tx, input.orderId);
+  version(initial.objectVersion, input.expectedVersion);
+
+  let currentView = initial.view;
+  const po = currentView.purchases.find(row => row.id === input.purchaseOrderId);
+  if (!po) throw new BrainV2Error(404, 'BRAIN_V2_PURCHASE_TARGET_NOT_FOUND');
+
+  const auth = buildAdminAuthorization('finance.write', actor.id, identity.client.clientId);
+  let plan = currentView.invoicePlans.find(p =>
+    p.side === 'supplier'
+    && p.purchaseOrderId === input.purchaseOrderId
+    && !p.closed
+    && (p.issuableCents ?? 0) >= input.amountCents
+    && financeIdentity(p.issuer) === financeIdentity(input.issuer)
+    && financeIdentity(p.recipient) === financeIdentity(input.recipient),
+  );
+
+  if (!plan) {
+    if (!po.supplier || po.agreedCents === null) throw new BrainV2Error(409, 'BRAIN_V2_PURCHASE_REVIEW_REQUIRED');
+    const plannedBefore = currentView.invoicePlans
+      .filter(p => p.side === 'supplier' && p.purchaseOrderId === po.id)
+      .reduce((sum, p) => sum + p.usedCents + p.scheduledRemainingCents, 0);
+    const remainingPlanRoom = po.agreedCents - plannedBefore;
+    if (remainingPlanRoom < input.amountCents) {
+      throw new BrainV2Error(409, 'BRAIN_V2_INVOICE_AMOUNT_EXCEEDS_AGREED');
+    }
+    const issuedAtMs = Date.parse(input.issuedAt);
+    const trigger = po.orderedAt && Number.isFinite(issuedAtMs) && issuedAtMs >= Date.parse(po.orderedAt)
+      ? 'accepted'
+      : po.paidInFullAt && Number.isFinite(issuedAtMs) && issuedAtMs >= Date.parse(po.paidInFullAt)
+        ? 'paid'
+        : po.orderedAt ? 'accepted' : 'paid';
+
+    identity.assertCurrent();
+    const planEventId = await runFinanceStep(tx, {
+      orderId: input.orderId,
+      action: 'create_plan',
+      requestId: `${requestKey}:create_plan`,
+      version: currentView.version,
+      data: {
+        side: 'supplier',
+        purchaseOrderId: po.id,
+        issuer: input.issuer,
+        recipient: input.recipient,
+        trigger,
+        grossCents: remainingPlanRoom,
+        reference: input.reference,
+        sha256: input.sha256,
+        description: input.description ?? '自动登记供应商进项发票计划',
+      },
+    }, actor, auth);
+    const planEvent = await tx.financeEvent.findUniqueOrThrow({ where: { id: planEventId }, select: { planId: true } });
+    currentView = await financeWorkspace(tx, input.orderId);
+    plan = currentView.invoicePlans.find(p => p.id === planEvent.planId);
+    if (!plan) throw new BrainV2Error(409, 'BRAIN_V2_PURCHASE_REVIEW_REQUIRED');
+  }
+
+  identity.assertCurrent();
+  const invoiceEventId = await runFinanceStep(tx, {
+    orderId: input.orderId,
+    action: 'record_invoice',
+    requestId: `${requestKey}:record_invoice`,
+    version: currentView.version,
+    data: {
+      planId: plan.id,
+      number: input.number,
+      issuer: input.issuer,
+      recipient: input.recipient,
+      grossCents: input.grossCents,
+      amountCents: input.amountCents,
+      issuedAt: input.issuedAt,
+      reference: input.reference,
+      sha256: input.sha256,
+      description: input.description ?? '登记供应商进项发票',
+    },
+  }, actor, auth);
+  const invoiceEvent = await tx.financeEvent.findUniqueOrThrow({ where: { id: invoiceEventId }, select: { invoiceId: true } });
+  const invoiceId = invoiceEvent.invoiceId!;
+
+  const [afterInvoice, afterPurchaseWorkspace, poParcelLines] = await Promise.all([
+    financeWorkspace(tx, input.orderId),
+    purchaseWorkspace(tx, input.orderId),
+    tx.fulfillmentParcelLine.findMany({
+      where: {
+        purchaseOrderId: input.purchaseOrderId,
+        parcel: { orderId: input.orderId, status: { not: 'exception' } },
+      },
+      select: {
+        quantity: true,
+        receivedQuantity: true,
+        parcel: { select: { route: true } },
+      },
+    }),
+  ]);
+  const updatedPo = afterInvoice.purchases.find(row => row.id === input.purchaseOrderId);
+  const workspacePo = afterPurchaseWorkspace.orders.find(row => row.id === input.purchaseOrderId);
+  const allOrderedDispatched = Boolean(
+    workspacePo
+    && !workspacePo.incidentSources.some(s => s.source?.kind === 'unshipped')
+    && poParcelLines.length > 0
+    && poParcelLines.every(pl => pl.parcel.route !== 'supplier_to_libereal' || pl.receivedQuantity >= pl.quantity),
+  );
+  const threeWayFullyReady = Boolean(
+    updatedPo
+    && canMatchSupplierFinance(updatedPo)
+    && updatedPo.agreedCents !== null
+    && updatedPo.agreedCents > 0
+    && updatedPo.invoicedCents === updatedPo.agreedCents
+    && updatedPo.paidCents === updatedPo.agreedCents
+    && updatedPo.disputedPaidCents === 0
+    && workspacePo
+    && workspacePo.commitmentState === 'ordinary'
+    && !workspacePo.openIncidentId
+    && workspacePo.paymentExceptions.length === 0
+    && allOrderedDispatched,
+  );
+  let reconciled = Boolean(updatedPo?.reconciled);
+  if (updatedPo && threeWayFullyReady && !updatedPo.reconciled) {
+    identity.assertCurrent();
+    await runFinanceStep(tx, {
+      orderId: input.orderId,
+      action: 'reconcile_supplier',
+      requestId: `${requestKey}:reconcile`,
+      version: afterInvoice.version,
+      data: {
+        purchaseOrderId: updatedPo.id,
+        outcome: 'matched',
+        reference: input.reference,
+        sha256: input.sha256,
+        description: '自动完成采购、付款与进项发票三单核对匹配',
+      },
+    }, actor, auth);
+    reconciled = true;
+  }
+
+  const afterSnapshot = await getFinanceSnapshotForBrainV2(tx, input.orderId);
+  return {
+    result: {
+      action: input.action,
+      subjectId: input.orderId,
+      orderId: input.orderId,
+      purchaseOrderId: input.purchaseOrderId,
+      invoiceId,
+      status: 'recorded',
+      reconciled,
+      newVersion: afterSnapshot.objectVersion,
+    },
+    before: { expectedVersion: initial.objectVersion, invoicedCents: po.invoicedCents, reconciled: po.reconciled },
+    after: { invoiceId, number: input.number, amountCents: input.amountCents, reconciled },
+  };
+}
+
+async function recordCustomerInvoice(
+  tx: Db,
+  input: Extract<AnyActionInput, { action: 'finance.record_customer_invoice' }>,
+  actor: PurchaseActor,
+  identity: BrainV2Identity,
+  requestKey: string,
+  yubikeyAuthenticatorId: string,
+): Promise<Effect> {
+  await brainV2OrderBounds(tx, input.orderId);
+  const initial = await getFinanceSnapshotForBrainV2(tx, input.orderId);
+  version(initial.objectVersion, input.expectedVersion);
+
+  let currentView = initial.view;
+  const auth = buildAdminAuthorization('finance.write', actor.id, identity.client.clientId, yubikeyAuthenticatorId);
+  const issuedAtMs = Date.parse(input.issuedAt);
+  const eligibility = computeCustomerInvoiceEligibility(currentView, issuedAtMs);
+
+  let plan = eligibility.eligibleExistingPlans.find(p =>
+    (p.issuableCents ?? 0) >= input.amountCents
+    && financeIdentity(p.issuer) === financeIdentity(input.issuer)
+    && financeIdentity(p.recipient) === financeIdentity(input.recipient),
+  );
+
+  if (!plan) {
+    const scopeId = eligibility.newPlanScopeId;
+    if (eligibility.newPlanRoomCents < input.amountCents) {
+      throw new BrainV2Error(409, 'BRAIN_V2_INVOICE_AMOUNT_EXCEEDS_ORDER');
+    }
+    const trigger = currentView.acceptedAt && Number.isFinite(issuedAtMs) && issuedAtMs >= Date.parse(currentView.acceptedAt)
+      ? 'accepted'
+      : 'paid';
+
+    identity.assertCurrent();
+    const planEventId = await runFinanceStep(tx, {
+      orderId: input.orderId,
+      action: 'create_plan',
+      requestId: `${requestKey}:create_plan`,
+      version: currentView.version,
+      data: {
+        side: 'customer',
+        issuer: input.issuer,
+        recipient: input.recipient,
+        trigger,
+        grossCents: input.amountCents,
+        ...(scopeId ? { invoiceScopeId: scopeId } : {}),
+        reference: input.reference,
+        sha256: input.sha256,
+        description: input.description ?? 'Harness Tier-3 客户销项开票安排',
+      },
+    }, actor, auth);
+    const planEvent = await tx.financeEvent.findUniqueOrThrow({ where: { id: planEventId }, select: { planId: true } });
+    currentView = await financeWorkspace(tx, input.orderId);
+    plan = currentView.invoicePlans.find(p => p.id === planEvent.planId);
+    if (!plan) throw new BrainV2Error(409, 'BRAIN_V2_PURCHASE_REVIEW_REQUIRED');
+  }
+
+  identity.assertCurrent();
+  const invoiceEventId = await runFinanceStep(tx, {
+    orderId: input.orderId,
+    action: 'record_invoice',
+    requestId: `${requestKey}:record_invoice`,
+    version: currentView.version,
+    data: {
+      planId: plan.id,
+      number: input.number,
+      issuer: input.issuer,
+      recipient: input.recipient,
+      grossCents: input.grossCents,
+      amountCents: input.amountCents,
+      issuedAt: input.issuedAt,
+      reference: input.reference,
+      sha256: input.sha256,
+      description: input.description ?? 'Harness Tier-3 登记客户销项发票',
+    },
+  }, actor, auth);
+  const invoiceEvent = await tx.financeEvent.findUniqueOrThrow({ where: { id: invoiceEventId }, select: { invoiceId: true } });
+  const invoiceId = invoiceEvent.invoiceId!;
+
+  const afterSnapshot = await getFinanceSnapshotForBrainV2(tx, input.orderId);
+  return {
+    result: {
+      action: input.action,
+      subjectId: input.orderId,
+      orderId: input.orderId,
+      invoiceId,
+      status: 'recorded',
+      newVersion: afterSnapshot.objectVersion,
+    },
+    before: { expectedVersion: initial.objectVersion },
+    after: { invoiceId, number: input.number, amountCents: input.amountCents, recipient: input.recipient },
   };
 }
 
@@ -545,6 +2088,327 @@ async function recordManualPurchase(tx: Db, input: Extract<Input, { action: 'pur
   return { result: { action: input.action, subjectId: input.orderId, orderId: input.orderId, orderItemId: input.orderItemId,
     purchaseOrderId: input.purchaseOrderId, activityId, status: 'in_progress', newVersion: refreshed.expectedVersion },
   before: { expectedVersion, orderStatus: order.status }, after: { ...detail, activityId } };
+}
+
+type AfterSaleActionInput = Extract<AnyActionInput, {
+  action: 'after_sale.claim_case' | 'after_sale.record_technical_review' | 'after_sale.approve_reship_or_exchange'
+    | 'after_sale.approve_refund' | 'after_sale.close_case';
+}>;
+
+async function runAfterSaleStep(
+  tx: Db,
+  saleInput: {
+    orderId: string;
+    caseId: string;
+    action: 'claim' | 'technical' | 'agreement' | 'approve_exchange' | 'attribute_resend' | 'prepare_refund' | 'approve_refund' | 'close';
+    requestId: string;
+    data: Record<string, unknown>;
+  },
+  actor: PurchaseActor,
+  permission: AdminPermissionKey,
+  identity: BrainV2Identity,
+  yubikeyAuthenticatorId?: string,
+) {
+  const preview = await afterSaleAction(tx, saleInput, actor);
+  const auth = buildAdminAuthorization(permission, actor.id, identity.client.clientId, yubikeyAuthenticatorId);
+  return afterSaleAction(tx, saleInput, actor, { hash: preview.actionHash, authorization: auth });
+}
+
+async function executeAfterSaleAction(
+  tx: Db,
+  input: AfterSaleActionInput,
+  actor: PurchaseActor,
+  identity: BrainV2Identity,
+  requestKey: string,
+  yubikeyAuthenticatorId?: string,
+): Promise<Effect> {
+  const saleCase = await tx.afterSaleCase.findUnique({
+    where: { id: input.caseId },
+    select: { id: true, orderId: true, orderItemId: true, quantity: true, customerState: true, supplierState: true },
+  });
+  if (!saleCase) throw new BrainV2Error(404, 'AFTER_SALE_CASE_NOT_FOUND');
+  if (input.orderId && input.orderId !== saleCase.orderId) throw new BrainV2Error(404, 'AFTER_SALE_CASE_NOT_FOUND');
+
+  await brainV2OrderBounds(tx, saleCase.orderId);
+  const currentVersion = await brainV2AfterSaleVersion(tx, saleCase.id);
+  version(currentVersion, input.expectedVersion);
+
+  const defaultOccurredAt = new Date().toISOString();
+  const defaultRef = input.reason ?? 'HARNESS-V2-AFTER-SALE';
+  const defaultSha256 = pricingContentHash({ action: input.action, caseId: input.caseId, requestKey });
+
+  identity.assertCurrent();
+  let status: Receipt['status'];
+  let amountCents: number | undefined;
+
+  switch (input.action) {
+    case 'after_sale.claim_case': {
+      await runAfterSaleStep(tx, {
+        orderId: saleCase.orderId,
+        caseId: saleCase.id,
+        action: 'claim',
+        requestId: requestKey,
+        data: {
+          note: input.note ?? input.reason ?? '经办人接手售后案件',
+          reference: input.reference ?? defaultRef,
+          sha256: input.sha256 ?? defaultSha256,
+          occurredAt: input.occurredAt ?? defaultOccurredAt,
+          documentRow: input.documentRow ?? 1,
+        },
+      }, actor, 'orders.write', identity);
+      status = 'claimed';
+      break;
+    }
+    case 'after_sale.record_technical_review': {
+      const permission = input.authority === 'supplier' ? 'purchases.write' : 'orders.write';
+      await runAfterSaleStep(tx, {
+        orderId: saleCase.orderId,
+        caseId: saleCase.id,
+        action: 'technical',
+        requestId: requestKey,
+        data: {
+          authority: input.authority,
+          party: input.party,
+          contact: input.contact,
+          note: input.note,
+          reference: input.reference,
+          sha256: input.sha256,
+          occurredAt: input.occurredAt,
+          documentRow: input.documentRow ?? 1,
+        },
+      }, actor, permission, identity);
+      status = 'recorded';
+      break;
+    }
+    case 'after_sale.approve_reship_or_exchange': {
+      let currentState = saleCase.customerState;
+      if (input.customerDecision !== undefined && currentState !== 'awaiting_fulfillment') {
+        await runAfterSaleStep(tx, {
+          orderId: saleCase.orderId,
+          caseId: saleCase.id,
+          action: 'agreement',
+          requestId: `${requestKey}:agreement`,
+          data: {
+            remedy: input.remedy,
+            customerDecision: input.customerDecision,
+            ...(input.parcelLineId ? { originalParcelLineId: input.parcelLineId } : {}),
+            ...(input.returnRequirement ? { returnRequirement: input.returnRequirement } : {}),
+            ...(input.approvalId ? { resendApprovalId: input.approvalId } : {}),
+            reference: input.customerDecisionReference ?? input.reference,
+            sha256: input.customerDecisionSha256 ?? input.sha256,
+            occurredAt: input.customerDecisionOccurredAt ?? input.occurredAt,
+            documentRow: input.documentRow ?? 1,
+          },
+        }, actor, 'orders.write', identity);
+        currentState = 'awaiting_fulfillment';
+      }
+      if (input.remedy === 'exchange') {
+        await runAfterSaleStep(tx, {
+          orderId: saleCase.orderId,
+          caseId: saleCase.id,
+          action: 'approve_exchange',
+          requestId: `${requestKey}:exchange`,
+          data: {
+            ...(input.parcelLineId ? { parcelLineId: input.parcelLineId } : {}),
+            ...(input.quantity !== undefined ? { quantity: input.quantity } : {}),
+            ...(input.supplier ? { supplier: input.supplier } : {}),
+            ...(input.returnRequirement ? { returnRequirement: input.returnRequirement } : {}),
+            freeOfCharge: input.freeOfCharge ?? true,
+            note: input.note,
+            reference: input.reference,
+            sha256: input.sha256,
+            occurredAt: input.occurredAt,
+            documentRow: input.documentRow ?? 1,
+          },
+        }, actor, 'purchases.approve', identity);
+      } else {
+        await runAfterSaleStep(tx, {
+          orderId: saleCase.orderId,
+          caseId: saleCase.id,
+          action: 'attribute_resend',
+          requestId: `${requestKey}:resend`,
+          data: {
+            parcelLineId: input.parcelLineId,
+            approvalId: input.approvalId,
+            quantity: input.quantity ?? saleCase.quantity,
+            note: input.note,
+            reference: input.reference,
+            sha256: input.sha256,
+            occurredAt: input.occurredAt,
+            documentRow: input.documentRow ?? 1,
+          },
+        }, actor, 'purchases.write', identity);
+      }
+      status = 'approved';
+      break;
+    }
+    case 'after_sale.approve_refund': {
+      let state = saleCase.customerState;
+      if (state === 'awaiting_refund' || state === 'refund_prepared') {
+        const fullCase = await tx.afterSaleCase.findUniqueOrThrow({ where: { id: saleCase.id }, include: afterSaleCaseInclude });
+        const existingTerms = refundTerms(fullCase);
+        if (
+          (input.amountCents !== undefined && input.amountCents !== existingTerms.amountCents)
+          || (input.recipient !== undefined && input.recipient !== existingTerms.recipient)
+          || (input.destination !== undefined && input.destination !== existingTerms.destination)
+          || (input.method !== undefined && input.method !== existingTerms.method)
+        ) {
+          throw new BrainV2Error(409, 'BRAIN_V2_PURCHASE_REVIEW_REQUIRED');
+        }
+      } else {
+        if (input.amountCents === undefined) {
+          throw new BrainV2Error(400, 'INVALID_BRAIN_V2_REQUEST');
+        }
+        await verifyBrainV2ActorPermissions(tx, actor.id, ['orders.write']);
+        const addr = await tx.orderAddressSnapshot.findUnique({
+          where: { orderId: saleCase.orderId },
+          select: { name: true, institution: true },
+        });
+        await runAfterSaleStep(tx, {
+          orderId: saleCase.orderId,
+          caseId: saleCase.id,
+          action: 'agreement',
+          requestId: `${requestKey}:agreement`,
+          data: {
+            remedy: 'refund',
+            amountCents: input.amountCents,
+            recipient: input.recipient ?? addr?.institution ?? addr?.name ?? '原付款客户',
+            destination: input.destination ?? '原付款银行账户',
+            method: input.method ?? 'bank',
+            customerDecision: input.customerDecision ?? input.note,
+            note: input.note,
+            reference: input.reference,
+            sha256: input.sha256,
+            occurredAt: input.occurredAt,
+            documentRow: input.documentRow ?? 1,
+          },
+        }, actor, 'orders.write', identity, yubikeyAuthenticatorId);
+        state = 'awaiting_refund';
+      }
+      if (state === 'awaiting_refund') {
+        await runAfterSaleStep(tx, {
+          orderId: saleCase.orderId,
+          caseId: saleCase.id,
+          action: 'prepare_refund',
+          requestId: `${requestKey}:prepare`,
+          data: {
+            historyReview: input.historyReview ?? '已核对既有付款、积分及售后退款范围',
+            note: input.note,
+            reference: input.reference,
+            sha256: input.sha256,
+            occurredAt: input.occurredAt,
+            documentRow: input.documentRow ?? 1,
+          },
+        }, actor, 'finance.write', identity, yubikeyAuthenticatorId);
+        state = 'refund_prepared';
+      }
+      const approved = await runAfterSaleStep(tx, {
+        orderId: saleCase.orderId,
+        caseId: saleCase.id,
+        action: 'approve_refund',
+        requestId: `${requestKey}:approve`,
+        data: {
+          note: input.note,
+          reference: input.reference,
+          sha256: input.sha256,
+          occurredAt: input.occurredAt,
+          documentRow: input.documentRow ?? 1,
+        },
+      }, actor, 'finance.write', identity, yubikeyAuthenticatorId);
+      const approvedOp = purchaseObject(purchaseObject(approved.snapshot).operation);
+      const approvedCents = Number(approvedOp.amountCents);
+      if (input.amountCents !== undefined && Number.isSafeInteger(approvedCents) && input.amountCents !== approvedCents) {
+        throw new BrainV2Error(409, 'BRAIN_V2_PURCHASE_REVIEW_REQUIRED');
+      }
+      if (Number.isSafeInteger(approvedCents) && approvedCents > 0) amountCents = approvedCents;
+      status = 'approved';
+      break;
+    }
+    case 'after_sale.close_case': {
+      await runAfterSaleStep(tx, {
+        orderId: saleCase.orderId,
+        caseId: saleCase.id,
+        action: 'close',
+        requestId: requestKey,
+        data: {
+          note: input.note,
+          reference: input.reference ?? defaultRef,
+          sha256: input.sha256 ?? defaultSha256,
+          occurredAt: input.occurredAt ?? defaultOccurredAt,
+          documentRow: input.documentRow ?? 1,
+        },
+      }, actor, 'orders.write', identity);
+      status = 'closed';
+      break;
+    }
+  }
+
+  const updatedCase = await tx.afterSaleCase.findUniqueOrThrow({
+    where: { id: saleCase.id },
+    select: { customerState: true, supplierState: true },
+  });
+  const newVersion = await brainV2AfterSaleVersion(tx, saleCase.id);
+  return {
+    result: {
+      action: input.action,
+      subjectId: saleCase.id,
+      caseId: saleCase.id,
+      orderId: saleCase.orderId,
+      status,
+      customerState: updatedCase.customerState,
+      supplierState: updatedCase.supplierState,
+      ...(amountCents !== undefined ? { amountCents } : {}),
+      newVersion,
+    },
+    before: { caseId: saleCase.id, customerState: saleCase.customerState, supplierState: saleCase.supplierState, expectedVersion: currentVersion },
+    after: { caseId: saleCase.id, customerState: updatedCase.customerState, supplierState: updatedCase.supplierState, ...(amountCents !== undefined ? { amountCents } : {}) },
+  };
+}
+
+async function adjustOrderAmount(
+  tx: Db,
+  input: Extract<AnyActionInput, { action: 'order.adjust_amount' }>,
+  actor: PurchaseActor,
+  identity: BrainV2Identity,
+): Promise<Effect> {
+  await brainV2OrderBounds(tx, input.orderId);
+  const order = await tx.order.findUnique({ where: { id: input.orderId }, select: { id: true, total: true, status: true, archivedAt: true } });
+  if (!order) throw new BrainV2Error(404, 'ORDER_NOT_FOUND');
+  if (order.archivedAt || order.status !== 'pending') throw new BrainV2Error(409, 'BRAIN_V2_ORDER_LOCKED');
+
+  const current = await brainV2OrderAcceptance(tx, input.orderId);
+  version(current.expectedVersion, input.expectedVersion);
+
+  identity.assertCurrent();
+  const adjusted = await applyOrderAmountAdjustment(tx, {
+    orderId: input.orderId,
+    actor,
+    change: input.op === 'delete'
+      ? { op: 'delete', adjustmentId: input.adjustmentId! }
+      : {
+          op: 'create',
+          type: input.type!,
+          label: input.label!,
+          amount: input.amountCents! / 100,
+          reason: input.reason ?? null,
+        },
+  });
+
+  const refreshed = await brainV2OrderAcceptance(tx, input.orderId);
+  const adjustmentId = adjusted.adjustmentId ?? input.adjustmentId;
+  return {
+    result: {
+      action: input.action,
+      subjectId: input.orderId,
+      orderId: input.orderId,
+      ...(adjustmentId ? { adjustmentId } : {}),
+      status: 'adjusted',
+      totalCents: Math.round(adjusted.total * 100),
+      newVersion: refreshed.expectedVersion,
+    },
+    before: { expectedVersion: current.expectedVersion, total: order.total, status: order.status },
+    after: { adjustmentId: adjustmentId ?? null, total: adjusted.total, op: input.op },
+  };
 }
 
 type UserActionInput = Extract<Input, { action: 'user.approve' | 'user.reject' | 'user.set_freeze' }>;
@@ -612,83 +2476,173 @@ async function mutateCustomerAccount(tx: Db, input: UserActionInput, identity: B
 const auditAction = 'harness.brain.v2.executed';
 const auditResource = 'harness_brain_v2';
 
-function receipt(result: Receipt, audit: { id: string; createdAt: Date }, idempotentReplay: boolean) {
-  return { ...brainV2Privacy('business_sensitive'), riskTier: 2, ...result, receiptId: audit.id,
+function receipt(result: Receipt, audit: { id: string; createdAt: Date }, idempotentReplay: boolean, riskTier: 2 | 3) {
+  return { ...brainV2Privacy('business_sensitive'), riskTier, ...result, receiptId: audit.id,
     auditLogId: audit.id, executedAt: audit.createdAt.toISOString(), idempotentReplay };
 }
 
-async function replay(tx: Db, auditId: string, binding: string) {
+async function replay(tx: Db, auditId: string, binding: string, riskTier: 2 | 3) {
   const prior = await tx.auditLog.findUnique({ where: { id: auditId },
     select: { id: true, createdAt: true, action: true, resource: true, metadata: true } });
   if (!prior) return null;
   const metadata = jsonObject(prior.metadata);
   const parsed = receiptData.safeParse(metadata.result);
-  if (prior.action !== auditAction || prior.resource !== auditResource || metadata.binding !== binding || !parsed.success) {
+  if (prior.action !== auditAction || prior.resource !== auditResource || metadata.binding !== binding
+    || metadata.riskTier !== riskTier || !parsed.success) {
     throw new BrainV2Error(409, 'BRAIN_V2_IDEMPOTENCY_CONFLICT');
   }
-  return receipt(parsed.data, prior, true);
+  return receipt(parsed.data, prior, true, riskTier);
 }
 
 function domainError(error: unknown) {
+  if (error instanceof BrainV2Error) return error;
   if (error instanceof InquiryQuotePublishRejected) return new BrainV2Error(error.status, 'BRAIN_V2_QUOTE_REVIEW_REQUIRED');
   if (error instanceof LetterError) return new BrainV2Error(error.status, error.status === 404 ? 'SUPPLIER_CONTACT_NOT_FOUND' : 'BRAIN_V2_CONTACT_REVIEW_REQUIRED');
-  if (error instanceof PurchaseError) return new BrainV2Error(error.status, 'BRAIN_V2_PURCHASE_REVIEW_REQUIRED');
+  if (error instanceof PurchaseError) {
+    if (error.status === 404) return new BrainV2Error(404, 'BRAIN_V2_PURCHASE_TARGET_NOT_FOUND');
+    if (error.status === 400) return new BrainV2Error(400, 'INVALID_BRAIN_V2_REQUEST');
+    return new BrainV2Error(409, 'BRAIN_V2_PURCHASE_REVIEW_REQUIRED');
+  }
   if (discountPricingFailure(error)) return new BrainV2Error(409, 'BRAIN_V2_PRICING_CHANGED');
   if (orderApprovalConflict(error) || (error as { code?: string } | null)?.code === 'P2025') {
     return new BrainV2Error(409, 'BRAIN_V2_VERSION_CONFLICT');
   }
-  if (error instanceof Error && ['QUOTE_REPRICE_REQUIRED', 'INSUFFICIENT_AVAILABLE_INVENTORY',
-    'CREDIT_LIMIT_EXCEEDED', 'CREDIT_ACCOUNT_SUSPENDED', 'CREDIT_ACCOUNT_NOT_FOUND', 'CREDIT_RESERVATION_REVIEW_REQUIRED',
-    'CREDIT_USER_NOT_FOUND'].includes(error.message)) return new BrainV2Error(409, 'BRAIN_V2_ORDER_ACCEPTANCE_BLOCKED');
+  if (error instanceof Error) {
+    if (error.message === 'ORDER_NOT_FOUND' || error.message === 'ADJUSTMENT_NOT_FOUND') {
+      return new BrainV2Error(404, error.message);
+    }
+    if (['INVALID_ORDER_AMOUNT', 'INVALID_SHIPMENT_QUANTITY', 'SHIPMENT_ITEMS_REQUIRED', 'INVALID_BATCH_ALLOCATIONS'].includes(error.message)) {
+      return new BrainV2Error(400, 'INVALID_BRAIN_V2_REQUEST');
+    }
+    if (['QUOTE_REPRICE_REQUIRED', 'INSUFFICIENT_AVAILABLE_INVENTORY',
+      'CREDIT_LIMIT_EXCEEDED', 'CREDIT_ACCOUNT_SUSPENDED', 'CREDIT_ACCOUNT_NOT_FOUND', 'CREDIT_RESERVATION_REVIEW_REQUIRED',
+      'CREDIT_USER_NOT_FOUND'].includes(error.message)) return new BrainV2Error(409, 'BRAIN_V2_ORDER_ACCEPTANCE_BLOCKED');
+    if (['ORDER_AMOUNT_LOCKED', 'DUAL_WALLET_REDEEM_CAP_EXCEEDED', 'DUAL_WALLET_RECALC_CONFLICT',
+      'RECEIVABLE_NOT_FOUND', 'PROCUREMENT_FULFILLMENT_REQUIRED', 'INVENTORY_RESERVATION_NOT_ACTIVE',
+      'INVENTORY_RESERVATION_EXCEEDED', 'INSUFFICIENT_ACTUAL_INVENTORY', 'INVENTORY_CATALOG_UNRESOLVED',
+      'SHIPMENT_QUANTITY_EXCEEDED', 'ORDER_ITEM_NOT_FOUND', 'INSUFFICIENT_STOCK', 'VARIANT_INSUFFICIENT_STOCK',
+    ].includes(error.message)) {
+      return new BrainV2Error(409, error.message);
+    }
+  }
   return error;
 }
 
 export async function executeBrainV2(raw: unknown, identity: BrainV2Identity) {
-  const input = parseInput(raw);
-  const actorId = authorization(input, identity);
-  const auditId = 'hbrain_v2_' + sha256Hex(JSON.stringify([identity.client.clientId, input.idempotencyKey]));
-  const binding = pricingContentHash({ actorId, clientId: identity.client.clientId, region: identity.region, input });
+  const parsed = parseInput(raw);
+  const isTier3 = TIER3_ACTIONS.has(parsed.action);
+  const riskTier: 2 | 3 = isTier3 ? 3 : 2;
+
+  let cleanActionInput: AnyActionInput;
+  let assertion: z.infer<typeof yubikeyAssertionSchema> | undefined;
+  if ('yubikeyAssertion' in parsed) {
+    const { yubikeyAssertion, ...rest } = parsed;
+    assertion = yubikeyAssertion;
+    cleanActionInput = rest as Tier3ChallengeInput;
+  } else {
+    cleanActionInput = parsed;
+  }
+
+  const actorId = authorization(cleanActionInput, identity);
+  const auditId = 'hbrain_v2_' + sha256Hex(JSON.stringify([identity.client.clientId, cleanActionInput.idempotencyKey]));
+  const binding = isTier3
+    ? pricingContentHash({
+        protocol: 'brain_v2_tier3',
+        actorId,
+        clientId: identity.client.clientId,
+        region: identity.region,
+        input: cleanActionInput,
+      })
+    : pricingContentHash({
+        actorId,
+        clientId: identity.client.clientId,
+        region: identity.region,
+        input: cleanActionInput,
+      });
+
   try {
     return await prisma.$transaction(async tx => {
-      const actor = await serviceActor(tx, input, identity);
-      const prior = await replay(tx, auditId, binding);
+      const actor = await serviceActor(tx, cleanActionInput, identity);
+      const credential = isTier3 ? await approvedBrainV2Credential(tx, identity) : null;
+      if (credential && assertion && assertion.credentialId !== credential.policy.credentialId) {
+        throw new BrainV2Error(403, 'BRAIN_V2_YUBIKEY_INVALID');
+      }
+      const prior = await replay(tx, auditId, binding, riskTier);
       if (prior) return prior;
 
+      let yubikeyAuthenticatorId: string | undefined;
+      if (isTier3) {
+        if (!assertion || !credential) throw new BrainV2Error(403, 'TIER3_YUBIKEY_REQUIRED');
+        const consumed = await consumeBrainV2Approval(tx, binding, assertion, identity, credential);
+        yubikeyAuthenticatorId = consumed.yubikeyAuthenticatorId;
+      }
+
       let effect: Effect;
-      switch (input.action) {
-        case 'inquiry.publish_quote': effect = await publishQuote(tx, input, actor, identity); break;
-        case 'order.accept': effect = await acceptOrder(tx, input, actor, identity); break;
-        case 'supplier.upsert_contact': effect = await upsertContact(tx, input, actor, identity); break;
-        case 'purchase.create_order': effect = await createPurchase(tx, input, actor, identity, auditId); break;
-        case 'purchase.register_order': effect = await registerPurchaseOrder(tx, input, actor, identity, auditId); break;
-        case 'fulfillment.record_dispatch': effect = await recordFulfillmentDispatch(tx, input, actor, identity, auditId); break;
-        case 'purchase.record_offline_or_manual': effect = await recordManualPurchase(tx, input, actor, identity, auditId); break;
+      switch (cleanActionInput.action) {
+        case 'inquiry.publish_quote': effect = await publishQuote(tx, cleanActionInput, actor, identity); break;
+        case 'order.accept': effect = await acceptOrder(tx, cleanActionInput, actor, identity); break;
+        case 'supplier.upsert_contact': effect = await upsertContact(tx, cleanActionInput, actor, identity); break;
+        case 'purchase.create_order': effect = await createPurchase(tx, cleanActionInput, actor, identity, auditId); break;
+        case 'purchase.set_delivery_route': effect = await setPurchaseDeliveryRoute(tx, cleanActionInput, actor, identity); break;
+        case 'purchase.approve': effect = await approvePurchaseOrder(tx, cleanActionInput, actor, identity, auditId, yubikeyAuthenticatorId!); break;
+        case 'purchase.confirm_and_pay': effect = await confirmAndPayPurchaseOrder(tx, cleanActionInput, actor, identity, auditId, yubikeyAuthenticatorId!); break;
+        case 'purchase.record_payment': effect = await recordStandalonePurchasePayment(tx, cleanActionInput, actor, identity, auditId, yubikeyAuthenticatorId!); break;
+        case 'purchase.register_order': effect = await registerPurchaseOrder(tx, cleanActionInput, actor, identity, auditId); break;
+        case 'fulfillment.record_dispatch': effect = await recordFulfillmentDispatch(tx, cleanActionInput, actor, identity, auditId); break;
+        case 'fulfillment.confirm_inbound_receipt': effect = await confirmInboundReceipt(tx, cleanActionInput, actor, identity, auditId); break;
+        case 'fulfillment.dispatch_from_warehouse': effect = await dispatchFromWarehouse(tx, cleanActionInput, actor, identity, auditId); break;
+        case 'finance.record_cash_posting': effect = await recordCashPosting(tx, cleanActionInput, actor, identity, auditId, yubikeyAuthenticatorId!); break;
+        case 'finance.record_supplier_invoice': effect = await recordSupplierInvoice(tx, cleanActionInput, actor, identity, auditId); break;
+        case 'finance.record_customer_invoice': effect = await recordCustomerInvoice(tx, cleanActionInput, actor, identity, auditId, yubikeyAuthenticatorId!); break;
+        case 'purchase.record_offline_or_manual': effect = await recordManualPurchase(tx, cleanActionInput, actor, identity, auditId); break;
         case 'user.approve':
         case 'user.reject':
         case 'user.set_freeze':
-          effect = await mutateCustomerAccount(tx, input, identity);
+          effect = await mutateCustomerAccount(tx, cleanActionInput, identity);
+          break;
+        case 'after_sale.claim_case':
+        case 'after_sale.record_technical_review':
+        case 'after_sale.approve_reship_or_exchange':
+        case 'after_sale.approve_refund':
+        case 'after_sale.close_case':
+          effect = await executeAfterSaleAction(tx, cleanActionInput as AfterSaleActionInput, actor, identity, auditId, yubikeyAuthenticatorId);
+          break;
+        case 'order.adjust_amount':
+          effect = await adjustOrderAmount(tx, cleanActionInput, actor, identity);
           break;
       }
       identity.assertCurrent();
       const secrets = [identity.client.tokenSha256, process.env.AUTH_SECRET, process.env.NEXTAUTH_SECRET];
       const audit = await writeAuditLog({ id: auditId, actorId: actor.id, actorEmail: actor.email, action: auditAction, resource: auditResource,
-        targetType: 'inquiryId' in input ? 'Inquiry' : 'orderId' in input ? 'Order' : 'userId' in input ? 'User' : 'BusinessLetterContact',
+        targetType: 'inquiryId' in cleanActionInput ? 'Inquiry'
+          : 'caseId' in cleanActionInput ? 'AfterSaleCase'
+          : 'orderId' in cleanActionInput ? 'Order'
+          : 'userId' in cleanActionInput ? 'User'
+          : 'BusinessLetterContact',
         targetId: effect.result.subjectId,
         before: redactBrainV2(effect.before, secrets), after: redactBrainV2(effect.after, secrets),
-        reason: typeof input.reason === 'string' ? String(redactBrainV2(input.reason, secrets)) : null,
-        metadata: { actorType: 'harness_machine', machineIdentityId: identity.client.clientId, region: identity.region, riskTier: 2,
-          binding, requestedVersion: input.expectedVersion, result: effect.result },
+        reason: typeof cleanActionInput.reason === 'string' ? String(redactBrainV2(cleanActionInput.reason, secrets)) : null,
+        metadata: {
+          actorType: 'harness_machine',
+          machineIdentityId: identity.client.clientId,
+          region: identity.region,
+          riskTier,
+          ...(yubikeyAuthenticatorId ? { yubikeyAuthenticatorId } : {}),
+          binding,
+          requestedVersion: cleanActionInput.expectedVersion,
+          result: effect.result,
+        },
       }, tx);
       identity.assertCurrent();
-      return receipt(effect.result, audit, false);
+      return receipt(effect.result, audit, false, riskTier);
     }, transaction);
   } catch (error) {
     if (!['P1008', 'P2002', 'P2028', 'P2034'].includes((error as { code?: string } | null)?.code ?? '')) {
       throw domainError(error);
     }
     const prior = await prisma.$transaction(async tx => {
-      await serviceActor(tx, input, identity);
-      return replay(tx, auditId, binding);
+      await serviceActor(tx, cleanActionInput, identity);
+      return replay(tx, auditId, binding, riskTier);
     }, transaction);
     if (prior) return prior;
     throw new BrainV2Error(409, 'BRAIN_V2_WRITE_CONFLICT');

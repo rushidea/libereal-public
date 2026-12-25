@@ -38,6 +38,8 @@ import { commerceLineRefFromRecord, readVariantId, reviewCommerceLinesWithCatalo
 import { decideCommerceLineReview, type CommerceLineFinding } from '@/lib/commerce-line-review';
 import { ownerPrepaySettlementViews } from '@/lib/order-prepay-settlement';
 import { customerOrderStatusMetadata, getLatestAlipayAttempt, merchantOrderApprovalPreview, ORDER_APPROVAL_INCLUDE, orderApprovalConflict, verifyMerchantOrderAcceptance } from '@/lib/order-approval';
+import { invoiceStatus } from '@/lib/finance-workspace';
+import { hasEncryptedInvoiceFile } from '@/lib/invoice-storage';
 
 const customerEventLabels: Record<string,string> = {
   order_created: '订单已提交', items_updated: '订单商品已更新', status_changed: '订单状态已更新',
@@ -111,6 +113,69 @@ export async function GET(
     const rebateSettlement = order.rebatePointsPolicyVersion
       ? await getOrderRebateSettlementOverview(prisma, order)
       : null;
+    const invoiceAllocations = await prisma.financeInvoiceAllocation.findMany({
+      where: {
+        plan: { orderId: order.id, side: 'customer' },
+        invoice: { side: 'customer' },
+      },
+      include: {
+        invoice: {
+          include: {
+            events: {
+              select: { action: true, detail: true },
+              orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+            },
+          },
+        },
+      },
+      orderBy: [{ invoice: { issuedAt: 'desc' } }, { invoice: { createdAt: 'desc' } }],
+    });
+    const customerInvoicesById = new Map<string, {
+      id: string;
+      number: string;
+      issuer: string;
+      recipient: string;
+      amountCents: number;
+      grossCents: number;
+      issuedAt: string;
+      downloadable: boolean;
+      ext: 'pdf' | 'ofd' | null;
+    }>();
+    const customerInvoiceIds = [...new Set(invoiceAllocations.map(a => a.invoice.id))];
+    const uploadedAuditRows = customerInvoiceIds.length
+      ? await prisma.auditLog.findMany({
+          where: {
+            action: 'harness.brain.v2.invoice_uploaded',
+            targetType: 'FinanceInvoice',
+            targetId: { in: customerInvoiceIds },
+          },
+          select: { targetId: true },
+        })
+      : [];
+    const uploadedInvoiceIds = new Set(uploadedAuditRows.map(r => r.targetId));
+    for (const allocation of invoiceAllocations) {
+      const invoice = allocation.invoice;
+      if (invoiceStatus(invoice.events) !== 'recorded') continue;
+      const existing = customerInvoicesById.get(invoice.id);
+      if (existing) {
+        existing.amountCents += Number(allocation.amountCents);
+        continue;
+      }
+      const fileMeta = hasEncryptedInvoiceFile(invoice.sha256);
+      const isUploaded = uploadedInvoiceIds.has(invoice.id) && fileMeta.exists;
+      customerInvoicesById.set(invoice.id, {
+        id: invoice.id,
+        number: invoice.number,
+        issuer: invoice.issuer,
+        recipient: invoice.recipient,
+        amountCents: Number(allocation.amountCents),
+        grossCents: Number(invoice.grossCents),
+        issuedAt: invoice.issuedAt.toISOString(),
+        downloadable: isUploaded,
+        ext: isUploaded ? fileMeta.ext : null,
+      });
+    }
+    const customerInvoices = Array.from(customerInvoicesById.values());
     return NextResponse.json({
       ...rest,
       receivable: undefined,
@@ -126,6 +191,7 @@ export async function GET(
       ownerPrepaySettlement: settlementViews.get(order.id) ?? null,
       creditReviewPending,
       rebateSettlementStatus: rebateSettlement?.status ?? null,
+      customerInvoices,
     }, { headers: { 'Cache-Control': 'private, no-store' } });
   } catch (err) {
     console.error('[order GET] error:', err);

@@ -2,6 +2,7 @@ import { createHash, timingSafeEqual } from 'node:crypto';
 import { readFileSync, statSync } from 'node:fs';
 import { isAbsolute } from 'node:path';
 import { NextResponse } from 'next/server';
+import { z } from 'zod';
 import { LOCALHOST_MONITOR_URL, SUPERVISOR_STAGING_ORIGIN } from './supervisor-grant';
 
 export const BRAIN_WRITE_SCOPES = ['harness.brain.write.l2', 'harness.brain.write.l3'] as const;
@@ -122,6 +123,14 @@ export function isCanonicalBase64url(value: unknown, min: number, max: number): 
   return typeof value === 'string' && value.length >= min && value.length <= max
     && /^[A-Za-z0-9_-]+$/.test(value) && Buffer.from(value, 'base64url').toString('base64url') === value;
 }
+export const yubikeyAssertionSchema = z.strictObject({
+  challengeId: z.string().refine(value => isCanonicalBase64url(value, 43, 43)),
+  credentialId: z.string().refine(value => isCanonicalBase64url(value, 2, 1366)),
+  clientDataJSON: z.string().refine(value => isCanonicalBase64url(value, 4, 2732)),
+  authenticatorData: z.string().refine(value => isCanonicalBase64url(value, 50, 2732)),
+  signature: z.string().refine(value => isCanonicalBase64url(value, 2, 256)),
+});
+export type YubikeyAssertion = z.infer<typeof yubikeyAssertionSchema>;
 function validBrainExpiry(value: unknown) {
   if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d{1,3})?(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)$/.test(value)) return false;
   const day = value.slice(0, 10);
@@ -141,7 +150,7 @@ type BrainWritePolicy = {
   afterSaleCaseIds?: string[];
   approval?: BrainApprovalPolicy;
 };
-type BrainV2Policy = {
+export type BrainV2Policy = {
   actorId: string;
   inquiryIds?: string[];
   inquiryExecute?: boolean;
@@ -149,11 +158,15 @@ type BrainV2Policy = {
   orderExecute?: boolean;
   purchaseExecute?: boolean;
   fulfillmentExecute?: boolean;
+  financeExecute?: boolean;
+  afterSaleExecute?: boolean;
+  afterSaleCaseIds?: string[];
   supplierContactIds?: string[];
   supplierCreate?: boolean;
   userIds?: string[];
   userReview?: boolean;
   userFreeze?: boolean;
+  approval?: BrainApprovalPolicy;
 };
 export type BrainWriteTarget = { subjectKind: 'inquiry' | 'order'; subjectId: string; afterSaleCaseId?: string };
 
@@ -206,6 +219,19 @@ function configFields(value: unknown, fields: readonly string[]): value is Recor
     && Object.keys(value).every(key => fields.includes(key)));
 }
 
+function parseBrainApprovalPolicy(approval: unknown): BrainApprovalPolicy | null {
+  if (!configFields(approval, ['ownerId', 'credentialId', 'publicKeySha256', 'origin'])
+    || !isMonitorId(approval.ownerId) || !isCanonicalBase64url(approval.credentialId, 2, 1366)
+    || !isHarnessDigest(approval.publicKeySha256)
+    || (approval.origin !== BRAIN_MONITOR_ORIGIN && approval.origin !== SUPERVISOR_STAGING_ORIGIN)) return null;
+  return {
+    ownerId: approval.ownerId,
+    credentialId: approval.credentialId,
+    publicKeySha256: approval.publicKeySha256,
+    origin: approval.origin,
+  };
+}
+
 function parseBrainWritePolicy(value: unknown): BrainWritePolicy | null {
   if (!configFields(value, ['inquiryIds', 'orderIds', 'afterSaleCaseIds', 'approval'])) return null;
   const { inquiryIds, orderIds, afterSaleCaseIds, approval } = value;
@@ -218,12 +244,9 @@ function parseBrainWritePolicy(value: unknown): BrainWritePolicy | null {
   }
   if ((!inquiryIds && !orderIds) || (afterSaleCaseIds && !orderIds)) return null;
   if (approval !== undefined) {
-    if (!configFields(approval, ['ownerId', 'credentialId', 'publicKeySha256', 'origin'])
-      || !isMonitorId(approval.ownerId) || !isCanonicalBase64url(approval.credentialId, 2, 1366)
-      || !isHarnessDigest(approval.publicKeySha256)
-      || (approval.origin !== BRAIN_MONITOR_ORIGIN && approval.origin !== SUPERVISOR_STAGING_ORIGIN)) return null;
-    policy.approval = { ownerId: approval.ownerId, credentialId: approval.credentialId,
-      publicKeySha256: approval.publicKeySha256, origin: approval.origin };
+    const parsed = parseBrainApprovalPolicy(approval);
+    if (!parsed) return null;
+    policy.approval = parsed;
   }
   return policy;
 }
@@ -231,12 +254,15 @@ function parseBrainWritePolicy(value: unknown): BrainWritePolicy | null {
 function parseBrainV2Policy(value: unknown): BrainV2Policy | null {
   if (!configFields(value, [
     'actorId', 'inquiryIds', 'inquiryExecute', 'orderIds', 'orderExecute', 'purchaseExecute',
-    'fulfillmentExecute', 'supplierContactIds', 'supplierCreate', 'userIds', 'userReview', 'userFreeze',
+    'fulfillmentExecute', 'financeExecute', 'afterSaleExecute', 'afterSaleCaseIds',
+    'supplierContactIds', 'supplierCreate', 'userIds', 'userReview', 'userFreeze', 'approval',
   ]) || !isMonitorId(value.actorId)) return null;
   if (value.inquiryExecute !== undefined && typeof value.inquiryExecute !== 'boolean') return null;
   if (value.orderExecute !== undefined && typeof value.orderExecute !== 'boolean') return null;
   if (value.purchaseExecute !== undefined && typeof value.purchaseExecute !== 'boolean') return null;
   if (value.fulfillmentExecute !== undefined && typeof value.fulfillmentExecute !== 'boolean') return null;
+  if (value.financeExecute !== undefined && typeof value.financeExecute !== 'boolean') return null;
+  if (value.afterSaleExecute !== undefined && typeof value.afterSaleExecute !== 'boolean') return null;
   if (value.supplierCreate !== undefined && typeof value.supplierCreate !== 'boolean') return null;
   if (value.userReview !== undefined && typeof value.userReview !== 'boolean') return null;
   if (value.userFreeze !== undefined && typeof value.userFreeze !== 'boolean') return null;
@@ -246,14 +272,21 @@ function parseBrainV2Policy(value: unknown): BrainV2Policy | null {
     orderExecute: value.orderExecute,
     purchaseExecute: value.purchaseExecute,
     fulfillmentExecute: value.fulfillmentExecute,
+    financeExecute: value.financeExecute,
+    afterSaleExecute: value.afterSaleExecute,
     supplierCreate: value.supplierCreate,
     userReview: value.userReview,
     userFreeze: value.userFreeze,
   };
-  for (const field of ['inquiryIds', 'orderIds', 'supplierContactIds', 'userIds'] as const) {
+  for (const field of ['inquiryIds', 'orderIds', 'afterSaleCaseIds', 'supplierContactIds', 'userIds'] as const) {
     if (value[field] === undefined) continue;
     if (!nonemptyList(value[field], isMonitorId)) return null;
     policy[field] = value[field];
+  }
+  if (value.approval !== undefined) {
+    const parsed = parseBrainApprovalPolicy(value.approval);
+    if (!parsed || parsed.ownerId !== value.actorId) return null;
+    policy.approval = parsed;
   }
   return policy.inquiryIds
     || policy.inquiryExecute
@@ -261,6 +294,9 @@ function parseBrainV2Policy(value: unknown): BrainV2Policy | null {
     || policy.orderExecute
     || policy.purchaseExecute
     || policy.fulfillmentExecute
+    || policy.financeExecute
+    || policy.afterSaleExecute
+    || policy.afterSaleCaseIds
     || policy.supplierContactIds
     || policy.supplierCreate
     || policy.userIds
@@ -416,13 +452,17 @@ function parseHarnessToolsConfig(raw: unknown): HarnessToolsConfig | null {
     const allowlists = {
       inquiryIds: brainWrite?.inquiryIds ?? brainV2?.inquiryIds,
       orderIds: brainWrite?.orderIds ?? brainV2?.orderIds,
-      afterSaleCaseIds: brainWrite?.afterSaleCaseIds,
+      afterSaleCaseIds: brainWrite?.afterSaleCaseIds ?? brainV2?.afterSaleCaseIds,
       supplierContactIds: brainV2?.supplierContactIds,
     };
     const dynamicInquiry = brainV2?.inquiryExecute === true;
-    const dynamicOrder = brainV2?.orderExecute === true || brainV2?.purchaseExecute === true || brainV2?.fulfillmentExecute === true;
+    const dynamicOrder = brainV2?.orderExecute === true
+      || brainV2?.purchaseExecute === true
+      || brainV2?.fulfillmentExecute === true
+      || brainV2?.financeExecute === true
+      || brainV2?.afterSaleExecute === true;
     if (dynamicInquiry || allowlists.inquiryIds?.length) inquiryWriteRegions.add(region);
-    if (dynamicOrder || allowlists.orderIds?.length) orderWriteRegions.add(region);
+    if (dynamicOrder || allowlists.orderIds?.length || allowlists.afterSaleCaseIds?.length) orderWriteRegions.add(region);
     hasDynamicInquiryWrites ||= dynamicInquiry;
     hasDynamicOrderWrites ||= dynamicOrder;
 

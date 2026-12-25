@@ -49,12 +49,12 @@ export function brainV2Query<T>(request: NextRequest, schema: z.ZodType<T>): T {
   return brainV2Parse(schema, Object.fromEntries(params));
 }
 
-export async function brainV2Body(request: NextRequest): Promise<unknown> {
+export async function brainV2Body(request: NextRequest, maxBytes = 32_768): Promise<unknown> {
   if (request.nextUrl.search) throw new BrainV2Error(400, 'INVALID_BRAIN_V2_REQUEST');
   if (!/^application\/json(?:\s*;\s*charset=utf-8)?$/i.test(request.headers.get('content-type') ?? '')) {
     throw new BrainV2Error(415, 'BRAIN_V2_JSON_REQUIRED');
   }
-  const body = await boundedText(request, 32_768);
+  const body = await boundedText(request, maxBytes);
   try {
     return JSON.parse(body) as unknown;
   } catch {
@@ -66,6 +66,7 @@ export type BrainV2Params = { params: Promise<{ id: string }> };
 
 export async function brainV2Route(
   request: NextRequest, scope: BrainV2Scope, tool: string, run: (identity: BrainV2Identity) => Promise<unknown>,
+  options?: { preserveTopLevelKeys?: readonly string[] },
 ) {
   try {
     const initial = identity(request, scope);
@@ -83,10 +84,25 @@ export async function brainV2Route(
     );
     assertCurrent();
     if ('error' in outcome) throw outcome.error;
-    const data = redactBrainV2(outcome.data, [
+    const secrets = [
       request.headers.get(HARNESS_HEADER_TOKEN), initial.client.tokenSha256,
       process.env.AUTH_SECRET, process.env.NEXTAUTH_SECRET,
-    ]);
+    ];
+    let data: unknown;
+    if (options?.preserveTopLevelKeys?.length && outcome.data && typeof outcome.data === 'object' && !Array.isArray(outcome.data)) {
+      const preserve = new Set(options.preserveTopLevelKeys);
+      const raw = outcome.data as Record<string, unknown>;
+      const toRedact: Record<string, unknown> = {};
+      const preserved: Record<string, unknown> = {};
+      for (const [key, value] of Object.entries(raw)) {
+        if (preserve.has(key)) preserved[key] = value;
+        else toRedact[key] = value;
+      }
+      const redacted = redactBrainV2(toRedact, secrets);
+      data = { ...(redacted && typeof redacted === 'object' && !Array.isArray(redacted) ? redacted as Record<string, unknown> : {}), ...preserved };
+    } else {
+      data = redactBrainV2(outcome.data, secrets);
+    }
     return NextResponse.json({
       ok: true, schemaVersion: 2, tool,
       environment: resolveHarnessEnvironment(loadHarnessToolsConfig()),
