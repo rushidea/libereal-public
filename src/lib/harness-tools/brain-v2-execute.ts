@@ -20,7 +20,6 @@ import { parcelInclude } from '@/lib/fulfillment-records';
 import { receiptInventoryOptions, selectReceiptInventory } from '@/lib/fulfillment-stock';
 import { currentCatalogRepricingDraft, InquiryQuotePublishRejected, persistInquiryQuotePublication } from '@/lib/inquiry-quote-publish';
 import { shipOrderInventory } from '@/lib/inventory';
-import { hasEncryptedInvoiceFile } from '@/lib/invoice-storage';
 import { isApiTrackingSupported } from '@/lib/logistics/adapters';
 import { normalizePhoneLast4 } from '@/lib/logistics/carrier-registry';
 import { ensureShipmentTracking } from '@/lib/logistics/sync-service';
@@ -2046,26 +2045,6 @@ async function recordCustomerInvoice(
   }, actor, auth);
   const invoiceEvent = await tx.financeEvent.findUniqueOrThrow({ where: { id: invoiceEventId }, select: { invoiceId: true } });
   const invoiceId = invoiceEvent.invoiceId!;
-
-  const fileReady = hasEncryptedInvoiceFile(input.sha256);
-  if (fileReady.exists) {
-    const orderRow = await tx.order.findUniqueOrThrow({
-      where: { id: input.orderId },
-      select: { email: true, customerId: true },
-    });
-    await tx.notification.create({
-      data: {
-        userId: orderRow.customerId,
-        email: orderRow.email,
-        role: 'customer',
-        type: 'invoice_issued',
-        title: '电子发票已开具',
-        content: `订单 ${input.orderId} 电子发票（号码 ${input.number}）已开具，请在订单详情页下载查看。`,
-        linkUrl: `/account/orders/${input.orderId}`,
-        metadata: JSON.stringify({ orderId: input.orderId, invoiceId, invoiceNumber: input.number }),
-      },
-    });
-  }
 
   const afterSnapshot = await getFinanceSnapshotForBrainV2(tx, input.orderId);
   return {

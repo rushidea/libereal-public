@@ -54,11 +54,11 @@ export function computeCustomerInvoiceEligibility(financeView: FinanceWorkspace,
   };
 }
 
-const NEGATIVE_CREDIT_TERMS_RE = /(?:(?:不|非|无|拒|暂停|取消)(?:支持|允许|接受|适用)?\s*(?:月结|账期|货到付款|签收后付款))|预付|款到发货|先款后货/;
-const POSITIVE_CREDIT_TERMS_RE = /月结|账期|货到付款|签收后付款/;
+const NEGATIVE_CREDIT_TERMS_RE = /(?:(?:不|非|无|未|拒|拒绝|禁止|不可|不能|不予|不提供|不支持|不允许|不接受|不适用|暂停|取消|停止|终止)[\s0-9天日个月季度A-Za-z\u4e00-\u9fa5]{0,12}(?:月结|账期|挂账|货到付款|签收后付款))|(?:(?:月结|账期|挂账|货到付款|签收后付款)[\s0-9天日个月季度A-Za-z\u4e00-\u9fa5]{0,12}(?:(?:已|被|已被)?\s*(?:取消|暂停|停止|终止|关闭|失效|禁用|驳回|拒绝|不适用|不支持|不允许|不可用?)|(?:未|未获|未经|不|不予)\s*(?:批准|通过|允许|支持|同意)))|预付|款到发货|先款后货|现结|现款|全款发货|款清发货/u;
+const POSITIVE_CREDIT_TERMS_RE = /月结|账期|挂账|货到付款|签收后付款/u;
 
 export function isMonthlyCreditTermsText(value: string | null | undefined): boolean {
-  const text = (value ?? '').trim();
+  const text = (value ?? '').trim().replace(/(?:无需|无须|不用|不需|免|非)\s*预付(?:款)?/gu, ' ').trim();
   if (!text || NEGATIVE_CREDIT_TERMS_RE.test(text)) return false;
   return POSITIVE_CREDIT_TERMS_RE.test(text);
 }

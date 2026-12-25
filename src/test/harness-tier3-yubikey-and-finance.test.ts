@@ -5,7 +5,7 @@ import path from 'node:path';
 import { NextRequest } from 'next/server';
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { sha256Hex } from '@/lib/harness-tools/auth';
-import { computeCustomerInvoiceEligibility } from '@/lib/harness-tools/brain-v2-read';
+import { computeCustomerInvoiceEligibility, isMonthlyCreditTermsText } from '@/lib/harness-tools/brain-v2-read';
 import type { FinanceWorkspace } from '@/lib/finance-workspace';
 import { saveEncryptedInvoiceFile } from '@/lib/invoice-storage';
 import { prisma } from '@/lib/prisma';
@@ -2633,5 +2633,115 @@ describe('Harness Stage 1B-4A: Tier-3 YubiKey, Finance, Warehouse & After-Sale',
     expect(JSON.parse(persistedEvents[0]!.metadata ?? '{}')).toMatchObject({
       items: [{ orderItemId: stockItemIdR3, quantity: 1, batchId: batchA.id }],
     });
+    // Round 4 P1-01/P2-01..04: pre-existing encrypted file on disk BEFORE record_customer_invoice must NOT emit notification or mark downloadable; 12-byte DD & DEFLATE bytesWritten check
+    const r4PrePdf = Buffer.from('%PDF-1.7\n% r4 pre-pop disk check\n%%EOF\n', 'utf8');
+    const r4PreSha = createHash('sha256').update(r4PrePdf).digest('hex');
+    saveEncryptedInvoiceFile({ sha256: r4PreSha, ext: 'pdf', buffer: r4PrePdf });
+    const r4InvRec = await tier3WithYubiKey({
+      action: 'finance.record_customer_invoice',
+      orderId: fixture.orderId,
+      number: 'R4-PRE-001',
+      issuer: 'Libereal Bio',
+      recipient: fixture.institution,
+      grossCents: 5000,
+      amountCents: 5000,
+      issuedAt: nowIso,
+      reference: 'INV-R4-PRE-001',
+      sha256: r4PreSha,
+      idempotencyKey: 'inv-r4-pre-001',
+      expectedVersion: (await readV2Order()).data.financeExpectedVersion,
+    }, 200);
+    const r4InvId = r4InvRec.data.invoiceId as string;
+    expect(await prisma.notification.count({ where: { type: 'invoice_issued', linkUrl: `/account/orders/${fixture.orderId}` } })).toBe(1);
+    const orgRoleR4 = await prisma.organizationRole.create({
+      data: {
+        organizationId: fixture.organizationId,
+        key: 'records_reader_r4',
+        name: 'Records Reader',
+        permissions: JSON.stringify(['organization.records.read']),
+      },
+    });
+    await prisma.organizationMember.create({
+      data: {
+        userId: fixture.customer.id,
+        organizationId: fixture.organizationId,
+        status: 'active',
+        roleAssignments: { create: { roleId: orgRoleR4.id } },
+      },
+    });
+    sessionState.user = {
+      id: fixture.customer.id,
+      email: fixture.customer.email,
+      role: 'user',
+      registrationStage: 'formal',
+      sessionId: 'sess-r4-check',
+    };
+    const r4CustOrderBefore = await parseJson(
+      await customerOrderGET(
+        new NextRequest(`http://localhost/api/orders/${fixture.orderId}`),
+        { params: Promise.resolve({ id: fixture.orderId }) },
+      ),
+      200,
+    );
+    const r4CustRowBefore = r4CustOrderBefore.customerInvoices.find((c: { id: string }) => c.id === r4InvId);
+    expect(r4CustRowBefore?.downloadable).toBe(false);
+    expect(r4CustRowBefore?.ext).toBeNull();
+    const r4DlBefore = await customerInvoiceDownloadGET(
+      new NextRequest(`http://localhost/api/orders/${fixture.orderId}/invoices/${r4InvId}/download`),
+      { params: Promise.resolve({ id: fixture.orderId, invoiceId: r4InvId }) },
+    );
+    expect(r4DlBefore.status).toBe(404);
+    await parseJson(
+      await uploadInvoicePOST(
+        v2Request(`invoices/${r4InvId}/upload`, {
+          credential: 'execute',
+          body: { orderId: fixture.orderId, ext: 'pdf', contentBase64: r4PrePdf.toString('base64') },
+        }),
+        { params: Promise.resolve({ invoiceId: r4InvId }) },
+      ),
+      200,
+    );
+    expect(await prisma.notification.count({ where: { type: 'invoice_issued', linkUrl: `/account/orders/${fixture.orderId}` } })).toBe(2);
+    const r4DlAfter = await customerInvoiceDownloadGET(
+      new NextRequest(`http://localhost/api/orders/${fixture.orderId}/invoices/${r4InvId}/download`),
+      { params: Promise.resolve({ id: fixture.orderId, invoiceId: r4InvId }) },
+    );
+    expect(r4DlAfter.status).toBe(200);
+
+    // P2-02: DEFLATE trailing extra byte inside cdCompSize rejected, and monthly credit negation aligned with Private
+    const validOfdRaw = makeMinimalValidOfdBuffer();
+    const { deflateRawSync } = await import('node:zlib');
+    const compPayload = deflateRawSync(Buffer.from('<ofd:OFD/>', 'utf8'));
+    const entryNameR4 = Buffer.from('OFD.xml', 'utf8');
+    const inflatedXmlLen = Buffer.from('<ofd:OFD/>', 'utf8').length;
+    const extraByteComp = Buffer.concat([compPayload, Buffer.from([0x00])]);
+    const crcR4 = await import('node:zlib').then(z => z.crc32(Buffer.from('<ofd:OFD/>', 'utf8')) >>> 0);
+    const lfhExtra = Buffer.alloc(30);
+    lfhExtra.writeUInt32LE(0x04034b50, 0); lfhExtra.writeUInt16LE(20, 4); lfhExtra.writeUInt16LE(8, 8);
+    lfhExtra.writeUInt32LE(crcR4, 14); lfhExtra.writeUInt32LE(extraByteComp.length, 18); lfhExtra.writeUInt32LE(inflatedXmlLen, 22);
+    lfhExtra.writeUInt16LE(entryNameR4.length, 26);
+    const cdExtra = Buffer.alloc(46);
+    cdExtra.writeUInt32LE(0x02014b50, 0); cdExtra.writeUInt16LE(20, 4); cdExtra.writeUInt16LE(20, 6); cdExtra.writeUInt16LE(8, 10);
+    cdExtra.writeUInt32LE(crcR4, 16); cdExtra.writeUInt32LE(extraByteComp.length, 20); cdExtra.writeUInt32LE(inflatedXmlLen, 24);
+    cdExtra.writeUInt16LE(entryNameR4.length, 28); cdExtra.writeUInt32LE(0, 42);
+    const cdOffsetExtra = lfhExtra.length + entryNameR4.length + extraByteComp.length;
+    const eocdExtra = Buffer.alloc(22);
+    eocdExtra.writeUInt32LE(0x06054b50, 0); eocdExtra.writeUInt16LE(1, 8); eocdExtra.writeUInt16LE(1, 10);
+    eocdExtra.writeUInt32LE(cdExtra.length + entryNameR4.length, 12); eocdExtra.writeUInt32LE(cdOffsetExtra, 16);
+    const badDeflateOfd = Buffer.concat([lfhExtra, entryNameR4, extraByteComp, cdExtra, entryNameR4, eocdExtra]);
+    void validOfdRaw;
+    await parseJson(
+      await uploadInvoicePOST(
+        v2Request(`invoices/${r4InvId}/upload`, {
+          credential: 'execute',
+          body: { orderId: fixture.orderId, ext: 'ofd', contentBase64: badDeflateOfd.toString('base64') },
+        }),
+        { params: Promise.resolve({ invoiceId: r4InvId }) },
+      ),
+      400,
+    );
+    expect(isMonthlyCreditTermsText('月结 30 天已取消')).toBe(false);
+    expect(isMonthlyCreditTermsText('月结不允许')).toBe(false);
+    expect(isMonthlyCreditTermsText('无需预付 月结30天')).toBe(true);
   });
 });

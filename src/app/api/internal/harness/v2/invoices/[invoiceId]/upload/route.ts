@@ -178,8 +178,10 @@ export function POST(
         return await runUploadTx();
       } catch (error) {
         const code = (error as { code?: unknown } | null)?.code;
-        const transient = code === 'P2034'
-          || /SQLITE_BUSY|database is locked|Transaction failed due to a write conflict/i.test(String(error));
+        const codeStr = typeof code === 'string' ? code : '';
+        const transient = codeStr === 'P2034'
+          || /^SQLITE_(?:BUSY|LOCKED)/i.test(codeStr)
+          || /SQLITE_BUSY|SQLITE_LOCKED|database is locked|write conflict/i.test(String(error));
         if (!transient || attempt === 3) {
           throw error;
         }

@@ -215,13 +215,21 @@ export function validateInvoiceFileBuffer(buffer: Buffer, ext: InvoiceFileExt): 
           throw new InvoiceStorageError('INVALID_OFD_STRUCTURE', 'OFD 未压缩条目校验失败', 400);
         }
       } else {
-        let uncompressed: Buffer;
+        let inflated: { buffer: Buffer; engine: { bytesWritten: number } };
         try {
-          uncompressed = inflateRawSync(compSlice, { maxOutputLength: MAX_INVOICE_FILE_BYTES });
+          inflated = inflateRawSync(compSlice, { maxOutputLength: MAX_INVOICE_FILE_BYTES, info: true }) as unknown as {
+            buffer: Buffer;
+            engine: { bytesWritten: number };
+          };
         } catch {
           throw new InvoiceStorageError('INVALID_OFD_STRUCTURE', 'OFD 压缩数据解压失败', 400);
         }
-        if (uncompressed.length !== cdUncompSize || (crc32(uncompressed) >>> 0) !== cdCrc32) {
+        const uncompressed = inflated.buffer;
+        if (
+          inflated.engine.bytesWritten !== cdCompSize
+          || uncompressed.length !== cdUncompSize
+          || (crc32(uncompressed) >>> 0) !== cdCrc32
+        ) {
           throw new InvoiceStorageError('INVALID_OFD_STRUCTURE', 'OFD 解压校验失败', 400);
         }
       }
