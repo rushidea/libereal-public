@@ -1,8 +1,8 @@
 import type { Metadata } from 'next';
 import SiteFooter from '@/components/SiteFooter';
-import Link from 'next/link';
+import Breadcrumb from '@/components/Breadcrumb';
 import MobileBottomNav from '@/components/mobile/MobileBottomNav';
-import { ArrowLeft, Shield, Truck, RefreshCw, Headphones, CheckCircle, Clock, BadgeCheck } from 'lucide-react';
+import { Shield, Truck, RefreshCw, Headphones, CheckCircle, Clock, BadgeCheck } from 'lucide-react';
 import AdaptiveHeader from '@/components/AdaptiveHeader';
 import { buildSeoPageMetadata } from '@/lib/seo/page-metadata';
 import { uiSurfaces } from '@/lib/ui-surfaces';
@@ -85,23 +85,19 @@ export default function PromisePage() {
   return (
     <div className={`${uiSurfaces.servicePage} flex min-h-screen flex-col`}>
       <AdaptiveHeader />
-      <main className="mx-auto w-full max-w-4xl flex-1 px-4 py-10">
-        <div className="mb-2 flex items-center gap-4">
-          <Link href="/" className={`${uiSurfaces.linkButton} ${uiSurfaces.focusRing} inline-flex min-h-[44px] items-center gap-1`}>
-            <ArrowLeft aria-hidden="true" className="h-4 w-4" /> 返回首页
-          </Link>
-        </div>
-        <div className="mb-10 text-center">
-          <h1 className={`mb-2 text-[length:var(--type-display-mobile)] sm:text-[length:var(--type-display)] font-medium leading-[var(--type-leading-display)] tracking-[var(--type-tracking-display)] ${uiSurfaces.titleText} libereal-heading-balance`}>我们的承诺</h1>
+      <main className="mx-auto w-full max-w-5xl flex-1 px-4 pb-24 sm:px-6 lg:pb-12">
+        <Breadcrumb items={[{ label: '首页', href: '/' }, { label: '我们的承诺' }]} />
+        <header className="mb-6 border-b border-[var(--brand-color-border)] pb-5 pt-1">
+          <h1 className={`mb-1.5 text-[length:var(--type-display-mobile)] sm:text-[length:var(--type-display)] font-medium leading-[var(--type-leading-display)] tracking-[var(--type-tracking-display)] ${uiSurfaces.titleText} libereal-heading-balance`}>我们的承诺</h1>
           <p className={`text-[length:var(--type-meta)] ${uiSurfaces.textSecondary}`}>为科研工作者提供可信赖的生物试剂供应服务</p>
-        </div>
+        </header>
 
         <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
           {promises.map(({ icon: Icon, title, tileClass, points }) => (
-            <div key={title} className={`${uiSurfaces.panel} rounded-brand-lg p-6`}>
+            <div key={title} className={`${uiSurfaces.panelStrong} rounded-brand-lg p-6`}>
               <div className="mb-4 flex items-center gap-3">
-                <div className={`rounded-xl p-3 ${tileClass}`}>
-                  <Icon aria-hidden="true" className="h-6 w-6" />
+                <div className={`rounded-brand border border-[var(--brand-color-border)] p-2.5 ${tileClass}`}>
+                  <Icon aria-hidden="true" className="h-5 w-5" />
                 </div>
                 <h2 className={`text-[length:var(--type-card-title)] font-medium ${uiSurfaces.titleText}`}>{title}</h2>
               </div>

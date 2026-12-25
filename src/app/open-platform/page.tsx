@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import SiteFooter from '@/components/SiteFooter';
+import Breadcrumb from '@/components/Breadcrumb';
 import OpenPlatformLegalDownloads from '@/components/legal/OpenPlatformLegalDownloads';
 import MobileBottomNav from '@/components/mobile/MobileBottomNav';
 import { ClipboardCheck, Plug, Truck, Award, Mail, Zap, Shield, Users, Package } from 'lucide-react';
@@ -37,20 +38,19 @@ export default function OpenPlatformPage() {
     <div className={`min-h-screen flex flex-col ${uiSurfaces.servicePage}`}>
       <AdaptiveHeader showNav={true} />
 
-      <main className="flex-1 max-w-5xl mx-auto w-full px-4 pb-12">
-        <section className="py-12 sm:py-16">
-          <div className="text-center max-w-3xl mx-auto">
-            <h1 className={`text-[length:var(--type-display-mobile)] sm:text-[length:var(--type-display)] font-medium leading-[var(--type-leading-display)] tracking-[var(--type-tracking-display)] ${uiSurfaces.titleText} libereal-heading-balance mb-4`}>
-              厂家直供合作与供应链采购对接
-            </h1>
-            <p className={`text-[length:var(--type-body)] leading-relaxed ${uiSurfaces.textSecondary}`}>
-              LIBEREAL 为南京天放生物科技有限公司自营科研试剂与仪器采购网站，不设第三方商家自助开店或交易撮合摊位。我们直接面向试剂原厂、品牌方及授权供应商开展正规自营采购合作，共建高质量生物科研供应链。
-            </p>
-          </div>
-        </section>
+      <main className="mx-auto w-full max-w-5xl flex-1 px-4 pb-24 sm:px-6 lg:pb-12">
+        <Breadcrumb items={[{ label: '首页', href: '/' }, { label: '开放平台' }]} />
+        <header className="mb-6 border-b border-[var(--brand-color-border)] pb-6 pt-1">
+          <h1 className={`mb-2 text-[length:var(--type-display-mobile)] sm:text-[length:var(--type-display)] font-medium leading-[var(--type-leading-display)] tracking-[var(--type-tracking-display)] ${uiSurfaces.titleText} libereal-heading-balance`}>
+            厂家直供合作与供应链采购对接
+          </h1>
+          <p className={`max-w-3xl text-[length:var(--type-body)] leading-relaxed ${uiSurfaces.textSecondary}`}>
+            LIBEREAL 为南京天放生物科技有限公司自营科研试剂与仪器采购网站，不设第三方商家自助开店或交易撮合摊位。我们直接面向试剂原厂、品牌方及授权供应商开展正规自营采购合作，共建高质量生物科研供应链。
+          </p>
+        </header>
 
         <section className="mb-6">
-          <div className={`${uiSurfaces.panel} rounded-brand-lg p-6 sm:p-8`}>
+          <div className={`${uiSurfaces.panelStrong} rounded-brand-lg p-6 sm:p-8`}>
             <div className="flex items-center gap-4 mb-6">
               <div className="libereal-icon-tile w-12 h-12 shrink-0 flex items-center justify-center rounded-brand bg-[var(--brand-color-primary-bg)] text-[var(--brand-color-text-interactive)]">
                 <Truck size={22} />
@@ -71,7 +71,7 @@ export default function OpenPlatformPage() {
                 { icon: Award, title: '国产新锐支持', desc: '支持优质国产科研试剂与耗材品牌进入机构自营采购目录' },
               ].map((item, i) => (
                 <div key={i} className="bg-[var(--brand-color-bg-subtle)] rounded-brand p-5 border border-[var(--brand-color-border)]">
-                  <div className="w-9 h-9 bg-[var(--brand-color-primary-bg)] text-[var(--brand-color-text-interactive)] rounded-lg flex items-center justify-center mb-3">
+                  <div className="mb-3 flex h-9 w-9 items-center justify-center rounded-brand border border-[var(--brand-color-primary-border)] bg-[var(--brand-color-primary-bg)] text-[var(--brand-color-text-interactive)]">
                     <item.icon size={18} />
                   </div>
                   <h3 className={`text-[length:var(--type-card-title)] font-medium ${uiSurfaces.titleText} mb-1`}>{item.title}</h3>
@@ -83,7 +83,7 @@ export default function OpenPlatformPage() {
         </section>
 
         <section className="mb-6">
-          <div className={`${uiSurfaces.panel} rounded-brand-lg p-6 sm:p-8`}>
+          <div className={`${uiSurfaces.panelStrong} rounded-brand-lg p-6 sm:p-8`}>
             <div className="flex items-center gap-4 mb-6">
               <div className="libereal-icon-tile w-12 h-12 shrink-0 flex items-center justify-center rounded-brand bg-[var(--brand-color-primary-bg)] text-[var(--brand-color-text-interactive)]">
                 <Plug size={22} />
@@ -103,7 +103,7 @@ export default function OpenPlatformPage() {
                 { icon: Zap, title: '供货周期', desc: '同步现货状态、期货周期、供应价格及批次质检报告（CoA）' },
               ].map((item, i) => (
                 <div key={i} className="bg-[var(--brand-color-bg-subtle)] rounded-brand p-5 border border-[var(--brand-color-border)]">
-                  <div className="w-9 h-9 bg-[var(--brand-color-primary-bg)] text-[var(--brand-color-text-interactive)] rounded-lg flex items-center justify-center mb-3">
+                  <div className="mb-3 flex h-9 w-9 items-center justify-center rounded-brand border border-[var(--brand-color-primary-border)] bg-[var(--brand-color-primary-bg)] text-[var(--brand-color-text-interactive)]">
                     <item.icon size={18} />
                   </div>
                   <h3 className={`text-[length:var(--type-card-title)] font-medium ${uiSurfaces.titleText} mb-1`}>{item.title}</h3>
@@ -115,7 +115,7 @@ export default function OpenPlatformPage() {
         </section>
 
         <section className="mb-6">
-          <div className={`${uiSurfaces.panel} rounded-brand-lg p-6 sm:p-8`}>
+          <div className={`${uiSurfaces.panelStrong} rounded-brand-lg p-6 sm:p-8`}>
             <div className="flex items-center gap-4 mb-5">
               <div className="libereal-icon-tile w-12 h-12 shrink-0 flex items-center justify-center rounded-brand bg-[var(--brand-color-primary-bg)] text-[var(--brand-color-text-interactive)]">
                 <ClipboardCheck size={22} />
@@ -134,7 +134,7 @@ export default function OpenPlatformPage() {
 
             <div className="flex flex-wrap gap-2">
               {['询价报价确认', '货期与批次同步', '冷链温控履约', '质量追溯协同'].map((label) => (
-                <span key={label} className={`text-[length:var(--type-meta)] px-3 py-1 rounded-full border border-[var(--brand-color-border)] bg-[var(--brand-color-bg-subtle)] ${uiSurfaces.textSecondary}`}>
+                <span key={label} className={`rounded-brand border border-[var(--brand-color-border)] bg-[var(--brand-color-bg-subtle)] px-3 py-1 text-[length:var(--type-meta)] ${uiSurfaces.textSecondary}`}>
                   {label}
                 </span>
               ))}
@@ -143,7 +143,7 @@ export default function OpenPlatformPage() {
         </section>
 
         <section className="mb-6">
-          <div className={`${uiSurfaces.panel} rounded-brand-lg p-6 sm:p-8`}>
+          <div className={`${uiSurfaces.panelStrong} rounded-brand-lg p-6 sm:p-8`}>
             <div className="flex items-center gap-4 mb-6">
               <div className="libereal-icon-tile w-12 h-12 shrink-0 flex items-center justify-center rounded-brand bg-[var(--brand-color-primary-bg)] text-[var(--brand-color-text-interactive)]">
                 <Users size={22} />
@@ -164,7 +164,7 @@ export default function OpenPlatformPage() {
                 { icon: Zap, title: '定期对账', desc: '按书面采购订单与月结/现结约定核对发票及对公付款' },
               ].map((item, i) => (
                 <div key={i} className="bg-[var(--brand-color-bg-subtle)] rounded-brand p-5 border border-[var(--brand-color-border)]">
-                  <div className="w-9 h-9 bg-[var(--brand-color-primary-bg)] text-[var(--brand-color-text-interactive)] rounded-lg flex items-center justify-center mb-3">
+                  <div className="mb-3 flex h-9 w-9 items-center justify-center rounded-brand border border-[var(--brand-color-primary-border)] bg-[var(--brand-color-primary-bg)] text-[var(--brand-color-text-interactive)]">
                     <item.icon size={18} />
                   </div>
                   <h3 className={`text-[length:var(--type-card-title)] font-medium ${uiSurfaces.titleText} mb-1`}>{item.title}</h3>

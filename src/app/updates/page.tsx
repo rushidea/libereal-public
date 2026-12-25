@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { ArrowUpRight } from 'lucide-react';
 import AdaptiveHeader from '@/components/AdaptiveHeader';
+import Breadcrumb from '@/components/Breadcrumb';
 import SiteFooter from '@/components/SiteFooter';
 import MobileBottomNav from '@/components/mobile/MobileBottomNav';
 import JsonLd from '@/components/JsonLd';
@@ -20,27 +21,25 @@ export const metadata: Metadata = {
 
 export default function UpdatesPage() {
   return (
-    <div className={`min-h-screen flex flex-col pb-16 lg:pb-0 ${uiSurfaces.bgContainer}`}>
+    <div className={`min-h-screen flex flex-col ${uiSurfaces.servicePage}`}>
       <AdaptiveHeader />
-      <main className="mx-auto w-full max-w-5xl flex-1 px-4 pb-16 pt-8 sm:px-6 sm:pt-12">
-        <nav aria-label="面包屑" className={`mb-6 flex flex-wrap gap-2 text-sm ${uiSurfaces.textSecondary}`}>
-          <Link href="/" className={uiSurfaces.focusRing}>首页</Link><span aria-hidden="true">/</span><span aria-current="page">网站更新</span>
-        </nav>
-        <header className="pb-8 pt-4 text-center sm:pb-12">
-          <h1 className={`text-2xl font-medium tracking-tight sm:text-3xl ${uiSurfaces.titleText}`}>LIBEREAL 更新日志</h1>
-          <p className={`mt-4 text-sm leading-6 ${uiSurfaces.textSecondary}`}>生物试剂采购、实验方法与科研阅读，持续更新。</p>
+      <main className="mx-auto w-full max-w-5xl flex-1 px-4 pb-24 sm:px-6 lg:pb-12">
+        <Breadcrumb items={[{ label: '首页', href: '/' }, { label: '网站更新' }]} />
+        <header className="mb-6 border-b border-[var(--brand-color-border)] pb-5 pt-1">
+          <h1 className={`text-[length:var(--type-display-mobile)] sm:text-[length:var(--type-display)] font-medium leading-[var(--type-leading-display)] tracking-[var(--type-tracking-display)] ${uiSurfaces.titleText} libereal-heading-balance`}>LIBEREAL 更新日志</h1>
+          <p className={`mt-1.5 text-[length:var(--type-meta)] ${uiSurfaces.textSecondary}`}>生物试剂采购、实验方法与科研阅读，持续更新。</p>
         </header>
-        <div>
+        <div className={`divide-y divide-[var(--brand-color-hairline)] rounded-brand-lg px-5 sm:px-7 ${uiSurfaces.panelStrong}`}>
           {siteUpdates.map((update) => (
-            <article key={update.id} id={update.id} className={`scroll-mt-40 border-b py-6 first:pt-0 sm:grid sm:grid-cols-[8rem_1fr] sm:gap-8 sm:py-7 ${uiSurfaces.border}`}>
-              <time dateTime={update.date} className={`mb-1.5 block text-sm tabular-nums sm:mb-0 sm:pt-0.5 ${uiSurfaces.textSecondary}`}>{update.date.replaceAll('-', '.')}</time>
+            <article key={update.id} id={update.id} className="scroll-mt-40 py-6 sm:grid sm:grid-cols-[8rem_1fr] sm:gap-8 sm:py-7">
+              <time dateTime={update.date} className={`mb-1.5 block text-[length:var(--type-meta)] tabular-nums sm:mb-0 sm:pt-1 ${uiSurfaces.mutedText}`}>{update.date.replaceAll('-', '.')}</time>
               <div className="min-w-0">
-                <h2 className={`text-lg font-medium leading-snug sm:text-xl ${uiSurfaces.titleText}`}>
-                  <a href={`#${update.id}`} className={uiSurfaces.focusRing}>{update.title}</a>
+                <h2 className={`text-[length:var(--type-card-title)] font-medium leading-snug sm:text-[length:var(--type-section)] ${uiSurfaces.titleText}`}>
+                  <a href={`#${update.id}`} className={`rounded-brand ${uiSurfaces.focusRing}`}>{update.title}</a>
                 </h2>
-                <p className={`mt-2 text-sm leading-6 ${uiSurfaces.text}`}>{update.description}</p>
-                <div className="mt-3 flex flex-wrap gap-x-5 gap-y-2">
-                  {update.links.map((link) => <Link key={link.href} href={link.href} className={`inline-flex items-center gap-1 text-sm underline underline-offset-4 ${uiSurfaces.textInteractive} ${uiSurfaces.focusRing}`}>{link.label}<ArrowUpRight className="h-4 w-4 shrink-0" aria-hidden="true" /></Link>)}
+                <p className={`mt-2 text-[length:var(--type-body)] leading-6 ${uiSurfaces.textSecondary}`}>{update.description}</p>
+                <div className="mt-2 flex flex-wrap gap-x-5 gap-y-1">
+                  {update.links.map((link) => <Link key={link.href} href={link.href} className={`inline-flex min-h-[44px] items-center gap-1 rounded-brand text-[length:var(--type-body)] underline underline-offset-4 ${uiSurfaces.textInteractive} ${uiSurfaces.textInteractiveHover} ${uiSurfaces.focusRing}`}>{link.label}<ArrowUpRight className="h-4 w-4 shrink-0" aria-hidden="true" /></Link>)}
                 </div>
               </div>
             </article>

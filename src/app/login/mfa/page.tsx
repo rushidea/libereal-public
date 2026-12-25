@@ -1,6 +1,8 @@
 'use client';
 
 import { FormEvent, Suspense, useState, useSyncExternalStore } from 'react';
+import Link from 'next/link';
+import { ArrowLeft } from 'lucide-react';
 import { browserSupportsWebAuthn, startAuthentication } from '@simplewebauthn/browser';
 import { signIn } from 'next-auth/react';
 import { useRouter, useSearchParams } from 'next/navigation';
@@ -93,15 +95,24 @@ function MfaLoginContent() {
   }
 
   return (
-    <main className="min-h-screen libereal-service-page flex items-center justify-center px-4 py-12">
-      <section className="w-full max-w-md rounded-2xl border border-white/40 bg-white/70 p-5 shadow-xl backdrop-blur-md sm:p-8 dark:bg-slate-800/80">
-        <p className="mb-2 text-sm text-gray-500 dark:text-slate-300">{provider ? `${provider} 登录` : '账户登录'}</p>
-        <h1 className="mb-2 text-[length:var(--type-display)] font-medium text-gray-900 dark:text-white">验证身份</h1>
-        <p id="mfa-login-help" className="mb-6 text-[length:var(--type-body)] leading-6 text-gray-600 dark:text-slate-200">
+    <main className="min-h-screen libereal-service-page flex flex-col items-center justify-center px-4 py-12">
+      <div className="mb-4 flex w-full max-w-[440px] items-center justify-between gap-2">
+        <Link href="/" className={`inline-flex min-h-[44px] items-center text-[length:var(--type-body)] font-medium tracking-[0.06em] ${uiSurfaces.titleText} ${uiSurfaces.focusRing}`}>
+          LIBEREAL
+        </Link>
+        <Link href="/login" className={`inline-flex min-h-[44px] items-center gap-1 rounded-brand px-2 text-[length:var(--type-meta)] ${uiSurfaces.textSecondary} hover:text-[var(--brand-color-text)] ${uiSurfaces.focusRing}`}>
+          <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+          返回登录
+        </Link>
+      </div>
+      <section className={`w-full max-w-[440px] rounded-brand-lg p-6 sm:p-8 ${uiSurfaces.panelStrong}`}>
+        <p className={`mb-2 text-[length:var(--type-meta)] ${uiSurfaces.mutedText}`}>{provider ? `${provider} 登录` : '账户登录'}</p>
+        <h1 className={`mb-2 libereal-heading-balance text-[length:var(--type-display)] font-medium leading-[1.15] tracking-[-0.03em] ${uiSurfaces.titleText}`}>验证身份</h1>
+        <p id="mfa-login-help" className={`mb-6 text-[length:var(--type-body)] leading-6 ${uiSurfaces.textSecondary}`}>
           {useRecoveryCode ? '输入已保存的恢复码。' : '打开验证器应用，输入其中显示的 6 位验证码。验证码不会被保存。'}
         </p>
 
-        {error && <p id="mfa-login-error" role="alert" className="mb-4 rounded-lg bg-red-100 px-3 py-2 text-[length:var(--type-body)] text-red-700 dark:bg-red-950/50 dark:text-red-200">{error}</p>}
+        {error && <p id="mfa-login-error" role="alert" className="mb-4 rounded-brand border border-[var(--brand-color-error-border)] bg-[var(--brand-color-error-bg)] px-3.5 py-2.5 text-[length:var(--type-body)] text-[var(--brand-color-error-text)]">{error}</p>}
         <p role="status" className="sr-only">{loading ? '正在验证身份…' : ''}</p>
 
         <form onSubmit={handleSubmit} className="space-y-4" aria-busy={loading}>
@@ -117,7 +128,7 @@ function MfaLoginContent() {
               onChange={(event) => setRecoveryCode(event.target.value)}
               placeholder="恢复码"
               autoComplete="one-time-code"
-              className="w-full rounded-lg border border-gray-300 bg-white px-3 py-3 text-gray-900 outline-none focus:ring-2 focus:ring-emerald-500 dark:border-slate-500 dark:bg-slate-900 dark:text-white"
+              className={`min-h-[44px] w-full rounded-brand ${uiSurfaces.input} ${uiSurfaces.focusRing}`}
             />
           ) : (
             <OtpCodeInput
@@ -133,7 +144,7 @@ function MfaLoginContent() {
           <button
             type="submit"
             disabled={loading || (useRecoveryCode ? !recoveryCode : code.length !== 6)}
-            className={`min-h-[44px] w-full rounded-lg bg-emerald-600 px-4 py-3 text-[length:var(--type-button)] font-medium text-white transition hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-50 ${uiSurfaces.focusRing}`}
+            className={`min-h-[44px] w-full rounded-brand px-4 py-2.5 text-[length:var(--type-button)] font-medium disabled:cursor-not-allowed disabled:opacity-50 ${uiSurfaces.buttonPrimary} ${uiSurfaces.focusRing}`}
           >
             {loading ? '验证中…' : '完成验证'}
           </button>
@@ -144,20 +155,25 @@ function MfaLoginContent() {
             type="button"
             onClick={() => void handlePasskey()}
             disabled={loading}
-            className="mt-4 w-full rounded-lg border border-emerald-600 px-4 py-3 font-semibold text-emerald-700 transition hover:bg-emerald-50 disabled:cursor-not-allowed disabled:opacity-50 dark:border-emerald-300 dark:text-emerald-200 dark:hover:bg-slate-700"
+            className={`mt-3 min-h-[44px] w-full rounded-brand px-4 py-2.5 text-[length:var(--type-button)] font-medium disabled:cursor-not-allowed disabled:opacity-50 ${uiSurfaces.buttonSecondary} ${uiSurfaces.focusRing}`}
           >
             {loading ? '验证中…' : '使用通行密钥（Passkey）'}
           </button>
         )}
 
-        <button
-          type="button"
-          disabled={loading}
-          onClick={() => { setUseRecoveryCode((value) => !value); setError(''); }}
-          className={`mt-2 min-h-[44px] rounded-brand text-[length:var(--type-button)] text-emerald-700 hover:text-emerald-800 disabled:opacity-60 dark:text-emerald-200 dark:hover:text-white ${uiSurfaces.focusRing}`}
-        >
-          {useRecoveryCode ? '使用验证器验证码' : '使用恢复码'}
-        </button>
+        <div className="mt-5 flex items-center justify-between gap-2 border-t border-[var(--brand-color-hairline)] pt-4">
+          <button
+            type="button"
+            disabled={loading}
+            onClick={() => { setUseRecoveryCode((value) => !value); setError(''); }}
+            className={`min-h-[44px] rounded-brand text-[length:var(--type-meta)] font-medium disabled:opacity-60 ${uiSurfaces.textInteractive} ${uiSurfaces.textInteractiveHover} ${uiSurfaces.focusRing}`}
+          >
+            {useRecoveryCode ? '使用验证器验证码' : '使用恢复码'}
+          </button>
+          <Link href="/" className={`inline-flex min-h-[44px] items-center rounded-brand text-[length:var(--type-meta)] ${uiSurfaces.mutedText} hover:text-[var(--brand-color-text)] ${uiSurfaces.focusRing}`}>
+            返回首页
+          </Link>
+        </div>
       </section>
     </main>
   );
