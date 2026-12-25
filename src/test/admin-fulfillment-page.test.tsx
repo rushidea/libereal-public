@@ -21,6 +21,7 @@ vi.mock('@/context/CustomerNotificationsContext', () => ({ useMarkNotificationMo
 vi.mock('@/components/AdaptiveHeader', () => ({ default: () => null }));
 vi.mock('@/components/mobile/MobileBottomNav', () => ({ default: () => null }));
 vi.mock('@/components/SiteFooter', () => ({ default: () => null }));
+vi.mock('@/components/account/AccountSidebar', () => ({ default: () => null }));
 
 const orderId = 'TEST-LOGISTICS-ORDER';
 const customerEmail = 'recipient@example.test';
