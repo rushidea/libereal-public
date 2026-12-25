@@ -205,7 +205,6 @@ export default function OrderCheckoutPage() {
   const [useRebatePoints, setUseRebatePoints] = useState(false);
   const [rebatePointsInput, setRebatePointsInput] = useState('0');
   const [walletSource, setWalletSource] = useState<DualWalletSource>('personal');
-  const [useLegacyPointsFallback, setUseLegacyPointsFallback] = useState(false);
   const [pointsError, setPointsError] = useState('');
   const [couponCode, setCouponCode] = useState('');
   const [couponError, setCouponError] = useState('');
@@ -224,7 +223,7 @@ export default function OrderCheckoutPage() {
   const submitInFlightRef = useRef(false);
   const isPlatformPayment = isThirdPartyPaymentMethod(paymentMethod);
   const hasDualWalletPayload = Boolean(pointsBalance?.dualWallet);
-  const isDualWalletMode = hasDualWalletPayload && !useLegacyPointsFallback;
+  const isDualWalletMode = hasDualWalletPayload;
   const blueInput = isDualWalletMode && useCashWallet && !isPlatformPayment ? parseBluePointsToCents(bluePointsInput) : 0;
   const parsedCashWalletCents = blueInput ?? 0;
   const parsedRebatePoints = isDualWalletMode && useRebatePoints
@@ -1406,14 +1405,6 @@ export default function OrderCheckoutPage() {
                   bluePointsInput={bluePointsInput}
                   onBluePointsInputChange={setBluePointsInput}
                   blueInputValid={blueInput !== null}
-                  useLegacyPointsFallback={useLegacyPointsFallback}
-                  onUseLegacyPointsFallbackChange={(checked) => {
-                    setUseLegacyPointsFallback(checked);
-                    setUseRebatePoints(false);
-                    setRebatePointsInput('0');
-                    setUseCashWallet(false);
-                    setBluePointsInput('0');
-                  }}
                   personalPointsInput={personalPointsInput}
                   onPersonalPointsInputChange={setPersonalPointsInput}
                   groupPointsInput={groupPointsInput}

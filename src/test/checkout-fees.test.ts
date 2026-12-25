@@ -24,7 +24,7 @@ describe('generic checkout fee policy', () => {
         type: 'platform_fee',
         label: '平台服务费',
         amount: 11.11,
-        reason: '第三方平台 10%（总价 ÷ 0.90）',
+        reason: '由第三方平台加收（费率0.1）',
       },
     ]);
     expect(calculateCheckoutFeeAdjustments(100, true, { platformRate: 0.02, transferFee: 0 })).toEqual([
@@ -32,14 +32,14 @@ describe('generic checkout fee policy', () => {
         type: 'platform_fee',
         label: '平台服务费',
         amount: 2.04,
-        reason: '第三方平台 2%（总价 ÷ 0.98）',
+        reason: '由第三方平台加收（费率0.02）',
       },
     ]);
   });
 
   it('supports additive mode and optional transfer fee when explicitly configured', () => {
     expect(calculateCheckoutFeeAdjustments(100, true, { platformRate: 0.1, platformFeeMode: 'additive', transferFee: 5 })).toEqual([
-      { type: 'platform_fee', label: '平台服务费', amount: 10, reason: '第三方平台 10%' },
+      { type: 'platform_fee', label: '平台服务费', amount: 10, reason: '由第三方平台加收（费率0.1）' },
       { type: 'transfer_fee', label: '转账手续费', amount: 5 },
     ]);
   });

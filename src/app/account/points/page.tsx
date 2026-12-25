@@ -301,21 +301,14 @@ function PointsPageContent() {
                   <div className="mt-1.5 text-[length:var(--type-card-meta)] text-[var(--brand-color-text-secondary)]">确认收货满 30 天后自动入账</div>
                 </div>
               </div>
-              {(currentPoints > 0 || pointsBalance.dualWallet.group) && (
+              {pointsBalance.dualWallet.group && (
                 <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--brand-color-border)] bg-[var(--surface-muted)] px-5 py-3 text-[length:var(--type-meta)] text-[var(--brand-color-text-secondary)] tabular-nums">
                   <div className="space-y-1">
-                    {pointsBalance.dualWallet.group && (
-                      <p>
-                        {pointsBalance.dualWallet.group.status === 'pending'
-                          ? `课题组「${pointsBalance.dualWallet.group.name}」待审核`
-                          : `课题组「${pointsBalance.dualWallet.group.name}」：蓝色积分 ${formatBluePointsFromCents(pointsBalance.dualWallet.group.cashWalletCents)} 蓝分 · 可用绿色积分 ${formatPoints(pointsBalance.dualWallet.group.rebatePoints)} 绿分`}
-                      </p>
-                    )}
-                    {currentPoints > 0 && (
-                      <p>
-                        历史积分账户余额：{formatPoints(currentPoints)} 积分（1 积分 = 1 元，结账可选历史积分模式）
-                      </p>
-                    )}
+                    <p>
+                      {pointsBalance.dualWallet.group.status === 'pending'
+                        ? `课题组「${pointsBalance.dualWallet.group.name}」待审核`
+                        : `课题组「${pointsBalance.dualWallet.group.name}」：蓝色积分 ${formatBluePointsFromCents(pointsBalance.dualWallet.group.cashWalletCents)} 蓝分 · 可用绿色积分 ${formatPoints(pointsBalance.dualWallet.group.rebatePoints)} 绿分`}
+                    </p>
                   </div>
                 </div>
               )}

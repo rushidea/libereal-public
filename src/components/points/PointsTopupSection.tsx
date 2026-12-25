@@ -225,11 +225,6 @@ export default function PointsTopupSection({ balance, onBalanceChange, topupEnab
                 { label: '可用绿色积分', value: `${formatPoints(balance.dualWallet.personal.rebatePoints)} 绿分` },
                 { label: '待解冻绿色积分', value: `${formatPoints(balance.dualWallet.personal.pendingRebatePoints)} 绿分` },
               ]} />
-              {(balance.personalPoints ?? 0) > 0 && (
-                <p className={`text-[length:var(--type-meta)] tabular-nums ${uiSurfaces.mutedText}`}>
-                  历史积分 {formatPoints(balance.personalPoints)}（1 积分 = 1 元）
-                </p>
-              )}
             </div>
           ) : (
             <>

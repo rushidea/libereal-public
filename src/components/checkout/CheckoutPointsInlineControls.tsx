@@ -39,8 +39,6 @@ export interface CheckoutPointsInlineControlsProps {
   bluePointsInput: string;
   onBluePointsInputChange: (value: string) => void;
   blueInputValid: boolean;
-  useLegacyPointsFallback: boolean;
-  onUseLegacyPointsFallbackChange: (checked: boolean) => void;
   personalPointsInput: number;
   onPersonalPointsInputChange: (value: number) => void;
   groupPointsInput: number;
@@ -67,8 +65,6 @@ export default function CheckoutPointsInlineControls({
   bluePointsInput,
   onBluePointsInputChange,
   blueInputValid,
-  useLegacyPointsFallback,
-  onUseLegacyPointsFallbackChange,
   personalPointsInput,
   onPersonalPointsInputChange,
   groupPointsInput,
@@ -79,14 +75,9 @@ export default function CheckoutPointsInlineControls({
   if (!pointsBalance) return null;
 
   const dw = pointsBalance.dualWallet ?? null;
-  const hasDualWalletPayload = Boolean(dw);
-  const isDualWalletMode = hasDualWalletPayload && !useLegacyPointsFallback;
-  const hasLegacyBalance =
-    (pointsBalance.personalPoints ?? 0) > 0
-    || Boolean(pointsBalance.group?.usable && (pointsBalance.group.points ?? 0) > 0);
   const isThirdParty = isThirdPartyPaymentMethod(paymentMethod);
 
-  if (isDualWalletMode && dw) {
+  if (dw) {
     const groupUsable = Boolean(dw.group?.usable);
     const activeSource: DualWalletSource = walletSource === 'group' && groupUsable ? 'group' : 'personal';
     const sourceLabel = activeSource === 'group' ? '课题组账户' : '个人账户';
@@ -405,52 +396,18 @@ export default function CheckoutPointsInlineControls({
             {pointsDisplayText(pointsError)}
           </p>
         )}
-
-        {hasLegacyBalance && (
-          <div className={`border-t border-dashed pt-2 ${uiSurfaces.border}`}>
-            <label className="flex min-h-11 cursor-pointer items-center gap-2 text-xs text-[var(--brand-color-text-secondary)]">
-              <input
-                type="checkbox"
-                checked={useLegacyPointsFallback}
-                onChange={(event) => onUseLegacyPointsFallbackChange(event.target.checked)}
-                className="h-4 w-4 accent-brand-600"
-              />
-              <span>改用历史积分账户</span>
-            </label>
-          </div>
-        )}
       </div>
     );
   }
 
-  // Legacy points fallback (only when account lacks dualWallet or user explicitly switches to legacy account)
-  const showLegacyPanel = !hasDualWalletPayload && !hasLegacyBalance ? false : true;
-  if (!showLegacyPanel) {
-    return pointsError ? (
-      <p role="alert" className={`mt-2 ${uiSurfaces.statusError}`}>
-        {pointsDisplayText(pointsError)}
-      </p>
-    ) : null;
-  }
-
+  // Only shown when the account payload does not expose dualWallet
   return (
     <div
       data-testid="checkout-inline-legacy-points"
       className={`mt-3 space-y-3 border-t pt-3 ${uiSurfaces.border}`}
     >
-      {hasDualWalletPayload && (
-        <label className="flex min-h-11 cursor-pointer items-center gap-2 text-xs text-[var(--brand-color-text-secondary)]">
-          <input
-            type="checkbox"
-            checked={useLegacyPointsFallback}
-            onChange={(event) => onUseLegacyPointsFallbackChange(event.target.checked)}
-            className="h-4 w-4 accent-brand-600"
-          />
-          <span>改用历史积分账户</span>
-        </label>
-      )}
       <p className="text-xs text-[var(--brand-color-text-secondary)]">
-        历史积分 1 积分 = ¥1.00，可自行填写个人积分或课题组积分。
+        积分抵扣 1 积分 = ¥1.00，可自行填写个人积分或课题组积分。
       </p>
       <div className="grid gap-3 sm:grid-cols-2">
         <div className={`rounded-xl p-3 ${uiSurfaces.panel}`}>
