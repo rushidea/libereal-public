@@ -10,6 +10,7 @@ import {
 } from '@/lib/product-visibility';
 import { attachDisplayPrice } from '@/lib/product-display';
 import { buildProductSearchWhere } from '@/lib/product-search';
+import { STOREFRONT_SITEMAP_PRODUCT_WHERE } from '@/lib/seo/public-urls';
 import { buildProductSitemapEntries, listProductSitemapShardIds } from '@/lib/seo/sitemap-entries';
 import { prisma } from '@/lib/prisma';
 
@@ -111,22 +112,27 @@ describe('Product.loginOnly search and sitemap gating', () => {
     expect(adminWhere).not.toHaveProperty('loginOnly');
   });
 
-  it('excludes loginOnly=1 products from sitemap SQL and groupBy queries', async () => {
-    const querySpy = vi.spyOn(prisma, '$queryRaw').mockResolvedValue([{ n: 10 }]);
-    const groupSpy = vi.spyOn(prisma.product, 'groupBy').mockResolvedValue([]);
+  it('excludes loginOnly=1 products from sitemap SQL and storefront where filter', async () => {
+    const querySpy = vi.spyOn(prisma, '$queryRaw')
+      .mockResolvedValueOnce([{ n: 10 }])
+      .mockResolvedValueOnce([
+        { brand: 'CST', catalogNumber: '9272S', updatedAt: '2026-12-20T00:00:00.000Z' },
+      ]);
 
     await listProductSitemapShardIds();
-    await buildProductSitemapEntries(0);
+    const entries = await buildProductSitemapEntries(0);
 
-    const rawSql = querySpy.mock.calls[0]?.[0];
-    expect(Array.isArray(rawSql) ? rawSql.join(' ') : String(rawSql)).toContain('loginOnly = 0');
-    expect(groupSpy).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: expect.objectContaining({ loginOnly: false, hazardous: false, isListed: true, deletedAt: null }),
-      }),
-    );
+    expect(querySpy).toHaveBeenCalledTimes(2);
+    expect(JSON.stringify(querySpy.mock.calls[0])).toContain('loginOnly = 0');
+    expect(JSON.stringify(querySpy.mock.calls[1])).toContain('loginOnly = 0');
+    expect(entries.map((entry) => entry.loc)).toEqual(['https://libereal.cn/products/9272S?brand=CST']);
+    expect(STOREFRONT_SITEMAP_PRODUCT_WHERE).toMatchObject({
+      loginOnly: false,
+      hazardous: false,
+      isListed: true,
+      deletedAt: null,
+    });
 
     querySpy.mockRestore();
-    groupSpy.mockRestore();
   });
 });
