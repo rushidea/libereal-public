@@ -2,6 +2,8 @@ import type { PurchaseActor } from '@/lib/purchase-activity';
 import type { PurchaseSource } from '@/lib/purchase-source';
 import { pricingContentHash } from '@/lib/pricing-adjustment-approval';
 
+export type PurchaseDeliveryRoute = 'supplier_to_libereal' | 'supplier_to_customer';
+
 export type PurchaseTerms = {
   supplier?: string; payee?: string; paymentTerms?: string; currency?: 'CNY';
   unitPriceCents?: number; linePayableCents?: number; taxBasis?: 'included' | 'excluded';
@@ -11,6 +13,7 @@ export type PurchaseTerms = {
   sourceDocumentKind?: 'single_item' | 'multiple_items'; sourceDocumentRow?: number;
   identityReference?: string; identitySha256?: string;
   leadTimeAssessment?: 'within_agreement' | 'exception_required';
+  deliveryRoute?: PurchaseDeliveryRoute;
   verification?: { actorId: string; actorEmail: string; verifiedAt: string; version: string };
 };
 
@@ -86,6 +89,12 @@ export function normalizePurchaseTerms(raw: unknown): PurchaseTerms {
       throw new PurchaseError('请填写本单交期核对结果', 400);
     }
     terms.leadTimeAssessment = input.leadTimeAssessment;
+  }
+  if (input.deliveryRoute != null && input.deliveryRoute !== '') {
+    if (input.deliveryRoute !== 'supplier_to_libereal' && input.deliveryRoute !== 'supplier_to_customer') {
+      throw new PurchaseError('请核对本行收货去向', 400);
+    }
+    terms.deliveryRoute = input.deliveryRoute;
   }
   return terms;
 }

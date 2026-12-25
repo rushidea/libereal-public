@@ -60,6 +60,9 @@ export function LineDetails({line}:{line:Pick<Line,'source'|'terms'>}) {
     <p>供货方 {terms.supplier || '待核实'}　收款方 {terms.payee || '待核实'}</p>
     <p>采购单价 {money(terms.unitPriceCents)}　行应付 {money(terms.linePayableCents)}　{terms.taxBasis === 'included' ? '单价含税' : terms.taxBasis === 'excluded' ? '单价未税' : '税费口径待核实'}</p>
     <p>付款条件　{terms.paymentTerms || '待供应商确认'}</p>
+    <p>收货去向　{terms.deliveryRoute === 'supplier_to_customer'
+      ? <span className="font-medium text-[var(--brand-color-warning-text)]">直发客户实验室</span>
+      : <span>发公司仓库（默认）</span>}</p>
     <p>运费及其他费用　{terms.freightTerms || '待核实'}{terms.amountBreakdown && ` · ${terms.amountBreakdown}`}</p>
     <p>供货期　{terms.leadTime || '待核实'}　报价有效至 {terms.validUntil ? new Date(terms.validUntil).toLocaleString('zh-CN') : '待核实'}</p>
     <p>书面报价依据　{terms.sourceReference || '待补'}</p>
@@ -99,6 +102,12 @@ export function PurchaseLineFields({line,values,onChange,lockedTerms}:{line:Pick
       <select className={field} value={values.leadTimeAssessment ?? ''} onChange={e => onChange({ ...values, leadTimeAssessment: e.target.value as PurchaseTerms['leadTimeAssessment'] })}>
         <option value="">待核对</option><option value="within_agreement">符合本单客户交期约定</option>
         <option value="exception_required">超出约定，须单独批准</option>
+      </select>
+    </label>}
+    {editable('deliveryRoute') && <label className="grid gap-1 text-xs">收货去向
+      <select className={field} value={values.deliveryRoute ?? 'supplier_to_libereal'} onChange={e => onChange({ ...values, deliveryRoute: e.target.value as PurchaseTerms['deliveryRoute'] })}>
+        <option value="supplier_to_libereal">发公司仓库（默认，入库后再二次发货）</option>
+        <option value="supplier_to_customer">直发客户实验室（签批并付款/月结放行后外发客户收货地址）</option>
       </select>
     </label>}
     {(['unitPriceCents','linePayableCents'] as const).filter(editable).map(k => <label key={k} className="grid gap-1 text-xs">

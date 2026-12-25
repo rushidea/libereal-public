@@ -122,6 +122,14 @@ export type CustomerTrackingSummary = {
   emptyReason: LogisticsEmptyReason | null;
 };
 
+export type CustomerLogisticsShipmentItem = {
+  orderItemId: string;
+  catalogNumber: string;
+  name: string;
+  spec: string | null;
+  quantity: number;
+};
+
 export type CustomerLogisticsShipment = {
   id: string;
   method: string;
@@ -139,6 +147,7 @@ export type CustomerLogisticsShipment = {
   carrierLabel: string;
   trackingMode: TrackingMode;
   manualQueryUrl: string | null;
+  items?: CustomerLogisticsShipmentItem[];
   tracking: (CustomerTrackingSummary & {
     nodes: TrackingNodeView[];
   }) | null;
