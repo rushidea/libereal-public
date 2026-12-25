@@ -9,6 +9,7 @@ export type InvoiceFileExt = (typeof INVOICE_FILE_EXTENSIONS)[number];
 const SHA256_RE = /^[a-f0-9]{64}$/;
 const PDF_MAGIC = Buffer.from('%PDF-', 'ascii');
 const ZIP_MAGIC = Buffer.from([0x50, 0x4b, 0x03, 0x04]);
+const ZIP_EOCD_MAGIC = Buffer.from([0x50, 0x4b, 0x05, 0x06]);
 const DANGEROUS_PDF_RE = /\/(?:JavaScript|Launch)(?![A-Za-z0-9])|\/JS(?=\s|\[|<|\()/i;
 
 export class InvoiceStorageError extends Error {
@@ -61,6 +62,10 @@ export function validateInvoiceFileBuffer(buffer: Buffer, ext: InvoiceFileExt): 
     if (buffer.length < ZIP_MAGIC.length || !buffer.subarray(0, ZIP_MAGIC.length).equals(ZIP_MAGIC)) {
       throw new InvoiceStorageError('INVALID_OFD_MAGIC', '上传文件不是有效的 OFD 文件', 400);
     }
+    const eocdOffset = buffer.lastIndexOf(ZIP_EOCD_MAGIC);
+    if (eocdOffset < 0 || !/ofd\.xml/i.test(buffer.toString('latin1'))) {
+      throw new InvoiceStorageError('INVALID_OFD_STRUCTURE', '上传文件缺少有效的 OFD 文档结构', 400);
+    }
     return;
   }
   throw new InvoiceStorageError('INVALID_INVOICE_EXT', '仅支持 PDF 或 OFD 格式电子发票', 400);
@@ -87,19 +92,27 @@ export function saveEncryptedInvoiceFile(input: {
   }
   const key = invoiceAesKey();
   const dir = invoiceStorageDir();
-  mkdirSync(dir, { recursive: true, mode: 0o700 });
-
-  const iv = randomBytes(12);
-  const cipher = createCipheriv('aes-256-gcm', key, iv);
-  cipher.setAAD(Buffer.from(`${safeHash}:${input.ext}`, 'utf8'));
-  const ciphertext = Buffer.concat([cipher.update(input.buffer), cipher.final()]);
-  const tag = cipher.getAuthTag();
-  const sealed = Buffer.concat([iv, tag, ciphertext]);
-
   const target = encryptedPath(safeHash, input.ext);
   const tempTarget = `${target}.tmp-${process.pid}-${randomBytes(6).toString('hex')}`;
-  writeFileSync(tempTarget, sealed, { mode: 0o600 });
-  renameSync(tempTarget, target);
+  try {
+    mkdirSync(dir, { recursive: true, mode: 0o700 });
+
+    const iv = randomBytes(12);
+    const cipher = createCipheriv('aes-256-gcm', key, iv);
+    cipher.setAAD(Buffer.from(`${safeHash}:${input.ext}`, 'utf8'));
+    const ciphertext = Buffer.concat([cipher.update(input.buffer), cipher.final()]);
+    const tag = cipher.getAuthTag();
+    const sealed = Buffer.concat([iv, tag, ciphertext]);
+
+    writeFileSync(tempTarget, sealed, { mode: 0o600 });
+    renameSync(tempTarget, target);
+  } catch (error) {
+    const code = (error as { code?: string } | null)?.code;
+    if (code === 'EROFS' || code === 'EACCES' || code === 'EPERM' || code === 'ENOENT') {
+      throw new InvoiceStorageError('INVOICE_STORAGE_UNWRITABLE', '发票加密存储目录不可写', 503);
+    }
+    throw error;
+  }
   return { path: target, sha256: safeHash, ext: input.ext };
 }
 

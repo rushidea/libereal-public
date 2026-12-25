@@ -4,7 +4,7 @@ import { writeAuditLog } from '@/lib/audit';
 import { invoiceStatus } from '@/lib/finance-workspace';
 import { verifyBrainV2ActorPermissions } from '@/lib/harness-tools/brain-v2-execute';
 import { BrainV2Error, brainV2Body, brainV2Id, brainV2Parse, brainV2Route } from '@/lib/harness-tools/brain-v2-route';
-import { InvoiceStorageError, MAX_INVOICE_FILE_BYTES, saveEncryptedInvoiceFile, sha256BufferHex, validateInvoiceFileBuffer } from '@/lib/invoice-storage';
+import { InvoiceStorageError, MAX_INVOICE_FILE_BYTES, hasEncryptedInvoiceFile, readEncryptedInvoiceFile, saveEncryptedInvoiceFile, sha256BufferHex, validateInvoiceFileBuffer } from '@/lib/invoice-storage';
 import { prisma } from '@/lib/prisma';
 
 export const dynamic = 'force-dynamic';
@@ -77,8 +77,18 @@ export function POST(
         throw new BrainV2Error(409, 'BRAIN_V2_INVOICE_HASH_MISMATCH');
       }
 
+      let alreadyStored = false;
       try {
-        saveEncryptedInvoiceFile({ sha256: invoice.sha256, ext: body.ext, buffer });
+        const existing = hasEncryptedInvoiceFile(invoice.sha256);
+        if (existing.exists && existing.ext === body.ext) {
+          const decrypted = readEncryptedInvoiceFile(invoice.sha256, body.ext);
+          if (decrypted && sha256BufferHex(decrypted.buffer) === invoice.sha256) {
+            alreadyStored = true;
+          }
+        }
+        if (!alreadyStored) {
+          saveEncryptedInvoiceFile({ sha256: invoice.sha256, ext: body.ext, buffer });
+        }
       } catch (error) {
         if (error instanceof InvoiceStorageError) {
           throw new BrainV2Error(error.status, error.code);
@@ -86,17 +96,47 @@ export function POST(
         throw error;
       }
 
+      const existingNotif = await tx.notification.findFirst({
+        where: {
+          role: 'customer',
+          type: 'invoice_issued',
+          linkUrl: `/account/orders/${body.orderId}`,
+          content: { contains: invoice.number },
+        },
+        select: { id: true },
+      });
+      if (!existingNotif) {
+        const orderRow = await tx.order.findUniqueOrThrow({
+          where: { id: body.orderId },
+          select: { email: true, customerId: true },
+        });
+        await tx.notification.create({
+          data: {
+            userId: orderRow.customerId,
+            email: orderRow.email,
+            role: 'customer',
+            type: 'invoice_issued',
+            title: '电子发票已开具',
+            content: `订单 ${body.orderId} 电子发票（号码 ${invoice.number}）已开具，请在订单详情页下载查看。`,
+            linkUrl: `/account/orders/${body.orderId}`,
+            metadata: JSON.stringify({ orderId: body.orderId, invoiceId: invoice.id, invoiceNumber: invoice.number }),
+          },
+        });
+      }
+
       identity.assertCurrent();
-      await writeAuditLog({
-        actorId: actor.id,
-        actorEmail: actor.email,
-        action: 'harness.brain.v2.invoice_uploaded',
-        resource: 'harness_brain_v2',
-        targetType: 'FinanceInvoice',
-        targetId: invoice.id,
-        after: { orderId: body.orderId, invoiceId: invoice.id, ext: body.ext, sha256: invoice.sha256, sizeBytes: buffer.length },
-        metadata: { actorType: 'harness_machine', machineIdentityId: identity.client.clientId, region: identity.region },
-      }, tx);
+      if (!alreadyStored) {
+        await writeAuditLog({
+          actorId: actor.id,
+          actorEmail: actor.email,
+          action: 'harness.brain.v2.invoice_uploaded',
+          resource: 'harness_brain_v2',
+          targetType: 'FinanceInvoice',
+          targetId: invoice.id,
+          after: { orderId: body.orderId, invoiceId: invoice.id, ext: body.ext, sha256: invoice.sha256, sizeBytes: buffer.length },
+          metadata: { actorType: 'harness_machine', machineIdentityId: identity.client.clientId, region: identity.region },
+        }, tx);
+      }
 
       return {
         invoiceId: invoice.id,
@@ -105,6 +145,7 @@ export function POST(
         sha256: invoice.sha256,
         sizeBytes: buffer.length,
         stored: true,
+        alreadyStored,
       };
     });
   });

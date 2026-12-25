@@ -2,6 +2,8 @@ import type { Prisma } from '@prisma/client';
 import { z } from 'zod';
 import { isAdminEmail } from '@/lib/auth-helpers';
 import { afterSaleAction } from '@/lib/after-sale-actions';
+import { refundTerms } from '@/lib/after-sale-refunds';
+import { afterSaleCaseInclude } from '@/lib/after-sale-workspace';
 import { getAdminPermissions } from '@/lib/admin-user-permissions';
 import type { AdminPermissionKey } from '@/lib/admin-permissions';
 import { writeAuditLog } from '@/lib/audit';
@@ -18,6 +20,7 @@ import { parcelInclude } from '@/lib/fulfillment-records';
 import { receiptInventoryOptions, selectReceiptInventory } from '@/lib/fulfillment-stock';
 import { currentCatalogRepricingDraft, InquiryQuotePublishRejected, persistInquiryQuotePublication } from '@/lib/inquiry-quote-publish';
 import { shipOrderInventory } from '@/lib/inventory';
+import { hasEncryptedInvoiceFile } from '@/lib/invoice-storage';
 import { isApiTrackingSupported } from '@/lib/logistics/adapters';
 import { normalizePhoneLast4 } from '@/lib/logistics/carrier-registry';
 import { ensureShipmentTracking } from '@/lib/logistics/sync-service';
@@ -47,6 +50,7 @@ import {
   brainV2PurchaseContext,
   brainV2UserSelect,
   brainV2UserVersion,
+  isMonthlyCreditTermsText,
 } from './brain-v2-read';
 import { brainV2Privacy, redactBrainV2 } from './brain-v2-redaction';
 import { BrainV2Error, brainV2BrandId, brainV2Id, brainV2Parse, brainV2Version, type BrainV2Identity } from './brain-v2-route';
@@ -77,6 +81,7 @@ const purchaseLineOverrideSchema = z.strictObject({
   orderItemId: brainV2Id,
   deliveryRoute: deliveryRouteEnum.optional(),
   supplierContactId: brainV2Id.optional(),
+  supplierExpectedVersion: brainV2Version.optional(),
   channel: channel.optional(),
   terms: purchaseTerms.optional(),
 });
@@ -590,14 +595,26 @@ async function buildTier3HumanSummary(
   }
   if (input.action === 'purchase.approve') {
     const workspace = await purchaseWorkspace(tx, input.orderId).catch(() => null);
-    const po = input.purchaseOrderId
+    const drafts = workspace?.orders.filter(o => o.status === 'draft' && !o.orderedBefore && o.paidCents === 0) ?? [];
+    let po = input.purchaseOrderId
       ? workspace?.orders.find(o => o.id === input.purchaseOrderId)
-      : workspace?.orders.find(o => o.status === 'draft' && !o.orderedBefore);
+      : drafts.length === 1 && !input.lines?.some(l => l.supplierContactId && l.terms)
+        ? drafts[0]
+        : undefined;
+    if (!input.purchaseOrderId && !po && input.lines?.length && !input.lines.some(l => l.supplierContactId && l.terms)) {
+      const lineIds = new Set(input.lines.map(l => l.orderItemId));
+      const matched = drafts.filter(candidate => candidate.lines.some(l => lineIds.has(l.orderItemId)));
+      if (matched.length === 1) po = matched[0];
+    }
+    const partyName = po
+      ? (po.lines[0]?.terms.writtenSupplier || po.lines[0]?.terms.supplier)
+      : input.lines?.[0]?.terms?.payee;
     return {
       ...base,
       orderId: input.orderId,
       ...(po?.id || input.purchaseOrderId ? { purchaseOrderId: po?.id ?? input.purchaseOrderId } : {}),
-      ...(po ? { amountCents: po.totalCents, partyName: po.lines[0]?.terms.supplier } : {}),
+      ...(po ? { amountCents: po.totalCents } : {}),
+      ...(partyName ? { partyName } : {}),
     };
   }
   if (input.action === 'finance.record_customer_invoice') {
@@ -609,16 +626,33 @@ async function buildTier3HumanSummary(
     };
   }
   if (input.action === 'after_sale.approve_refund') {
-    const row = await tx.afterSaleCase.findUnique({ where: { id: input.caseId }, select: { orderId: true } });
+    const row = await tx.afterSaleCase.findUnique({ where: { id: input.caseId }, include: afterSaleCaseInclude });
+    let agreementAmount = input.amountCents;
+    let partyName = input.recipient;
+    if (row && ['awaiting_refund', 'refund_prepared'].includes(row.customerState)) {
+      try {
+        const terms = refundTerms(row);
+        agreementAmount = agreementAmount ?? terms.amountCents;
+        partyName = partyName ?? terms.recipient;
+      } catch { /* fallback to input */ }
+    }
     return {
       ...base,
       caseId: input.caseId,
       ...(row?.orderId || input.orderId ? { orderId: row?.orderId ?? input.orderId } : {}),
-      ...(input.amountCents !== undefined ? { amountCents: input.amountCents } : {}),
+      ...(agreementAmount !== undefined ? { amountCents: agreementAmount } : {}),
+      ...(partyName ? { partyName } : {}),
     };
   }
+  const adjustOp = 'op' in input ? input.op : 'create';
+  const adjustHeadline = adjustOp === 'delete'
+    ? '签批后执行：撤销订单调价'
+    : typeof input.amountCents === 'number'
+      ? `签批后执行：${input.amountCents < 0 ? '订单减免' : '订单加收'} ¥${(Math.abs(input.amountCents) / 100).toFixed(2)}${input.label ? `（${input.label}）` : ''}`
+      : base.headline;
   return {
     ...base,
+    headline: adjustHeadline,
     orderId: input.orderId,
     ...(input.amountCents !== undefined ? { amountCents: Math.abs(input.amountCents) } : {}),
   };
@@ -876,7 +910,7 @@ async function setPurchaseDeliveryRoute(
   const po = line.requirement?.purchaseOrderId
     ? context.workspace.orders.find(row => row.id === line.requirement?.purchaseOrderId)
     : undefined;
-  if (input.expectedVersion !== line.expectedVersion && (!po || input.expectedVersion !== po.version)) {
+  if (input.expectedVersion !== line.expectedVersion && input.expectedVersion !== context.expectedVersion && (!po || input.expectedVersion !== po.version)) {
     throw new BrainV2Error(409, 'BRAIN_V2_VERSION_CONFLICT');
   }
   if (po && (po.status !== 'draft' || po.orderedBefore || po.paidCents > 0)) {
@@ -1015,10 +1049,13 @@ async function prepareAndApproveDraftPo(
       }
       const lineCtx = context.lines.find(l => l.item.id === override.orderItemId);
       if (!lineCtx) throw new BrainV2Error(404, 'BRAIN_V2_ORDER_LINE_NOT_FOUND');
-      const { terms } = await buildMachineVerifiedTerms(
+      const { contact, terms } = await buildMachineVerifiedTerms(
         tx, lineCtx, override.supplierContactId, override.channel ?? 'email',
         { ...override.terms, ...(override.deliveryRoute ? { deliveryRoute: override.deliveryRoute } : {}) },
       );
+      if (override.supplierExpectedVersion) {
+        version(brainV2ContactVersion(contact), override.supplierExpectedVersion);
+      }
       const workspace = lineCtx.requirement ? await purchaseWorkspace(tx, input.orderId) : await prepareOrderPurchases(tx, input.orderId, actor);
       const reqLine = workspace.lines.find(l => l.orderItemId === override.orderItemId);
       if (!reqLine || reqLine.purchaseOrderId) throw new BrainV2Error(409, 'BRAIN_V2_PURCHASE_LINE_BLOCKED');
@@ -1188,8 +1225,6 @@ async function recordStandalonePurchasePayment(
   };
 }
 
-const MONTHLY_CREDIT_TERMS_RE = /月结|账期|货到付款|签收后付款/;
-
 async function registerPurchaseOrder(
   tx: Db,
   input: Extract<Input, { action: 'purchase.register_order' }>,
@@ -1211,7 +1246,7 @@ async function registerPurchaseOrder(
     throw new BrainV2Error(409, 'BRAIN_V2_PURCHASE_PAYMENT_EXCEPTION');
   }
   const fullyPaid = po.totalCents > 0 && po.paidCents >= po.totalCents;
-  const creditReleased = po.lines.length > 0 && po.lines.every(line => MONTHLY_CREDIT_TERMS_RE.test(line.terms.paymentTerms ?? ''));
+  const creditReleased = po.lines.length > 0 && po.lines.every(line => isMonthlyCreditTermsText(line.terms.paymentTerms));
   if (!fullyPaid && !creditReleased) {
     throw new BrainV2Error(409, 'BRAIN_V2_PURCHASE_PAYMENT_REQUIRED');
   }
@@ -1429,8 +1464,9 @@ async function dispatchFromWarehouse(
   }
 
   identity.assertCurrent();
-  let parcelId: string | undefined;
-  let shipmentId: string | undefined;
+  let forwardedParcelId: string | undefined;
+  let forwardedShipmentId: string | undefined;
+  let stockShipmentId: string | undefined;
 
   if (input.forwardedLines?.length) {
     const dispatchPayload = {
@@ -1453,143 +1489,187 @@ async function dispatchFromWarehouse(
     };
     const preview = await previewDispatchParcel(tx, input.orderId, dispatchPayload, actor);
     const parcel = await dispatchParcel(tx, input.orderId, dispatchPayload, actor, preview.actionHash);
-    parcelId = parcel.id;
-    shipmentId = parcel.shipmentId ?? undefined;
+    forwardedParcelId = parcel.id;
+    forwardedShipmentId = parcel.shipmentId ?? undefined;
   }
 
   if (input.stockLines?.length) {
-    const [context, currentOrder] = await Promise.all([
-      brainV2PurchaseContext(tx, input.orderId),
-      tx.order.findUniqueOrThrow({
-        where: { id: input.orderId },
-        include: { orderItems: { orderBy: { position: 'asc' } } },
-      }),
-    ]);
-    const requestedByItem = new Map<string, { quantity: number; batchId?: string }>();
-    for (const row of input.stockLines) {
-      if (requestedByItem.has(row.orderItemId)) throw new BrainV2Error(400, 'INVALID_BRAIN_V2_REQUEST');
-      requestedByItem.set(row.orderItemId, { quantity: row.quantity, batchId: row.batchId });
-      const ctxLine = context.lines.find(l => l.item.id === row.orderItemId);
-      if (!ctxLine) throw new BrainV2Error(404, 'BRAIN_V2_ORDER_LINE_NOT_FOUND');
-      if (ctxLine.heldQuantity < row.quantity || ctxLine.remainingQuantity < row.quantity) {
-        throw new BrainV2Error(409, 'BRAIN_V2_INSUFFICIENT_HELD_STOCK');
-      }
-    }
+    const normalizedRequestedStock = [...input.stockLines]
+      .map(l => ({ orderItemId: l.orderItemId, quantity: l.quantity }))
+      .sort((a, b) => a.orderItemId.localeCompare(b.orderItemId));
 
-    const shipmentLines = validateShipmentItems(
-      currentOrder.orderItems,
-      input.stockLines.map(l => ({ orderItemId: l.orderItemId, quantity: l.quantity })),
-    );
-    await ensureLocalStockShipment(tx, input.orderId, shipmentLines);
-
-    const shipmentItemsCreate: Array<{ orderItemId: string; quantity: number; batchId?: string; batchNumber?: string; batchAllocations?: string }> = [];
-    for (const line of shipmentLines) {
-      const requested = requestedByItem.get(line.orderItemId)!;
-      const allocations = await shipOrderInventory(
-        tx, input.orderId, line.orderItemId, line.quantity, actor.id,
-        requested.batchId ? { batchId: requested.batchId, reason: '库内现货出库' } : { reason: '库内现货出库' },
-      );
-      shipmentItemsCreate.push({
-        orderItemId: line.orderItemId,
-        quantity: line.quantity,
-        ...(allocations.length === 1 ? { batchId: allocations[0].batchId, batchNumber: allocations[0].batchNumber } : {}),
-        ...(allocations.length ? { batchAllocations: JSON.stringify(allocations) } : {}),
-      });
-      const item = currentOrder.orderItems.find(x => x.id === line.orderItemId)!;
-      const shippedQty = item.shippedQty + line.quantity;
-      const updated = await tx.orderItem.updateMany({
-        where: { id: item.id, orderId: input.orderId, shippedQty: item.shippedQty },
-        data: { shippedQty, status: shippedQty === item.quantity ? 'shipped' : 'partially_shipped' },
-      });
-      if (updated.count !== 1) throw new BrainV2Error(409, 'BRAIN_V2_VERSION_CONFLICT');
-    }
-
-    const stockShipment = await tx.shipment.create({
-      data: {
-        orderId: input.orderId,
-        status: 'shipped',
-        method: 'logistics',
-        carrier: input.carrier,
-        trackingNumber: input.trackingNumber,
-        shippedAt: occurred,
-        createdBy: actor.id,
-        items: { create: shipmentItemsCreate },
-      },
+    const existingStockEvents = await tx.orderEvent.findMany({
+      where: { orderId: input.orderId, type: 'shipment_created' },
+      select: { id: true, metadata: true },
     });
-    shipmentId = stockShipment.id;
+    const matchedStockEvent = existingStockEvents.find(ev => {
+      const meta = jsonObject(ev.metadata);
+      return meta.route === 'warehouse_stock' && meta.sha256 === input.sha256;
+    });
+    if (matchedStockEvent) {
+      const meta = jsonObject(matchedStockEvent.metadata);
+      const prevItems = Array.isArray(meta.items)
+        ? meta.items
+            .map(row => ({ orderItemId: String((row as Record<string, unknown>)?.orderItemId ?? ''), quantity: Number((row as Record<string, unknown>)?.quantity ?? 0) }))
+            .sort((a, b) => a.orderItemId.localeCompare(b.orderItemId))
+        : [];
+      const prevShipment = typeof meta.shipmentId === 'string'
+        ? await tx.shipment.findUnique({ where: { id: meta.shipmentId }, select: { id: true, carrier: true, trackingNumber: true } })
+        : null;
+      const sameEvidence = prevShipment
+        && prevShipment.carrier === input.carrier
+        && prevShipment.trackingNumber === input.trackingNumber
+        && JSON.stringify(prevItems) === JSON.stringify(normalizedRequestedStock);
+      if (!sameEvidence) {
+        throw new BrainV2Error(409, 'BRAIN_V2_DUPLICATE_DISPATCH_EVIDENCE');
+      }
+      stockShipmentId = prevShipment.id;
+    } else {
+      const [context, currentOrder] = await Promise.all([
+        brainV2PurchaseContext(tx, input.orderId),
+        tx.order.findUniqueOrThrow({
+          where: { id: input.orderId },
+          include: { orderItems: { orderBy: { position: 'asc' } } },
+        }),
+      ]);
+      const requestedByItem = new Map<string, { quantity: number; batchId?: string }>();
+      for (const row of input.stockLines) {
+        if (requestedByItem.has(row.orderItemId)) throw new BrainV2Error(400, 'INVALID_BRAIN_V2_REQUEST');
+        requestedByItem.set(row.orderItemId, { quantity: row.quantity, batchId: row.batchId });
+        const ctxLine = context.lines.find(l => l.item.id === row.orderItemId);
+        if (!ctxLine) throw new BrainV2Error(404, 'BRAIN_V2_ORDER_LINE_NOT_FOUND');
+        if (ctxLine.heldQuantity < row.quantity || ctxLine.remainingQuantity < row.quantity) {
+          throw new BrainV2Error(409, 'BRAIN_V2_INSUFFICIENT_HELD_STOCK');
+        }
+      }
 
-    const newItems = await tx.orderItem.findMany({ where: { orderId: input.orderId }, select: { quantity: true, shippedQty: true } });
-    const nextOrderStatus = fulfillmentStatus(newItems);
-    await tx.order.update({
-      where: { id: input.orderId },
-      data: {
-        status: nextOrderStatus,
-        ...(nextOrderStatus !== currentOrder.status ? {
-          statusHistory: {
+      const shipmentLines = validateShipmentItems(
+        currentOrder.orderItems,
+        input.stockLines.map(l => ({ orderItemId: l.orderItemId, quantity: l.quantity })),
+      );
+      await ensureLocalStockShipment(tx, input.orderId, shipmentLines);
+
+      const shipmentItemsCreate: Array<{ orderItemId: string; quantity: number; batchId?: string; batchNumber?: string; batchAllocations?: string }> = [];
+      for (const line of shipmentLines) {
+        const requested = requestedByItem.get(line.orderItemId)!;
+        const allocations = await shipOrderInventory(
+          tx, input.orderId, line.orderItemId, line.quantity, actor.id,
+          requested.batchId ? { batchId: requested.batchId, reason: '库内现货出库' } : { reason: '库内现货出库' },
+        );
+        shipmentItemsCreate.push({
+          orderItemId: line.orderItemId,
+          quantity: line.quantity,
+          ...(allocations.length === 1 ? { batchId: allocations[0].batchId, batchNumber: allocations[0].batchNumber } : {}),
+          ...(allocations.length ? { batchAllocations: JSON.stringify(allocations) } : {}),
+        });
+        const item = currentOrder.orderItems.find(x => x.id === line.orderItemId)!;
+        const shippedQty = item.shippedQty + line.quantity;
+        const updated = await tx.orderItem.updateMany({
+          where: { id: item.id, orderId: input.orderId, shippedQty: item.shippedQty },
+          data: { shippedQty, status: shippedQty === item.quantity ? 'shipped' : 'partially_shipped' },
+        });
+        if (updated.count !== 1) throw new BrainV2Error(409, 'BRAIN_V2_VERSION_CONFLICT');
+      }
+
+      const stockShipment = await tx.shipment.create({
+        data: {
+          orderId: input.orderId,
+          status: 'shipped',
+          method: 'logistics',
+          carrier: input.carrier,
+          trackingNumber: input.trackingNumber,
+          shippedAt: occurred,
+          createdBy: actor.id,
+          items: { create: shipmentItemsCreate },
+        },
+      });
+      stockShipmentId = stockShipment.id;
+
+      const newItems = await tx.orderItem.findMany({ where: { orderId: input.orderId }, select: { quantity: true, shippedQty: true } });
+      const nextOrderStatus = fulfillmentStatus(newItems);
+      await tx.order.update({
+        where: { id: input.orderId },
+        data: {
+          status: nextOrderStatus,
+          ...(nextOrderStatus !== currentOrder.status ? {
+            statusHistory: {
+              create: {
+                fromStatus: currentOrder.status,
+                toStatus: nextOrderStatus,
+                actorId: actor.id,
+                actorEmail: actor.email,
+                reason: 'shipment_created',
+              },
+            },
+          } : {}),
+          events: {
             create: {
-              fromStatus: currentOrder.status,
-              toStatus: nextOrderStatus,
+              type: 'shipment_created',
               actorId: actor.id,
               actorEmail: actor.email,
-              reason: 'shipment_created',
+              message: '库内现货已发出',
+              metadata: JSON.stringify({
+                shipmentId: stockShipment.id,
+                route: 'warehouse_stock',
+                reference: input.reference,
+                sha256: input.sha256,
+                items: shipmentLines,
+              }),
             },
           },
-        } : {}),
-        events: {
-          create: {
-            type: 'shipment_created',
-            actorId: actor.id,
-            actorEmail: actor.email,
-            message: '库内现货已发出',
-            metadata: JSON.stringify({
-              shipmentId: stockShipment.id,
-              route: 'warehouse_stock',
-              reference: input.reference,
-              sha256: input.sha256,
-              items: shipmentLines,
-            }),
-          },
         },
-      },
-    });
-    await tx.notification.create({
-      data: {
-        role: 'customer',
-        email: order.email,
-        type: 'shipping_notification',
-        title: '订单已发货',
-        content: [input.carrier, input.trackingNumber].join(' · '),
-        linkUrl: '/account/orders/' + input.orderId,
-        metadata: JSON.stringify({ orderId: input.orderId, shipmentId: stockShipment.id }),
-      },
-    });
-    if (isApiTrackingSupported(input.carrier, input.trackingNumber)) {
-      await ensureShipmentTracking(tx, {
-        orderId: input.orderId,
-        shipmentId: stockShipment.id,
-        direction: 'outbound',
-        carrier: input.carrier,
-        trackingNumber: input.trackingNumber,
-        checkPhoneLast4: normalizePhoneLast4(input.checkPhoneLast4 ?? null),
-        packageLabel: input.packageLabel ?? null,
-        shippedAt: occurred,
       });
+      if (!forwardedShipmentId) {
+        await tx.notification.create({
+          data: {
+            role: 'customer',
+            email: order.email,
+            type: 'shipping_notification',
+            title: '订单已发货',
+            content: [input.carrier, input.trackingNumber].join(' · '),
+            linkUrl: '/account/orders/' + input.orderId,
+            metadata: JSON.stringify({ orderId: input.orderId, shipmentId: stockShipment.id }),
+          },
+        });
+      }
+      if (isApiTrackingSupported(input.carrier, input.trackingNumber)) {
+        await ensureShipmentTracking(tx, {
+          orderId: input.orderId,
+          shipmentId: stockShipment.id,
+          direction: 'outbound',
+          carrier: input.carrier,
+          trackingNumber: input.trackingNumber,
+          checkPhoneLast4: normalizePhoneLast4(input.checkPhoneLast4 ?? null),
+          packageLabel: input.packageLabel ?? null,
+          shippedAt: occurred,
+        });
+      }
     }
   }
 
+  const shipmentId = forwardedShipmentId ?? stockShipmentId;
   const newVersion = await brainV2FulfillmentWarehouseVersion(tx, input.orderId);
   return {
     result: {
       action: input.action,
       subjectId: input.orderId,
       orderId: input.orderId,
-      ...(parcelId ? { parcelId } : {}),
+      ...(forwardedParcelId ? { parcelId: forwardedParcelId } : {}),
       ...(shipmentId ? { shipmentId } : {}),
+      ...(forwardedShipmentId ? { forwardedShipmentId } : {}),
+      ...(stockShipmentId ? { stockShipmentId } : {}),
       status: 'dispatched',
       newVersion,
     },
     before: { expectedVersion: currentVersion, orderStatus: order.status },
-    after: { parcelId: parcelId ?? null, shipmentId: shipmentId ?? null, carrier: input.carrier, trackingNumber: input.trackingNumber },
+    after: {
+      parcelId: forwardedParcelId ?? null,
+      shipmentId: shipmentId ?? null,
+      forwardedShipmentId: forwardedShipmentId ?? null,
+      stockShipmentId: stockShipmentId ?? null,
+      carrier: input.carrier,
+      trackingNumber: input.trackingNumber,
+    },
   };
 }
 
@@ -1618,8 +1698,13 @@ async function recordCashPosting(
   const auth = buildAdminAuthorization('finance.write', actor.id, identity.client.clientId, yubikeyAuthenticatorId);
   const normalizedTrace = bankTraceKey(input.bankTrace);
   const existingBank = initial.view.banks.find(b =>
-    b.sha256 === input.sha256 && b.bankTrace === normalizedTrace && b.availableCents >= input.amountCents,
+    b.sha256 === input.sha256
+    && b.bankTrace === normalizedTrace
+    && b.payer === input.payerName
+    && b.occurredAt === input.occurredAt
+    && b.availableCents >= input.amountCents,
   );
+  const priorCashIds = new Set(initial.view.cash.map(c => c.id));
 
   let currentView = initial.view;
   let bankReceiptId = existingBank?.id;
@@ -1671,10 +1756,16 @@ async function recordCashPosting(
   const allocSnapshot = jsonObject(allocEvent.detail);
   const allocOp = purchaseObject(allocSnapshot.operation);
   const afterSnapshot = await getFinanceSnapshotForBrainV2(tx, input.orderId);
-  const latestPosting = await tx.customerCashPosting.findFirst({
-    where: { orderId: input.orderId },
-    orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-  });
+  const createdCashIds = afterSnapshot.view.cash.filter(c => !priorCashIds.has(c.id)).map(c => c.id);
+  const latestPosting = createdCashIds.length
+    ? await tx.customerCashPosting.findFirst({
+        where: { orderId: input.orderId, id: { in: createdCashIds } },
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      })
+    : await tx.customerCashPosting.findFirst({
+        where: { orderId: input.orderId },
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      });
   if (!latestPosting) throw new BrainV2Error(409, 'BRAIN_V2_PURCHASE_REVIEW_REQUIRED');
 
   const releasedCents = Number(latestPosting.releasedCents);
@@ -1789,10 +1880,45 @@ async function recordSupplierInvoice(
   const invoiceEvent = await tx.financeEvent.findUniqueOrThrow({ where: { id: invoiceEventId }, select: { invoiceId: true } });
   const invoiceId = invoiceEvent.invoiceId!;
 
-  const afterInvoice = await financeWorkspace(tx, input.orderId);
+  const [afterInvoice, afterPurchaseWorkspace, poParcelLines] = await Promise.all([
+    financeWorkspace(tx, input.orderId),
+    purchaseWorkspace(tx, input.orderId),
+    tx.fulfillmentParcelLine.findMany({
+      where: {
+        purchaseOrderId: input.purchaseOrderId,
+        parcel: { orderId: input.orderId, status: { not: 'exception' } },
+      },
+      select: {
+        quantity: true,
+        receivedQuantity: true,
+        parcel: { select: { route: true } },
+      },
+    }),
+  ]);
   const updatedPo = afterInvoice.purchases.find(row => row.id === input.purchaseOrderId);
+  const workspacePo = afterPurchaseWorkspace.orders.find(row => row.id === input.purchaseOrderId);
+  const allOrderedDispatched = Boolean(
+    workspacePo
+    && !workspacePo.incidentSources.some(s => s.source?.kind === 'unshipped')
+    && poParcelLines.length > 0
+    && poParcelLines.every(pl => pl.parcel.route !== 'supplier_to_libereal' || pl.receivedQuantity >= pl.quantity),
+  );
+  const threeWayFullyReady = Boolean(
+    updatedPo
+    && canMatchSupplierFinance(updatedPo)
+    && updatedPo.agreedCents !== null
+    && updatedPo.agreedCents > 0
+    && updatedPo.invoicedCents === updatedPo.agreedCents
+    && updatedPo.paidCents === updatedPo.agreedCents
+    && updatedPo.disputedPaidCents === 0
+    && workspacePo
+    && workspacePo.commitmentState === 'ordinary'
+    && !workspacePo.openIncidentId
+    && workspacePo.paymentExceptions.length === 0
+    && allOrderedDispatched,
+  );
   let reconciled = Boolean(updatedPo?.reconciled);
-  if (updatedPo && canMatchSupplierFinance(updatedPo) && !updatedPo.reconciled) {
+  if (updatedPo && threeWayFullyReady && !updatedPo.reconciled) {
     identity.assertCurrent();
     await runFinanceStep(tx, {
       orderId: input.orderId,
@@ -1914,22 +2040,25 @@ async function recordCustomerInvoice(
   const invoiceEvent = await tx.financeEvent.findUniqueOrThrow({ where: { id: invoiceEventId }, select: { invoiceId: true } });
   const invoiceId = invoiceEvent.invoiceId!;
 
-  const orderRow = await tx.order.findUniqueOrThrow({
-    where: { id: input.orderId },
-    select: { email: true, customerId: true },
-  });
-  await tx.notification.create({
-    data: {
-      userId: orderRow.customerId,
-      email: orderRow.email,
-      role: 'customer',
-      type: 'invoice_issued',
-      title: '电子发票已开具',
-      content: `订单 ${input.orderId} 电子发票（号码 ${input.number}）已开具，请在订单详情页下载查看。`,
-      linkUrl: `/account/orders/${input.orderId}`,
-      metadata: JSON.stringify({ orderId: input.orderId, invoiceId, invoiceNumber: input.number }),
-    },
-  });
+  const fileReady = hasEncryptedInvoiceFile(input.sha256);
+  if (fileReady.exists) {
+    const orderRow = await tx.order.findUniqueOrThrow({
+      where: { id: input.orderId },
+      select: { email: true, customerId: true },
+    });
+    await tx.notification.create({
+      data: {
+        userId: orderRow.customerId,
+        email: orderRow.email,
+        role: 'customer',
+        type: 'invoice_issued',
+        title: '电子发票已开具',
+        content: `订单 ${input.orderId} 电子发票（号码 ${input.number}）已开具，请在订单详情页下载查看。`,
+        linkUrl: `/account/orders/${input.orderId}`,
+        metadata: JSON.stringify({ orderId: input.orderId, invoiceId, invoiceNumber: input.number }),
+      },
+    });
+  }
 
   const afterSnapshot = await getFinanceSnapshotForBrainV2(tx, input.orderId);
   return {
@@ -2129,7 +2258,18 @@ async function executeAfterSaleAction(
     }
     case 'after_sale.approve_refund': {
       let state = saleCase.customerState;
-      if (state !== 'awaiting_refund' && state !== 'refund_prepared') {
+      if (state === 'awaiting_refund' || state === 'refund_prepared') {
+        const fullCase = await tx.afterSaleCase.findUniqueOrThrow({ where: { id: saleCase.id }, include: afterSaleCaseInclude });
+        const existingTerms = refundTerms(fullCase);
+        if (
+          (input.amountCents !== undefined && input.amountCents !== existingTerms.amountCents)
+          || (input.recipient !== undefined && input.recipient !== existingTerms.recipient)
+          || (input.destination !== undefined && input.destination !== existingTerms.destination)
+          || (input.method !== undefined && input.method !== existingTerms.method)
+        ) {
+          throw new BrainV2Error(409, 'BRAIN_V2_PURCHASE_REVIEW_REQUIRED');
+        }
+      } else {
         if (input.amountCents === undefined) {
           throw new BrainV2Error(400, 'INVALID_BRAIN_V2_REQUEST');
         }
@@ -2248,7 +2388,7 @@ async function adjustOrderAmount(
   await brainV2OrderBounds(tx, input.orderId);
   const order = await tx.order.findUnique({ where: { id: input.orderId }, select: { id: true, total: true, status: true, archivedAt: true } });
   if (!order) throw new BrainV2Error(404, 'ORDER_NOT_FOUND');
-  if (order.archivedAt) throw new BrainV2Error(409, 'BRAIN_V2_ORDER_LOCKED');
+  if (order.archivedAt || order.status !== 'pending') throw new BrainV2Error(409, 'BRAIN_V2_ORDER_LOCKED');
 
   const current = await brainV2OrderAcceptance(tx, input.orderId);
   version(current.expectedVersion, input.expectedVersion);

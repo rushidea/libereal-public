@@ -130,7 +130,7 @@ function configureTier3V2(overrides?: {
   targets?: string[];
   allowedRegions?: Array<'cn' | 'intl'>;
 }) {
-  configureV2({ targets: overrides?.targets ?? [fixture.orderId, 'ORD-20261101-002', 'ORD-20261101-STOCK'] });
+  configureV2({ targets: overrides?.targets ?? [fixture.orderId, 'ORD-20261101-002', 'ORD-20261101-STOCK', 'ORD-20261101-MIXED'] });
   const raw = JSON.parse(process.env.LIBEREAL_HARNESS_TOOLS_CONFIG!);
   const execClient = raw.clients.find((c: { clientId: string }) => c.clientId === 'synthetic-brain-v2-execute');
   const readClient = raw.clients.find((c: { clientId: string }) => c.clientId === 'synthetic-brain-v2-read');
@@ -191,10 +191,52 @@ async function tier3WithYubiKey(body: Record<string, unknown>, expectedStatus = 
   return execV2({ ...body, yubikeyAssertion: assertion }, expectedStatus);
 }
 
+function makeMinimalValidOfdBuffer(xmlBody = '<ofd:OFD xmlns:ofd="http://www.ofdspec.org/2016"><ofd:DocBody><ofd:DocInfo><ofd:DocID>TEST-OFD-01</ofd:DocID></ofd:DocInfo></ofd:DocBody></ofd:OFD>'): Buffer {
+  const nameBuf = Buffer.from('OFD.xml', 'utf8');
+  const dataBuf = Buffer.from(xmlBody, 'utf8');
+  const crc = (() => {
+    let c = 0xffffffff;
+    for (const byte of dataBuf) {
+      c ^= byte;
+      for (let i = 0; i < 8; i++) c = (c >>> 1) ^ (c & 1 ? 0xedb88320 : 0);
+    }
+    return (c ^ 0xffffffff) >>> 0;
+  })();
+  const local = Buffer.alloc(30 + nameBuf.length + dataBuf.length);
+  local.writeUInt32LE(0x04034b50, 0);
+  local.writeUInt16LE(20, 4);
+  local.writeUInt32LE(crc, 14);
+  local.writeUInt32LE(dataBuf.length, 18);
+  local.writeUInt32LE(dataBuf.length, 22);
+  local.writeUInt16LE(nameBuf.length, 26);
+  nameBuf.copy(local, 30);
+  dataBuf.copy(local, 30 + nameBuf.length);
+
+  const central = Buffer.alloc(46 + nameBuf.length);
+  central.writeUInt32LE(0x02014b50, 0);
+  central.writeUInt16LE(20, 4);
+  central.writeUInt16LE(20, 6);
+  central.writeUInt32LE(crc, 16);
+  central.writeUInt32LE(dataBuf.length, 20);
+  central.writeUInt32LE(dataBuf.length, 24);
+  central.writeUInt16LE(nameBuf.length, 28);
+  central.writeUInt32LE(0, 42);
+  nameBuf.copy(central, 46);
+
+  const eocd = Buffer.alloc(22);
+  eocd.writeUInt32LE(0x06054b50, 0);
+  eocd.writeUInt16LE(1, 8);
+  eocd.writeUInt16LE(1, 10);
+  eocd.writeUInt32LE(central.length, 12);
+  eocd.writeUInt32LE(local.length, 16);
+  return Buffer.concat([local, central, eocd]);
+}
+
 async function setupQuotedAndAcceptedOrder(options?: {
   deliveryRoute?: 'supplier_to_libereal' | 'supplier_to_customer';
   paymentMethod?: string;
   orderId?: string;
+  skipAccept?: boolean;
 }) {
   const orderId = options?.orderId ?? fixture.orderId;
   const written = await seedWrittenV2Offer();
@@ -225,12 +267,14 @@ async function setupQuotedAndAcceptedOrder(options?: {
     await prisma.order.update({ where: { id: orderId }, data: { paymentMethod: options.paymentMethod } });
   }
   const initialOrder = await readV2Order(orderId);
-  await execV2({
-    action: 'order.accept',
-    orderId,
-    idempotencyKey: `accept-${orderId}`,
-    expectedVersion: initialOrder.data.expectedVersion,
-  }, 200);
+  if (!options?.skipAccept) {
+    await execV2({
+      action: 'order.accept',
+      orderId,
+      idempotencyKey: `accept-${orderId}`,
+      expectedVersion: initialOrder.data.expectedVersion,
+    }, 200);
+  }
 
   return { orderId, written, orderAfterAccept: await readV2Order(orderId) };
 }
@@ -473,15 +517,16 @@ describe('Harness Stage 1B-4A: Tier-3 YubiKey, Finance, Warehouse & After-Sale',
     }, 200);
     const draftPoId = createdPo.data.purchaseOrderId as string;
 
-    // set_delivery_route updates draft PO line in place without detaching
+    // set_delivery_route updates draft PO line in place without detaching, accepting line or workspace expectedVersion
     const afterCreate = await readV2Order();
+    const routeActionVersion = afterCreate.data.availableActions.find((a: { action: string }) => a.action === 'purchase.set_delivery_route')?.expectedVersion;
     const switchedRoute = await execV2({
       action: 'purchase.set_delivery_route',
       orderId: fixture.orderId,
       orderItemId: itemLine.item.id,
       deliveryRoute: 'supplier_to_customer',
       idempotencyKey: 'set-route-1',
-      expectedVersion: afterCreate.data.lines.rows[0].expectedVersion,
+      expectedVersion: routeActionVersion,
     }, 200);
     expect(switchedRoute.data.purchaseOrderId).toBe(draftPoId);
     expect(switchedRoute.data.deliveryRoute).toBe('supplier_to_customer');
@@ -496,6 +541,9 @@ describe('Harness Stage 1B-4A: Tier-3 YubiKey, Finance, Warehouse & After-Sale',
       idempotencyKey: 'set-route-2',
       expectedVersion: afterSwitch1.data.lines.rows[0].expectedVersion,
     }, 200);
+    expect(afterSwitch1.data.payment.isPostDelivery).toBe(true);
+    expect(afterSwitch1.data.procurement.purchaseOrders.rows[0].supplierName).toBe(fixture.company);
+    expect(afterSwitch1.data.procurement.purchaseOrders.rows[0].isMonthlyCredit).toBe(false);
 
     // confirm_and_pay REJECTS bank transfer time earlier than customer order acceptance time
     const beforeAcceptanceIso = new Date(Date.now() - 86_400_000).toISOString();
@@ -671,6 +719,7 @@ describe('Harness Stage 1B-4A: Tier-3 YubiKey, Finance, Warehouse & After-Sale',
       },
     });
     const o2Read = await readV2Order(order2Id);
+    // Verify supplierExpectedVersion on no-PO purchase.approve / confirm_and_pay line overrides is validated (409 on stale)
     await execV2({
       action: 'order.accept',
       orderId: order2Id,
@@ -691,6 +740,21 @@ describe('Harness Stage 1B-4A: Tier-3 YubiKey, Finance, Warehouse & After-Sale',
       expectedVersion: o2Accepted.data.financeExpectedVersion,
     }, 200);
     const o2Funded = await readV2Order(order2Id);
+    const staleSupRes = await tier3WithYubiKey({
+      action: 'purchase.approve',
+      orderId: order2Id,
+      lines: [{
+        orderItemId: order2ItemId,
+        deliveryRoute: 'supplier_to_libereal',
+        supplierContactId: fixture.contactId,
+        supplierExpectedVersion: '0000000000000000000000000000000000000000000000000000000000000000',
+        channel: 'email',
+        terms: { ...poTerms, paymentTerms: '不支持月结，须全额预付' },
+      }],
+      idempotencyKey: 'approve-stale-sup-ord2',
+      expectedVersion: o2Funded.data.availableActions.find((a: { action: string }) => a.action === 'purchase.approve').expectedVersion,
+    }, 409);
+    expect(staleSupRes.code).toBe('BRAIN_V2_VERSION_CONFLICT');
     await execV2({
       action: 'purchase.create_order',
       orderId: order2Id,
@@ -856,10 +920,33 @@ describe('Harness Stage 1B-4A: Tier-3 YubiKey, Finance, Warehouse & After-Sale',
     expect(inbound.data.status).toBe('received');
     expect(inbound.data.parcelId).toBe(parcel.id);
 
-    // Supplier invoice L2 auto-reconciles via 3-way match (PO + receipt + payment)
+    // Partial supplier invoice (1000 / 5000) MUST NOT mark reconciled=true; full remainder makes it reconciled=true
     const beforeSupInv = await readV2Order();
     const receiptRow = beforeSupInv.data.fulfillment.receipts.rows[0];
     expect(receiptRow.availableQuantity).toBe(2);
+    expect(beforeSupInv.data.finance.purchases[0]?.pendingInvoiceCents).toBe(5000);
+
+    const supInvPartial = await execV2({
+      action: 'finance.record_supplier_invoice',
+      orderId: fixture.orderId,
+      purchaseOrderId: poId,
+      number: 'SUP-INV-3A-PARTIAL',
+      issuer: fixture.company,
+      recipient: 'Libereal Lab Supplies',
+      grossCents: 1000,
+      amountCents: 1000,
+      issuedAt: new Date().toISOString(),
+      reference: 'SUP-INV-REF-3A-P1',
+      sha256: sha256Hex('sup-inv-3a-p1'),
+      idempotencyKey: 'sup-inv-3a-p1',
+      expectedVersion: beforeSupInv.data.financeExpectedVersion,
+    }, 200);
+    expect(supInvPartial.data.status).toBe('recorded');
+    expect(supInvPartial.data.reconciled).toBe(false);
+
+    const afterPartialInv = await readV2Order();
+    expect(afterPartialInv.data.finance.purchases[0]?.pendingInvoiceCents).toBe(4000);
+    expect(afterPartialInv.data.finance.invoiceAllocations.rows[0]?.side).toBe('supplier');
 
     const supInv = await execV2({
       action: 'finance.record_supplier_invoice',
@@ -868,13 +955,13 @@ describe('Harness Stage 1B-4A: Tier-3 YubiKey, Finance, Warehouse & After-Sale',
       number: 'SUP-INV-3A-001',
       issuer: fixture.company,
       recipient: 'Libereal Lab Supplies',
-      grossCents: 5000,
-      amountCents: 5000,
+      grossCents: 4000,
+      amountCents: 4000,
       issuedAt: new Date().toISOString(),
       reference: 'SUP-INV-REF-3A',
       sha256: sha256Hex('sup-inv-3a'),
       idempotencyKey: 'sup-inv-3a',
-      expectedVersion: beforeSupInv.data.financeExpectedVersion,
+      expectedVersion: afterPartialInv.data.financeExpectedVersion,
     }, 200);
     expect(supInv.data.status).toBe('recorded');
     expect(supInv.data.reconciled).toBe(true);
@@ -993,7 +1080,7 @@ describe('Harness Stage 1B-4A: Tier-3 YubiKey, Finance, Warehouse & After-Sale',
     expect(updatedBatch.quantity).toBe(8);
   });
 
-  it('handles Stage 4A encrypted customer invoice upload/download (PDF+OFD), customer 403/404 guards, after-sale workflow, and pre-shipment order.adjust_amount', async () => {
+  it('handles Stage 4A encrypted customer invoice upload/download (PDF+OFD), deferred notification until upload, customer 403/404 guards, after-sale workflow, and pre-acceptance order.adjust_amount', async () => {
     const stockAcc = await prisma.inventoryAccount.create({
       data: {
         productId: fixture.productId,
@@ -1007,7 +1094,7 @@ describe('Harness Stage 1B-4A: Tier-3 YubiKey, Finance, Warehouse & After-Sale',
     await prisma.inventoryBatch.create({
       data: { inventoryAccountId: stockAcc.id, batchNumber: 'BATCH-LOCK-4A', quantity: 5, reservedQuantity: 0 },
     });
-    const { orderAfterAccept } = await setupQuotedAndAcceptedOrder();
+    const { orderAfterAccept: orderPending } = await setupQuotedAndAcceptedOrder({ skipAccept: true });
     const orgRole = await prisma.organizationRole.create({
       data: {
         organizationId: fixture.organizationId,
@@ -1025,7 +1112,7 @@ describe('Harness Stage 1B-4A: Tier-3 YubiKey, Finance, Warehouse & After-Sale',
       },
     });
 
-    // Pre-shipment Tier-3 order.adjust_amount create & delete
+    // Pending-stage Tier-3 order.adjust_amount create & delete (BEFORE order.accept)
     const adjCreated = await tier3WithYubiKey({
       action: 'order.adjust_amount',
       orderId: fixture.orderId,
@@ -1033,9 +1120,9 @@ describe('Harness Stage 1B-4A: Tier-3 YubiKey, Finance, Warehouse & After-Sale',
       type: 'discount',
       label: '实验耗材特批减免',
       amountCents: -1000,
-      reason: 'Tier-3 pre-shipment adjustment',
+      reason: 'Tier-3 pending adjustment',
       idempotencyKey: 'adjust-create-1',
-      expectedVersion: orderAfterAccept.data.expectedVersion,
+      expectedVersion: orderPending.data.expectedVersion,
     }, 200);
     expect(adjCreated.data.riskTier).toBe(3);
     expect(adjCreated.data.status).toBe('adjusted');
@@ -1053,6 +1140,27 @@ describe('Harness Stage 1B-4A: Tier-3 YubiKey, Finance, Warehouse & After-Sale',
       expectedVersion: afterAdjCreate.data.expectedVersion,
     }, 200);
     expect(adjDeleted.data.totalCents).toBe(20000);
+
+    // Accept order, then verify order.adjust_amount is LOCKED (409) after acceptance
+    const preAcceptRead = await readV2Order();
+    await execV2({
+      action: 'order.accept',
+      orderId: fixture.orderId,
+      idempotencyKey: `accept-after-adj-${fixture.orderId}`,
+      expectedVersion: preAcceptRead.data.expectedVersion,
+    }, 200);
+    const orderAfterAccept = await readV2Order();
+    const adjAfterAccept = await tier3WithYubiKey({
+      action: 'order.adjust_amount',
+      orderId: fixture.orderId,
+      op: 'create',
+      type: 'discount',
+      label: 'Accepted order cannot adjust',
+      amountCents: -500,
+      idempotencyKey: 'adjust-after-accept-blocked',
+      expectedVersion: orderAfterAccept.data.expectedVersion,
+    }, 409);
+    expect(adjAfterAccept.code).toBe('BRAIN_V2_ORDER_LOCKED');
 
     // Post customer cash + record customer invoice (Tier-3 YubiKey)
     const beforeCash = await readV2Order();
@@ -1090,6 +1198,8 @@ describe('Harness Stage 1B-4A: Tier-3 YubiKey, Finance, Warehouse & After-Sale',
     expect(custInv.data.status).toBe('recorded');
     expect(custInv.data.riskTier).toBe(3);
     const invoiceId = custInv.data.invoiceId as string;
+    // Notification MUST be deferred until the encrypted file is uploaded
+    expect(await prisma.notification.count({ where: { type: 'invoice_issued' } })).toBe(0);
 
     // Upload validation: dangerous PDF script rejected, wrong hash -> 409, valid PDF -> 200 encrypted
     const jsPdf = Buffer.from('%PDF-1.7\n/JavaScript (app.alert(1))\n%%EOF', 'utf8');
@@ -1129,6 +1239,21 @@ describe('Harness Stage 1B-4A: Tier-3 YubiKey, Finance, Warehouse & After-Sale',
     expect(uploaded.tool).toBe('upload-invoice');
     expect(uploaded.data.stored).toBe(true);
     expect(uploaded.data.sha256).toBe(pdfSha256);
+    expect(await prisma.notification.count({ where: { type: 'invoice_issued' } })).toBe(1);
+
+    // Idempotent re-upload returns alreadyStored=true and does NOT create duplicate notification or audit logs
+    const reuploaded = await parseJson(
+      await uploadInvoicePOST(
+        v2Request(`invoices/${invoiceId}/upload`, {
+          credential: 'execute',
+          body: { orderId: fixture.orderId, ext: 'pdf', contentBase64: pdfBytes.toString('base64') },
+        }),
+        { params: Promise.resolve({ invoiceId }) },
+      ),
+      200,
+    );
+    expect(reuploaded.data.alreadyStored).toBe(true);
+    expect(await prisma.notification.count({ where: { type: 'invoice_issued' } })).toBe(1);
 
     // Verify encrypted bytes on disk are ciphertext (not plaintext PDF magic)
     const encFile = path.join(tmpInvoiceDir, `${pdfSha256}.pdf.enc`);
@@ -1198,8 +1323,19 @@ describe('Harness Stage 1B-4A: Tier-3 YubiKey, Finance, Warehouse & After-Sale',
     );
     expect(missing.status).toBe(404);
 
-    // Also test OFD encrypted invoice upload & customer download
-    const ofdBytes = Buffer.concat([Buffer.from([0x50, 0x4b, 0x03, 0x04]), Buffer.from('synthetic-ofd-payload-for-test')]);
+    // Also test OFD encrypted invoice upload (structural EOCD + OFD.xml check) & customer download
+    const fakeOfd = Buffer.concat([Buffer.from([0x50, 0x4b, 0x03, 0x04]), Buffer.from('not-a-valid-ofd-archive')]);
+    await parseJson(
+      await uploadInvoicePOST(
+        v2Request(`invoices/${invoiceId}/upload`, {
+          credential: 'execute',
+          body: { orderId: fixture.orderId, ext: 'ofd', contentBase64: fakeOfd.toString('base64') },
+        }),
+        { params: Promise.resolve({ invoiceId }) },
+      ),
+      400,
+    );
+    const ofdBytes = makeMinimalValidOfdBuffer();
     const ofdSha256 = createHash('sha256').update(ofdBytes).digest('hex');
     const beforeOfdInv = await readV2Order();
     const custOfd = await tier3WithYubiKey({
@@ -1236,19 +1372,47 @@ describe('Harness Stage 1B-4A: Tier-3 YubiKey, Finance, Warehouse & After-Sale',
     expect(ofdDownload.headers.get('content-type')).toBe('application/ofd');
     expect(Buffer.from(await ofdDownload.arrayBuffer())).toEqual(ofdBytes);
 
-    // Dispatch from stock so order becomes shipped & order.adjust_amount locks
+    // Dispatch 1 unit from stock first, check duplicate business evidence -> 409, then ship second unit
     const beforeShip = await readV2Order();
     await execV2({
       action: 'fulfillment.dispatch_from_warehouse',
       orderId: fixture.orderId,
-      stockLines: [{ orderItemId: fixture.orderItemId, quantity: 2 }],
+      stockLines: [{ orderItemId: fixture.orderItemId, quantity: 1 }],
       carrier: 'SF Express',
-      trackingNumber: 'SF-4A-SHIP',
+      trackingNumber: 'SF-4A-SHIP-1',
       occurredAt: new Date().toISOString(),
       reference: 'SHIP-4A',
       sha256: sha256Hex('ship-4a'),
       idempotencyKey: 'ship-4a',
       expectedVersion: beforeShip.data.fulfillmentWarehouseVersion,
+    }, 200);
+
+    const afterFirstStockShip = await readV2Order();
+    const dupStockRes = await execV2({
+      action: 'fulfillment.dispatch_from_warehouse',
+      orderId: fixture.orderId,
+      stockLines: [{ orderItemId: fixture.orderItemId, quantity: 1 }],
+      carrier: 'JD Express',
+      trackingNumber: 'JD-CONFLICT-4A',
+      occurredAt: new Date().toISOString(),
+      reference: 'SHIP-4A-DUP',
+      sha256: sha256Hex('ship-4a'),
+      idempotencyKey: 'ship-4a-conflict-evidence',
+      expectedVersion: afterFirstStockShip.data.fulfillmentWarehouseVersion,
+    }, 409);
+    expect(dupStockRes.code).toBe('BRAIN_V2_DUPLICATE_DISPATCH_EVIDENCE');
+
+    await execV2({
+      action: 'fulfillment.dispatch_from_warehouse',
+      orderId: fixture.orderId,
+      stockLines: [{ orderItemId: fixture.orderItemId, quantity: 1 }],
+      carrier: 'SF Express',
+      trackingNumber: 'SF-4A-SHIP-2',
+      occurredAt: new Date().toISOString(),
+      reference: 'SHIP-4A-2',
+      sha256: sha256Hex('ship-4a-2'),
+      idempotencyKey: 'ship-4a-2',
+      expectedVersion: afterFirstStockShip.data.fulfillmentWarehouseVersion,
     }, 200);
 
     const lockedOrder = await readV2Order();
@@ -1262,7 +1426,7 @@ describe('Harness Stage 1B-4A: Tier-3 YubiKey, Finance, Warehouse & After-Sale',
       idempotencyKey: 'adjust-after-ship',
       expectedVersion: lockedOrder.data.expectedVersion,
     }, 409);
-    expect(adjLocked.code).toBe('ORDER_AMOUNT_LOCKED');
+    expect(adjLocked.code).toBe('BRAIN_V2_ORDER_LOCKED');
 
     // After-sale workflow: seed AfterSaleCase -> claim -> technical review -> Tier-3 approve_refund -> close_case
     const saleCase = await prisma.afterSaleCase.create({
@@ -1394,5 +1558,414 @@ describe('Harness Stage 1B-4A: Tier-3 YubiKey, Finance, Warehouse & After-Sale',
       expectedVersion: readyCaseRow.expectedVersion,
     }, 200);
     expect(closed.data.status).toBe('closed');
+  });
+
+  it('dispatches mixed forwardedLines + stockLines with separate shipmentIds & single notification, and rejects mismatched after_sale.approve_refund agreement', async () => {
+    const stockBrand = await prisma.brand.create({
+      data: { id: 'synthetic-mixed-stock-brand', name: 'Synthetic Mixed Stock Brand', defaultDiscountRate: 1 },
+    });
+    const stockProduct = await prisma.product.create({
+      data: {
+        id: 'synthetic-mixed-stock-product',
+        brandRecordId: stockBrand.id,
+        brand: stockBrand.name,
+        catalogNumber: 'SYNTH-MIX-STOCK-1',
+        name: 'Synthetic Mixed Stock Item',
+        category: 'Synthetic materials',
+        price: 100,
+        originalPrice: 100,
+        costPrice: 25,
+        stockQuantity: 10,
+      },
+    });
+    const stockAccount = await prisma.inventoryAccount.create({
+      data: {
+        productId: stockProduct.id,
+        stockMode: 'own_only',
+        supplierStatus: 'out_of_stock',
+        actualQuantity: 10,
+        availableQuantity: 10,
+        reservedQuantity: 0,
+      },
+    });
+    const batch = await prisma.inventoryBatch.create({
+      data: { inventoryAccountId: stockAccount.id, batchNumber: 'BATCH-MIXED-1', quantity: 10, reservedQuantity: 0 },
+    });
+
+    // Use ORD-20261101-MIXED containing both stockProduct (qty=1) and fixture product (qty=1)
+    const mixedOrderId = 'ORD-20261101-MIXED';
+    const mixedInquiryId = 'INQ-SYNTHV2-2';
+    const mixedInquiryItemId = 'synthetic-inquiry-line-mix-2';
+    const mixedFwdItemId = 'mixed-fwd-item-1';
+    const mixedStockItemId = 'mixed-stock-item-1';
+    await prisma.brand.update({
+      where: { id: fixture.brandId },
+      data: { defaultDiscountRate: 1, supplierQuoteRequiredAbove: 50 },
+    });
+    await prisma.inquiry.create({
+      data: {
+        id: mixedInquiryId,
+        userId: fixture.customer.id,
+        email: fixture.customer.email,
+        name: fixture.customer.name,
+        phone: '010-5550123',
+        institution: fixture.institution,
+        department: fixture.group,
+        organizationId: fixture.organizationId,
+        ownerScope: 'organization',
+        notes: 'Mixed warehouse + drop-ship order inquiry',
+        subtotal: 200,
+        inquiryItems: {
+          create: [
+            {
+              id: mixedInquiryItemId,
+              position: 0,
+              productId: fixture.productId,
+              catalogNumber: fixture.catalogNumber,
+              name: fixture.product,
+              quantity: 1,
+              unitPrice: 100,
+              lineTotal: 100,
+              available: true,
+              metadata: JSON.stringify({ brand: fixture.brand }),
+            },
+            {
+              id: 'synthetic-inquiry-line-mix-stock',
+              position: 1,
+              productId: stockProduct.id,
+              catalogNumber: stockProduct.catalogNumber,
+              name: stockProduct.name,
+              quantity: 1,
+              unitPrice: 100,
+              lineTotal: 100,
+              available: true,
+              metadata: JSON.stringify({ brand: stockBrand.name }),
+            },
+          ],
+        },
+      },
+    });
+    await prisma.$transaction(async (tx) => {
+      const prepared = await prepareSupplierQuoteReview(tx, {
+        inquiryId: mixedInquiryId,
+        inquiryItemId: mixedInquiryItemId,
+        actor: fixture.actor,
+      });
+      await recordSupplierQuoteReply(tx, {
+        inquiryId: mixedInquiryId,
+        reviewId: prepared.reviewId,
+        requestHash: prepared.requestHash,
+        actor: fixture.actor,
+        reply: {
+          supplier: fixture.company,
+          channel: 'email',
+          reference: 'SYNTH-WRITTEN-OFFER-MIX',
+          supplierUnitPrice: 25,
+          customerUnitPrice: prepared.scope.customerPricing.finalPrice,
+          currency: 'CNY',
+          taxBasis: 'included',
+          leadTime: 'Three days',
+          validUntil: new Date(Date.now() + 7 * 86_400_000).toISOString(),
+          conditions: 'Synthetic mixed supplier offer',
+          customerConditions: 'Synthetic agreed packaging mix',
+        },
+      });
+    });
+    const { GET: readInquiryGET } = await import('@/app/api/internal/harness/v2/read/inquiries/[id]/route');
+    const iqBeforeMix = await parseJson(
+      await readInquiryGET(v2Request(`read/inquiries/${mixedInquiryId}`), { params: Promise.resolve({ id: mixedInquiryId }) }),
+      200,
+    );
+    await execV2({
+      action: 'inquiry.publish_quote',
+      inquiryId: mixedInquiryId,
+      idempotencyKey: 'quote-mix-2',
+      expectedVersion: iqBeforeMix.data.expectedVersion,
+    }, 200);
+
+    const suppliers = await parseJson(await readSuppliersGET(v2Request('read/suppliers?brandId=' + fixture.brandId)), 200);
+    const supplier = suppliers.data.contacts.rows.find((s: { id: string }) => s.id === fixture.contactId);
+    const quote = await prisma.quote.findFirstOrThrow({
+      where: { inquiryId: mixedInquiryId },
+      orderBy: { version: 'desc' },
+      include: { items: { orderBy: { position: 'asc' } } },
+    });
+    const qItem0 = quote.items[0]!;
+    const qItem1 = quote.items[1]!;
+    await prisma.order.create({
+      data: {
+        id: mixedOrderId,
+        customerId: fixture.customer.id,
+        email: fixture.customer.email,
+        status: 'pending',
+        paymentMethod: 'bank_transfer',
+        subtotal: 200,
+        total: 200,
+        inquiryId: mixedInquiryId,
+        organizationId: fixture.organizationId,
+        ownerScope: 'organization',
+        addressSnapshot: { create: { name: fixture.customer.name, phone: '010-5550123', address: 'Lab Mix', institution: fixture.institution } },
+        orderItems: {
+          create: [
+            {
+              id: mixedFwdItemId,
+              position: 0,
+              productId: fixture.productId,
+              catalogNumber: fixture.catalogNumber,
+              name: fixture.product,
+              brand: fixture.brand,
+              unitPrice: qItem0.unitPrice,
+              quantity: 1,
+              pricingSnapshot: qItem0.pricingSnapshot,
+              leadTime: qItem0.leadTime,
+              metadata: qItem0.metadata,
+            },
+            {
+              id: mixedStockItemId,
+              position: 1,
+              productId: stockProduct.id,
+              catalogNumber: stockProduct.catalogNumber,
+              name: stockProduct.name,
+              brand: stockBrand.name,
+              unitPrice: qItem1.unitPrice,
+              quantity: 1,
+              pricingSnapshot: qItem1.pricingSnapshot,
+              leadTime: qItem1.leadTime,
+              metadata: qItem1.metadata,
+            },
+          ],
+        },
+      },
+    });
+    // Accept via direct quote link with 1 unit ordered on both items and accept order
+    const mixQuote = quote;
+    await prisma.quote.update({
+      where: { id: mixQuote.id },
+      data: {
+        status: 'accepted',
+        acceptedAt: new Date(),
+        confirmations: {
+          create: {
+            action: 'accept',
+            userId: fixture.customer.id,
+            email: fixture.customer.email,
+            details: JSON.stringify({
+              orderId: mixedOrderId,
+              items: [
+                { quoteItemId: qItem0.id, orderedQuantity: 1 },
+                { quoteItemId: qItem1.id, orderedQuantity: 1 },
+              ],
+            }),
+          },
+        },
+      },
+    });
+    await execV2({
+      action: 'order.accept',
+      orderId: mixedOrderId,
+      idempotencyKey: 'accept-mixed-order',
+      expectedVersion: (await readV2Order(mixedOrderId)).data.expectedVersion,
+    }, 200);
+    await tier3WithYubiKey({
+      action: 'finance.record_cash_posting',
+      orderId: mixedOrderId,
+      amountCents: 20000,
+      payerName: fixture.institution,
+      bankTrace: 'TRACE-MIX-PAY',
+      occurredAt: new Date().toISOString(),
+      reference: 'BANK-MIX-PAY',
+      sha256: sha256Hex('bank-mix-pay'),
+      idempotencyKey: 'cash-mix-order',
+      expectedVersion: (await readV2Order(mixedOrderId)).data.financeExpectedVersion,
+    }, 200);
+    const createdMixPo = await execV2({
+      action: 'purchase.create_order',
+      orderId: mixedOrderId,
+      orderItemId: mixedFwdItemId,
+      supplierContactId: fixture.contactId,
+      supplierExpectedVersion: supplier.expectedVersion,
+      channel: 'email',
+      terms: {
+        payee: fixture.company,
+        paymentTerms: 'Prepay before dispatch',
+        freightTerms: 'Included',
+        settlementReference: 'SYNTH-SETTLEMENT-MIX',
+        settlementSha256: sha256Hex('settlement-mix'),
+        coordinationReference: 'SYNTH-COORD-MIX',
+        leadTimeAssessment: 'within_agreement',
+        deliveryRoute: 'supplier_to_libereal',
+      },
+      idempotencyKey: 'create-po-mix',
+      expectedVersion: (await readV2Order(mixedOrderId)).data.lines.rows[0].expectedVersion,
+    }, 200);
+    const mixPoId = createdMixPo.data.purchaseOrderId as string;
+    await tier3WithYubiKey({
+      action: 'purchase.confirm_and_pay',
+      orderId: mixedOrderId,
+      purchaseOrderId: mixPoId,
+      payment: {
+        amountCents: 2500,
+        payee: fixture.company,
+        bankTrace: 'TRACE-MIX-SUP',
+        occurredAt: new Date().toISOString(),
+        reference: 'PAY-MIX-SUP',
+        referenceSha256: sha256Hex('pay-mix-sup'),
+      },
+      idempotencyKey: 'pay-mix-sup',
+      expectedVersion: (await readV2Order(mixedOrderId)).data.procurement.purchaseOrders.rows[0].version,
+    }, 200);
+    await execV2({
+      action: 'purchase.register_order',
+      orderId: mixedOrderId,
+      purchaseOrderId: mixPoId,
+      reference: 'REG-MIX-SUP',
+      referenceSha256: sha256Hex('reg-mix-sup'),
+      occurredAt: new Date().toISOString(),
+      idempotencyKey: 'reg-mix-sup',
+      expectedVersion: (await readV2Order(mixedOrderId)).data.procurement.purchaseOrders.rows[0].version,
+    }, 200);
+    const beforeSupDispMix = await readV2Order(mixedOrderId);
+    const supDispAct = beforeSupDispMix.data.availableActions.find((a: { action: string }) => a.action === 'fulfillment.record_dispatch');
+    await execV2({
+      action: 'fulfillment.record_dispatch',
+      orderId: mixedOrderId,
+      route: 'supplier_to_libereal',
+      lines: [{ purchaseOrderId: mixPoId, orderItemId: mixedFwdItemId, quantity: 1 }],
+      carrier: 'SF Express',
+      trackingNumber: 'SF-MIX-IN-01',
+      occurredAt: new Date().toISOString(),
+      reference: 'IN-MIX-01',
+      sha256: sha256Hex('in-mix-01'),
+      idempotencyKey: 'sup-disp-mix',
+      expectedVersion: supDispAct.expectedVersion,
+    }, 200);
+    const afterDispMix = await readV2Order(mixedOrderId);
+    const mixParcel = afterDispMix.data.fulfillment.parcels.rows[0];
+    const mixParcelLine = afterDispMix.data.fulfillment.parcelLines.rows[0];
+    await execV2({
+      action: 'fulfillment.confirm_inbound_receipt',
+      orderId: mixedOrderId,
+      parcelId: mixParcel.id,
+      lines: [{
+        parcelLineId: mixParcelLine.id,
+        quantity: 1,
+        batchNumber: 'BATCH-MIX-FWD',
+        productId: fixture.productId,
+        identityReference: 'COA-MIX',
+        identitySha256: sha256Hex('coa-mix'),
+      }],
+      occurredAt: new Date().toISOString(),
+      reference: 'RCV-MIX-01',
+      sha256: sha256Hex('rcv-mix-01'),
+      idempotencyKey: 'in-mix-01',
+      expectedVersion: afterDispMix.data.fulfillmentWarehouseVersion,
+    }, 200);
+
+    const beforeMixOut = await readV2Order(mixedOrderId);
+    const mixReceipt = beforeMixOut.data.fulfillment.receipts.rows[0];
+    const mixedOut = await execV2({
+      action: 'fulfillment.dispatch_from_warehouse',
+      orderId: mixedOrderId,
+      forwardedLines: [{ purchaseOrderId: mixPoId, orderItemId: mixedFwdItemId, sourceReceiptId: mixReceipt.id, quantity: 1 }],
+      stockLines: [{ orderItemId: mixedStockItemId, quantity: 1, batchId: batch.id }],
+      carrier: 'SF Express',
+      trackingNumber: 'SF-MIX-OUT-01',
+      occurredAt: new Date().toISOString(),
+      reference: 'OUT-MIX-01',
+      sha256: sha256Hex('out-mix-01'),
+      idempotencyKey: 'out-mix-01',
+      expectedVersion: beforeMixOut.data.fulfillmentWarehouseVersion,
+    }, 200);
+    expect(mixedOut.data.forwardedShipmentId).toBeTruthy();
+    expect(mixedOut.data.stockShipmentId).toBeTruthy();
+    expect(mixedOut.data.forwardedShipmentId).not.toBe(mixedOut.data.stockShipmentId);
+    expect(await prisma.notification.count({
+      where: { type: 'shipping_notification', linkUrl: `/account/orders/${mixedOrderId}` },
+    })).toBe(1);
+
+    // after_sale.approve_refund with an existing awaiting_refund agreement rejects mismatched amount/recipient
+    const mixSaleCase = await prisma.afterSaleCase.create({
+      data: {
+        id: 'case-mix-refund',
+        orderId: mixedOrderId,
+        orderItemId: mixedStockItemId,
+        quantity: 1,
+        issue: 'quality',
+        channel: 'website',
+        report: 'Issue on stock line',
+        reportedAt: new Date(),
+        sourceReference: 'MIX-RPT',
+        sourceSha256: sha256Hex('mix-rpt'),
+        sourceRow: 1,
+        sourceKey: 'case-mix-src',
+        createdBy: fixture.customer.id,
+      },
+    });
+    const beforeMixClaim = await readV2Order(mixedOrderId);
+    const mixCaseRow = beforeMixClaim.data.afterSales.cases.rows.find((c: { id: string }) => c.id === mixSaleCase.id);
+    const mixClaimed = await execV2({
+      action: 'after_sale.claim_case',
+      caseId: mixSaleCase.id,
+      orderId: mixedOrderId,
+      note: 'Claiming mixed stock after-sale case',
+      idempotencyKey: 'mix-as-claim-1',
+      expectedVersion: mixCaseRow.expectedVersion,
+    }, 200);
+    await execV2({
+      action: 'after_sale.record_technical_review',
+      caseId: mixSaleCase.id,
+      orderId: mixedOrderId,
+      authority: 'brand',
+      party: stockBrand.name,
+      contact: 'stock-qa@example.invalid',
+      note: 'Confirmed stock batch issue',
+      reference: 'MIX-QA-1',
+      sha256: sha256Hex('mix-qa-1'),
+      occurredAt: new Date().toISOString(),
+      idempotencyKey: 'mix-as-tech-1',
+      expectedVersion: mixClaimed.data.newVersion,
+    }, 200);
+    const agrInput = {
+      orderId: mixedOrderId,
+      caseId: mixSaleCase.id,
+      action: 'agreement' as const,
+      requestId: 'mix-agree-1',
+      data: {
+        remedy: 'refund',
+        amountCents: 5000,
+        recipient: fixture.institution,
+        destination: '原付款银行账户',
+        method: 'bank',
+        customerDecision: '客户同意部分退款 50 元',
+        note: '客户确认',
+        reference: 'MIX-AGREE',
+        sha256: sha256Hex('mix-agree'),
+        occurredAt: new Date().toISOString(),
+        documentRow: 1,
+      },
+    };
+    const agrPreview = await prisma.$transaction(tx => afterSaleAction(tx, agrInput, fixture.actor));
+    await prisma.$transaction(tx => afterSaleAction(tx, agrInput, fixture.actor, {
+      hash: agrPreview.actionHash,
+      authorization: {
+        permission: 'orders.write',
+        verifiedAt: new Date().toISOString(),
+        sessionFingerprint: sha256Hex('agree-sess'),
+      },
+    }));
+    const readMixCase = (await readV2Order(mixedOrderId)).data.afterSales.cases.rows[0];
+    const mismatchedRefund = await tier3WithYubiKey({
+      action: 'after_sale.approve_refund',
+      caseId: mixSaleCase.id,
+      orderId: mixedOrderId,
+      amountCents: 8000,
+      note: 'Should fail vs 5000 agreement',
+      reference: 'MIX-REF-MISMATCH',
+      sha256: sha256Hex('mix-ref-mismatch'),
+      occurredAt: new Date().toISOString(),
+      idempotencyKey: 'mix-refund-mismatch',
+      expectedVersion: readMixCase.expectedVersion,
+    }, 409);
+    expect(mismatchedRefund.code).toBe('BRAIN_V2_PURCHASE_REVIEW_REQUIRED');
   });
 });

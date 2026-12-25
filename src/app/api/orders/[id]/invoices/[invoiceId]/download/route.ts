@@ -67,7 +67,8 @@ export async function GET(
     }
     const safeNumber = invoice.number.replace(/[^A-Za-z0-9._-]+/gu, '_') || invoice.id;
     const asciiFilename = `invoice-${safeNumber}.${file.ext}`;
-    const utf8Filename = encodeURIComponent(`发票-${invoice.number}.${file.ext}`);
+    const utf8Filename = encodeURIComponent(`发票-${invoice.number}.${file.ext}`)
+      .replace(/['()*!]/g, c => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
     const contentType = file.ext === 'pdf' ? 'application/pdf' : 'application/ofd';
     return new NextResponse(new Uint8Array(file.buffer), {
       status: 200,
