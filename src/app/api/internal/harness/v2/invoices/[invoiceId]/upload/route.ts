@@ -51,8 +51,7 @@ export function POST(
     }
 
     const actualSha256 = sha256BufferHex(buffer);
-
-    return prisma.$transaction(async tx => {
+    const runUploadTx = () => prisma.$transaction(async tx => {
       const actor = await verifyBrainV2ActorPermissions(tx, policy.actorId, ['finance.read', 'finance.write']);
       const invoice = await tx.financeInvoice.findUnique({
         where: { id: invoiceId },
@@ -173,5 +172,20 @@ export function POST(
         alreadyStored,
       };
     });
+
+    for (let attempt = 1; attempt <= 3; attempt++) {
+      try {
+        return await runUploadTx();
+      } catch (error) {
+        const code = (error as { code?: unknown } | null)?.code;
+        const transient = code === 'P2034'
+          || /SQLITE_BUSY|database is locked|Transaction failed due to a write conflict/i.test(String(error));
+        if (!transient || attempt === 3) {
+          throw error;
+        }
+        await new Promise(resolve => setTimeout(resolve, 25 * attempt));
+      }
+    }
+    throw new BrainV2Error(500, 'INTERNAL_ERROR');
   });
 }

@@ -2093,8 +2093,23 @@ describe('Harness Stage 1B-4A: Tier-3 YubiKey, Finance, Warehouse & After-Sale',
       ),
       400,
     );
+    // Reject %%EOF lacking a pre-marker delimiter
+    await parseJson(
+      await uploadInvoicePOST(
+        v2Request(`invoices/${inv10Id}/upload`, {
+          credential: 'execute',
+          body: {
+            orderId: fixture.orderId,
+            ext: 'pdf',
+            contentBase64: Buffer.from('%PDF-1.7\n1 0 obj<<>>endobj%%EOF\r\n\t ', 'utf8').toString('base64'),
+          },
+        }),
+        { params: Promise.resolve({ invoiceId: inv10Id }) },
+      ),
+      400,
+    );
 
-    // Fake ZIP mentioning "ofd.xml" only inside data bytes, 1-byte truncated local payload with adjusted CD offset, or CRC mismatch -> 400
+    // Fake ZIP mentioning "ofd.xml" only inside data bytes, 1-byte truncated local payload with adjusted CD offset, CRC mismatch, data descriptor & entry gaps
     const spoofedOfd = Buffer.from(
       makeMinimalValidOfdBuffer('spoofed-body:ofd.xml').toString('latin1').replaceAll('OFD.xml', 'dum.txt'),
       'latin1',
@@ -2141,6 +2156,80 @@ describe('Harness Stage 1B-4A: Tier-3 YubiKey, Finance, Warehouse & After-Sale',
       ),
       400,
     );
+    const ddFlagMismatch = makeMinimalValidOfdBuffer();
+    ddFlagMismatch.writeUInt16LE(ddFlagMismatch.readUInt16LE(6) | 0x0008, 6);
+    await parseJson(
+      await uploadInvoicePOST(
+        v2Request(`invoices/${inv10Id}/upload`, {
+          credential: 'execute',
+          body: { orderId: fixture.orderId, ext: 'ofd', contentBase64: ddFlagMismatch.toString('base64') },
+        }),
+        { params: Promise.resolve({ invoiceId: inv10Id }) },
+      ),
+      400,
+    );
+    const ddZipOfd = (() => {
+      const base = makeMinimalValidOfdBuffer();
+      const baseCdOffset = base.readUInt32LE(base.length - 6);
+      const crcVal = base.readUInt32LE(14);
+      const compSizeVal = base.readUInt32LE(18);
+      const uncompSizeVal = base.readUInt32LE(22);
+      const lfhAndData = Buffer.from(base.subarray(0, baseCdOffset));
+      lfhAndData.writeUInt16LE(lfhAndData.readUInt16LE(6) | 0x0008, 6);
+      lfhAndData.writeUInt32LE(0, 14);
+      lfhAndData.writeUInt32LE(0, 18);
+      lfhAndData.writeUInt32LE(0, 22);
+      const dd = Buffer.alloc(16);
+      dd.writeUInt32LE(0x08074b50, 0);
+      dd.writeUInt32LE(crcVal, 4);
+      dd.writeUInt32LE(compSizeVal, 8);
+      dd.writeUInt32LE(uncompSizeVal, 12);
+      const cdAndEocd = Buffer.from(base.subarray(baseCdOffset));
+      cdAndEocd.writeUInt16LE(cdAndEocd.readUInt16LE(8) | 0x0008, 8);
+      cdAndEocd.writeUInt32LE(baseCdOffset + 16, cdAndEocd.length - 6);
+      return Buffer.concat([lfhAndData, dd, cdAndEocd]);
+    })();
+    // Valid data-descriptor OFD passes structure validation (fails at hash mismatch 409 against PDF invoice, not 400)
+    await parseJson(
+      await uploadInvoicePOST(
+        v2Request(`invoices/${inv10Id}/upload`, {
+          credential: 'execute',
+          body: { orderId: fixture.orderId, ext: 'ofd', contentBase64: ddZipOfd.toString('base64') },
+        }),
+        { params: Promise.resolve({ invoiceId: inv10Id }) },
+      ),
+      409,
+    );
+    const badDdZipOfd = Buffer.from(ddZipOfd);
+    const ddPos = badDdZipOfd.readUInt32LE(badDdZipOfd.length - 6) - 16;
+    badDdZipOfd.writeUInt32LE((badDdZipOfd.readUInt32LE(ddPos + 4) ^ 0xff) >>> 0, ddPos + 4);
+    await parseJson(
+      await uploadInvoicePOST(
+        v2Request(`invoices/${inv10Id}/upload`, {
+          credential: 'execute',
+          body: { orderId: fixture.orderId, ext: 'ofd', contentBase64: badDdZipOfd.toString('base64') },
+        }),
+        { params: Promise.resolve({ invoiceId: inv10Id }) },
+      ),
+      400,
+    );
+    const gapOfd = (() => {
+      const base = makeMinimalValidOfdBuffer();
+      const baseCdOffset = base.readUInt32LE(base.length - 6);
+      const cdAndEocd = Buffer.from(base.subarray(baseCdOffset));
+      cdAndEocd.writeUInt32LE(baseCdOffset + 4, cdAndEocd.length - 6);
+      return Buffer.concat([base.subarray(0, baseCdOffset), Buffer.from([0, 0, 0, 0]), cdAndEocd]);
+    })();
+    await parseJson(
+      await uploadInvoicePOST(
+        v2Request(`invoices/${inv10Id}/upload`, {
+          credential: 'execute',
+          body: { orderId: fixture.orderId, ext: 'ofd', contentBase64: gapOfd.toString('base64') },
+        }),
+        { params: Promise.resolve({ invoiceId: inv10Id }) },
+      ),
+      400,
+    );
 
     // Upload inv 10010 cleanly -> 1 notification + 1 audit log
     await parseJson(
@@ -2175,6 +2264,39 @@ describe('Harness Stage 1B-4A: Tier-3 YubiKey, Finance, Warehouse & After-Sale',
     const inv2Id = inv2Res.data.invoiceId as string;
 
     saveEncryptedInvoiceFile({ sha256: sha2, ext: 'pdf', buffer: pdf2 });
+    const orgRoleR2 = await prisma.organizationRole.create({
+      data: {
+        organizationId: fixture.organizationId,
+        key: 'records_reader_r2',
+        name: 'Records Reader',
+        permissions: JSON.stringify(['organization.records.read']),
+      },
+    });
+    await prisma.organizationMember.create({
+      data: {
+        userId: fixture.customer.id,
+        organizationId: fixture.organizationId,
+        status: 'active',
+        roleAssignments: { create: { roleId: orgRoleR2.id } },
+      },
+    });
+    sessionState.user = {
+      id: fixture.customer.id,
+      email: fixture.customer.email,
+      role: 'user',
+      registrationStage: 'formal',
+      sessionId: 'sess-cust-r2',
+    };
+    const v2BeforeRecovery = await readV2Order();
+    const alloc2Before = v2BeforeRecovery.data.finance.invoiceAllocations.rows.find(
+      (r: { invoice?: { id?: string } }) => r.invoice?.id === inv2Id,
+    );
+    expect(alloc2Before?.downloadable).toBe(false);
+    const dlBeforeCommit = await customerInvoiceDownloadGET(
+      new NextRequest(`http://localhost/api/orders/${fixture.orderId}/invoices/${inv2Id}/download`),
+      { params: Promise.resolve({ id: fixture.orderId, invoiceId: inv2Id }) },
+    );
+    expect(dlBeforeCommit.status).toBe(404);
     const recoveredUpload = await parseJson(
       await uploadInvoicePOST(
         v2Request(`invoices/${inv2Id}/upload`, {
@@ -2190,6 +2312,16 @@ describe('Harness Stage 1B-4A: Tier-3 YubiKey, Finance, Warehouse & After-Sale',
     expect(await prisma.auditLog.count({
       where: { action: 'harness.brain.v2.invoice_uploaded', targetId: inv2Id },
     })).toBe(1);
+    const v2AfterRecovery = await readV2Order();
+    const alloc2After = v2AfterRecovery.data.finance.invoiceAllocations.rows.find(
+      (r: { invoice?: { id?: string } }) => r.invoice?.id === inv2Id,
+    );
+    expect(alloc2After?.downloadable).toBe(true);
+    const dlAfterCommit = await customerInvoiceDownloadGET(
+      new NextRequest(`http://localhost/api/orders/${fixture.orderId}/invoices/${inv2Id}/download`),
+      { params: Promise.resolve({ id: fixture.orderId, invoiceId: inv2Id }) },
+    );
+    expect(dlAfterCommit.status).toBe(200);
 
     // 2) Multi-parcel fulfillment.record_dispatch version stability (two split parcels on the same PO)
     const suppliers = await parseJson(await readSuppliersGET(v2Request('read/suppliers?brandId=' + fixture.brandId)), 200);
@@ -2335,6 +2467,16 @@ describe('Harness Stage 1B-4A: Tier-3 YubiKey, Finance, Warehouse & After-Sale',
       plans: [{ id: 'pl-1', issuableCents: 0, usedCents: 1000, scheduledRemainingCents: 1000, readyAt: null }],
     }), Date.parse(nowIso)).remainingInvoiceableCents).toBe(0);
 
+    // Scenario 5: multiple issuable plans + positive scope room -> max across all active plans and new room
+    expect(computeCustomerInvoiceEligibility(makeFinanceView({
+      principalCents: 0,
+      scopes: [{ id: 'sc-1', roomCents: 2500 }],
+      plans: [
+        { id: 'pl-1', issuableCents: 1500, usedCents: 500, invoiceScopeId: 'sc-1' },
+        { id: 'pl-2', issuableCents: 4200, usedCents: 1000, invoiceScopeId: 'sc-2' },
+      ],
+    }), Date.parse(nowIso)).remainingInvoiceableCents).toBe(4200);
+
     // Concurrent/sequential upload dedupe + stockLines batchId conflict rejection
     const { orderAfterAccept } = await setupQuotedAndAcceptedOrder();
     await tier3WithYubiKey({
@@ -2384,7 +2526,8 @@ describe('Harness Stage 1B-4A: Tier-3 YubiKey, Finance, Warehouse & After-Sale',
         { params: Promise.resolve({ invoiceId: r3InvId }) },
       ),
     ]);
-    expect([200, 409, 500].includes(upA.status)).toBe(true);
+    expect([200, 409].includes(upA.status)).toBe(true);
+    expect([200, 409].includes(upB.status)).toBe(true);
     expect([upA.status, upB.status].some(s => s === 200)).toBe(true);
     expect(await prisma.notification.count({ where: { type: 'invoice_issued', linkUrl: `/account/orders/${fixture.orderId}` } })).toBe(1);
     expect(await prisma.auditLog.count({ where: { action: 'harness.brain.v2.invoice_uploaded', targetId: r3InvId } })).toBe(1);
@@ -2482,5 +2625,13 @@ describe('Harness Stage 1B-4A: Tier-3 YubiKey, Finance, Warehouse & After-Sale',
       expectedVersion: whVer2,
     }, 409);
     expect(batchConflict.code).toBe('BRAIN_V2_DUPLICATE_DISPATCH_EVIDENCE');
+    const persistedEvents = await prisma.orderEvent.findMany({
+      where: { orderId: stockOrderIdR3, type: 'shipment_created' },
+      orderBy: { createdAt: 'asc' },
+    });
+    expect(persistedEvents.length).toBe(1);
+    expect(JSON.parse(persistedEvents[0]!.metadata ?? '{}')).toMatchObject({
+      items: [{ orderItemId: stockItemIdR3, quantity: 1, batchId: batchA.id }],
+    });
   });
 });

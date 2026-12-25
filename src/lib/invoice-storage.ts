@@ -170,12 +170,44 @@ export function validateInvoiceFileBuffer(buffer: Buffer, ext: InvoiceFileExt): 
       ) {
         throw new InvoiceStorageError('INVALID_OFD_STRUCTURE', 'OFD 本地文件记录与目录不一致', 400);
       }
-      if ((lfhFlags & 0x0008) === 0 && (
-        lfhCrc32 !== cdCrc32
-        || lfhCompSize !== cdCompSize
-        || lfhUncompSize !== cdUncompSize
-      )) {
-        throw new InvoiceStorageError('INVALID_OFD_STRUCTURE', 'OFD 本地校验信息与目录不一致', 400);
+      if ((lfhFlags & 0x0008) !== (cdFlags & 0x0008)) {
+        throw new InvoiceStorageError('INVALID_OFD_STRUCTURE', 'OFD 本地标志与目录不一致', 400);
+      }
+      let entryEnd = dataEnd;
+      if ((cdFlags & 0x0008) === 0) {
+        if (
+          lfhCrc32 !== cdCrc32
+          || lfhCompSize !== cdCompSize
+          || lfhUncompSize !== cdUncompSize
+        ) {
+          throw new InvoiceStorageError('INVALID_OFD_STRUCTURE', 'OFD 本地校验信息与目录不一致', 400);
+        }
+      } else {
+        if (
+          (lfhCrc32 !== 0 && lfhCrc32 !== cdCrc32)
+          || (lfhCompSize !== 0 && lfhCompSize !== cdCompSize)
+          || (lfhUncompSize !== 0 && lfhUncompSize !== cdUncompSize)
+        ) {
+          throw new InvoiceStorageError('INVALID_OFD_STRUCTURE', 'OFD 本地校验信息与目录不一致', 400);
+        }
+        if (
+          dataEnd + 16 <= cdOffset
+          && buffer.readUInt32LE(dataEnd) === 0x08074b50
+          && buffer.readUInt32LE(dataEnd + 4) === cdCrc32
+          && buffer.readUInt32LE(dataEnd + 8) === cdCompSize
+          && buffer.readUInt32LE(dataEnd + 12) === cdUncompSize
+        ) {
+          entryEnd = dataEnd + 16;
+        } else if (
+          dataEnd + 12 <= cdOffset
+          && buffer.readUInt32LE(dataEnd) === cdCrc32
+          && buffer.readUInt32LE(dataEnd + 4) === cdCompSize
+          && buffer.readUInt32LE(dataEnd + 8) === cdUncompSize
+        ) {
+          entryEnd = dataEnd + 12;
+        } else {
+          throw new InvoiceStorageError('INVALID_OFD_STRUCTURE', 'OFD 数据描述符损坏或与目录不一致', 400);
+        }
       }
       const compSlice = buffer.subarray(dataStart, dataEnd);
       if (cdMethod === 0) {
@@ -193,7 +225,7 @@ export function validateInvoiceFileBuffer(buffer: Buffer, ext: InvoiceFileExt): 
           throw new InvoiceStorageError('INVALID_OFD_STRUCTURE', 'OFD 解压校验失败', 400);
         }
       }
-      entryRanges.push([localOffset, dataEnd]);
+      entryRanges.push([localOffset, entryEnd]);
       if (/(?:^|\/)ofd\.xml$/i.test(entryName)) {
         hasOfdRoot = true;
       }
@@ -204,12 +236,15 @@ export function validateInvoiceFileBuffer(buffer: Buffer, ext: InvoiceFileExt): 
       throw new InvoiceStorageError('INVALID_OFD_STRUCTURE', '上传文件缺少有效的 OFD 文档结构', 400);
     }
     entryRanges.sort((a, b) => a[0] - b[0]);
-    if (entryRanges[0]![0] !== 0) {
-      throw new InvoiceStorageError('INVALID_OFD_STRUCTURE', 'OFD 起始文件偏移无效', 400);
+    if (entryRanges[0]![0] !== 0 || entryRanges[entryRanges.length - 1]![1] !== cdOffset) {
+      throw new InvoiceStorageError('INVALID_OFD_STRUCTURE', 'OFD 文件偏移区间无效或存在未覆盖间隙', 400);
     }
     for (let i = 1; i < entryRanges.length; i++) {
       if (entryRanges[i - 1]![1] > entryRanges[i]![0]) {
         throw new InvoiceStorageError('INVALID_OFD_STRUCTURE', 'OFD 压缩条目范围重叠', 400);
+      }
+      if (entryRanges[i - 1]![1] !== entryRanges[i]![0]) {
+        throw new InvoiceStorageError('INVALID_OFD_STRUCTURE', 'OFD 压缩条目之间存在未索引间隙', 400);
       }
     }
     return;

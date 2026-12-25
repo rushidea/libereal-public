@@ -60,6 +60,18 @@ export async function GET(
     return NextResponse.json({ error: 'Invoice not found' }, { status: 404 });
   }
 
+  const uploadedAudit = await prisma.auditLog.findFirst({
+    where: {
+      action: 'harness.brain.v2.invoice_uploaded',
+      targetType: 'FinanceInvoice',
+      targetId: invoice.id,
+    },
+    select: { id: true },
+  });
+  if (!uploadedAudit) {
+    return NextResponse.json({ error: 'Invoice file not uploaded' }, { status: 404 });
+  }
+
   try {
     const file = readEncryptedInvoiceFile(invoice.sha256);
     if (!file) {

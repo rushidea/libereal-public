@@ -141,6 +141,18 @@ export async function GET(
       downloadable: boolean;
       ext: 'pdf' | 'ofd' | null;
     }>();
+    const customerInvoiceIds = [...new Set(invoiceAllocations.map(a => a.invoice.id))];
+    const uploadedAuditRows = customerInvoiceIds.length
+      ? await prisma.auditLog.findMany({
+          where: {
+            action: 'harness.brain.v2.invoice_uploaded',
+            targetType: 'FinanceInvoice',
+            targetId: { in: customerInvoiceIds },
+          },
+          select: { targetId: true },
+        })
+      : [];
+    const uploadedInvoiceIds = new Set(uploadedAuditRows.map(r => r.targetId));
     for (const allocation of invoiceAllocations) {
       const invoice = allocation.invoice;
       if (invoiceStatus(invoice.events) !== 'recorded') continue;
@@ -150,6 +162,7 @@ export async function GET(
         continue;
       }
       const fileMeta = hasEncryptedInvoiceFile(invoice.sha256);
+      const isUploaded = uploadedInvoiceIds.has(invoice.id) && fileMeta.exists;
       customerInvoicesById.set(invoice.id, {
         id: invoice.id,
         number: invoice.number,
@@ -158,8 +171,8 @@ export async function GET(
         amountCents: Number(allocation.amountCents),
         grossCents: Number(invoice.grossCents),
         issuedAt: invoice.issuedAt.toISOString(),
-        downloadable: fileMeta.exists,
-        ext: fileMeta.ext,
+        downloadable: isUploaded,
+        ext: isUploaded ? fileMeta.ext : null,
       });
     }
     const customerInvoices = Array.from(customerInvoicesById.values());

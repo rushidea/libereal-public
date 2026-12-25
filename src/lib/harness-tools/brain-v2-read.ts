@@ -893,6 +893,20 @@ export function readBrainV2Order(id: string, page: Page) {
         readyAt: pv?.readyAt ?? null,
       };
     });
+    const customerInvoiceIds = [...new Set(
+      invoiceAllocations.filter(a => a.invoice.side === 'customer').map(a => a.invoice.id),
+    )];
+    const uploadedInvoiceLogs = customerInvoiceIds.length
+      ? await tx.auditLog.findMany({
+          where: {
+            action: 'harness.brain.v2.invoice_uploaded',
+            targetType: 'FinanceInvoice',
+            targetId: { in: customerInvoiceIds },
+          },
+          select: { targetId: true },
+        })
+      : [];
+    const uploadedInvoiceIds = new Set(uploadedInvoiceLogs.map(r => r.targetId));
     const serializedAllocations = invoiceAllocations.map(alloc => {
       const invStatus = invoiceStatus(alloc.invoice.events);
       const invSummary = {
@@ -914,6 +928,7 @@ export function readBrainV2Order(id: string, page: Page) {
         issuer: alloc.invoice.issuer,
         recipient: alloc.invoice.recipient,
         downloadable: alloc.invoice.side === 'customer' && invStatus === 'recorded'
+          && uploadedInvoiceIds.has(alloc.invoice.id)
           && hasEncryptedInvoiceFile(alloc.invoice.sha256).exists,
         invoice: invSummary,
       };
