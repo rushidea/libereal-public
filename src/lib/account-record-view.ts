@@ -44,6 +44,17 @@ export function isLinkedOrderRecord(value: unknown, inquiryId: string): boolean 
     && typeof value.subtotal === 'number' && Number.isFinite(value.subtotal);
 }
 
+function isOptionalCustomerInvoices(value: unknown): boolean {
+  return value == null || (Array.isArray(value) && value.every((entry) => isRecord(entry)
+    && typeof entry.id === 'string' && entry.id.length > 0
+    && typeof entry.number === 'string'
+    && typeof entry.amountCents === 'number' && Number.isFinite(entry.amountCents)
+    && typeof entry.grossCents === 'number' && Number.isFinite(entry.grossCents)
+    && typeof entry.issuedAt === 'string' && Number.isFinite(Date.parse(entry.issuedAt))
+    && typeof entry.downloadable === 'boolean'
+    && (entry.ext == null || entry.ext === 'pdf' || entry.ext === 'ofd')));
+}
+
 export function isOrderRecord(value: unknown): boolean {
   return isDatedRecord(value)
     && typeof value.subtotal === 'number' && Number.isFinite(value.subtotal)
@@ -51,7 +62,8 @@ export function isOrderRecord(value: unknown): boolean {
     && typeof value.total === 'number' && Number.isFinite(value.total)
     && Array.isArray(value.adjustments) && value.adjustments.every(isRecord)
     && Array.isArray(value.shipments) && value.shipments.every(isRecord)
-    && isOptionalAlipayPayment(value.payment);
+    && isOptionalAlipayPayment(value.payment)
+    && isOptionalCustomerInvoices(value.customerInvoices);
 }
 
 function isOptionalQuote(value: unknown): boolean {

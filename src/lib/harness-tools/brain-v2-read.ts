@@ -16,7 +16,7 @@ import { previewPurchaseDraftRequirements, purchaseWorkspace } from '@/lib/purch
 import { loadPurchaseLines, loadPurchaseOrderSource } from '@/lib/purchase-source';
 import { positiveCents } from '@/lib/purchase-terms';
 import { recordedSupplierOffers, supplierQuoteReviewView } from '@/lib/supplier-quote-review';
-import { readMonitorFinanceSummary } from './business-finance';
+import { getFinanceSnapshotForBrainV2, readMonitorFinanceSummary } from './business-finance';
 import { previewMerchantApprovalForHarness } from './business-order-pricing';
 import { previewInquiryQuoteForHarness } from './inquiry-tools-service';
 import { brainV2BrandId, brainV2Id, brainV2PageNumber, brainV2Pagination, brainV2QueryText, BrainV2Error } from './brain-v2-route';
@@ -491,6 +491,7 @@ export async function brainV2OrderBounds(tx: Db, id: string) {
     tx.purchaseActivity.count({ where: { orderId: id } }), tx.purchaseReplacementLine.count({ where: { orderId: id } }),
     tx.orderStatusHistory.count({ where: { orderId: id } }), tx.shipmentItem.count({ where: { shipment: { orderId: id } } }),
     tx.fulfillmentParcelLine.count({ where: { parcel: { orderId: id } } }),
+    tx.fulfillmentReceipt.count({ where: { parcelLine: { parcel: { orderId: id } } } }),
     tx.creditTransaction.count({ where: { orderId: id } }), tx.financeInvoicePlan.count({ where: { orderId: id } }),
     tx.financeInvoiceAllocation.count({ where: { plan: { orderId: id } } }), tx.financeEvent.count({ where: { orderId: id } }),
     tx.afterSaleEvent.count({ where: { case: { orderId: id } } }), tx.customerCashPosting.count({ where: { orderId: id } }),
@@ -641,6 +642,71 @@ export async function brainV2PurchaseContext(tx: Db, id: string) {
   return { workspace, order, lines, expectedVersion };
 }
 
+export async function brainV2FulfillmentWarehouseVersion(tx: Db, orderId: string) {
+  const [order, orderItems, parcels, receipts] = await Promise.all([
+    tx.order.findUniqueOrThrow({ where: { id: orderId }, select: { status: true, archivedAt: true } }),
+    tx.orderItem.findMany({
+      where: { orderId },
+      orderBy: { position: 'asc' },
+      select: {
+        id: true, quantity: true, shippedQty: true,
+        inventoryReservation: {
+          select: {
+            quantity: true, fulfilledQuantity: true, releasedQuantity: true, supplierBackorderQty: true,
+            account: { select: { actualQuantity: true } },
+          },
+        },
+      },
+    }),
+    tx.fulfillmentParcel.findMany({
+      where: { orderId },
+      orderBy: { id: 'asc' },
+      select: {
+        id: true, route: true, status: true,
+        lines: { orderBy: { id: 'asc' }, select: { id: true, orderItemId: true, quantity: true, receivedQuantity: true } },
+      },
+    }),
+    tx.fulfillmentReceipt.findMany({
+      where: { parcelLine: { parcel: { orderId } } },
+      orderBy: { id: 'asc' },
+      select: { id: true, quantity: true, forwardedQuantity: true, releasedQuantity: true },
+    }),
+  ]);
+  return pricingContentHash({
+    subject: 'fulfillment_warehouse',
+    orderStatus: order.status,
+    archivedAt: order.archivedAt?.toISOString() ?? null,
+    orderItems,
+    parcels,
+    receipts,
+  });
+}
+
+export async function brainV2AfterSaleVersion(tx: Db, caseId: string) {
+  const row = await tx.afterSaleCase.findUnique({
+    where: { id: caseId },
+    select: {
+      id: true, orderId: true, orderItemId: true, quantity: true,
+      customerState: true, supplierState: true, ownerId: true, revision: true, shortfallId: true,
+      events: { orderBy: [{ createdAt: 'asc' }, { id: 'asc' }], select: { id: true } },
+    },
+  });
+  if (!row) throw new BrainV2Error(404, 'AFTER_SALE_CASE_NOT_FOUND');
+  return pricingContentHash({
+    subject: 'after_sale_case',
+    id: row.id,
+    orderId: row.orderId,
+    orderItemId: row.orderItemId,
+    quantity: row.quantity,
+    customerState: row.customerState,
+    supplierState: row.supplierState,
+    ownerId: row.ownerId,
+    revision: row.revision,
+    shortfallId: row.shortfallId,
+    eventIds: row.events.map(e => e.id),
+  });
+}
+
 export function readBrainV2Order(id: string, page: Page) {
   return prisma.$transaction(async tx => {
     const order = await tx.order.findUnique({ where: { id }, include: {
@@ -650,8 +716,9 @@ export function readBrainV2Order(id: string, page: Page) {
     } });
     if (!order) throw new BrainV2Error(404, 'ORDER_NOT_FOUND');
     await brainV2OrderBounds(tx, id);
-    const [purchase, acceptance, credit, payments, creditEntries, adjustments, statusHistory, shipments, parcels, parcelLines,
-      afterSales, saleEvents, finance, financialEvents, cashPostings, invoicePlans, invoiceAllocations] = await Promise.all([
+    let financeExpectedVersion = '';
+    const [purchase, acceptance, credit, payments, creditEntries, adjustments, statusHistory, shipments, parcels, parcelLines, receipts,
+      allReceipts, allInboundLines, fulfillmentWarehouseVersion, afterSales, saleEvents, finance, financeSnapshot, financialEvents, cashPostings, invoicePlans, invoiceAllocations] = await Promise.all([
       brainV2PurchaseContext(tx, id),
       brainV2OrderAcceptance(tx, id),
       evaluatePostDeliveryCredit(tx, { userId: order.customerId, email: order.email, total: order.total, paymentMethod: order.paymentMethod }),
@@ -662,9 +729,30 @@ export function readBrainV2Order(id: string, page: Page) {
       tx.shipment.findMany({ ...take(page), where: { orderId: id }, orderBy: [...recent], include: { items: { orderBy: { id: 'asc' } } } }),
       tx.fulfillmentParcel.findMany({ ...take(page), where: { orderId: id }, orderBy: [...recent] }),
       tx.fulfillmentParcelLine.findMany({ ...take(page), where: { parcel: { orderId: id } }, orderBy: [{ parcel: { createdAt: 'desc' } }, { id: 'asc' }] }),
-      tx.afterSaleCase.findMany({ ...take(page), where: { orderId: id }, orderBy: [...recent] }),
+      tx.fulfillmentReceipt.findMany({
+        ...take(page),
+        where: { parcelLine: { parcel: { orderId: id } } },
+        orderBy: [{ event: { occurredAt: 'desc' } }, { id: 'asc' }],
+        include: {
+          parcelLine: { select: { purchaseOrderId: true, orderItemId: true, parcelId: true, productId: true, variantId: true, catalogNumber: true } },
+          inventoryBatch: { select: { batchNumber: true, inventoryAccountId: true } },
+          event: { select: { occurredAt: true } },
+        },
+      }),
+      tx.fulfillmentReceipt.findMany({
+        where: { parcelLine: { parcel: { orderId: id } } },
+        select: { id: true, quantity: true, forwardedQuantity: true, releasedQuantity: true },
+      }),
+      tx.fulfillmentParcelLine.findMany({
+        where: { parcel: { orderId: id, route: 'supplier_to_libereal', status: { not: 'exception' } } },
+        select: { id: true, quantity: true, receivedQuantity: true },
+      }),
+      brainV2FulfillmentWarehouseVersion(tx, id),
+      tx.afterSaleCase.findMany({ ...take(page), where: { orderId: id }, orderBy: [...recent],
+        include: { events: { orderBy: [{ createdAt: 'asc' }, { id: 'asc' }], select: { id: true } } } }),
       tx.afterSaleEvent.findMany({ ...take(page), where: { case: { orderId: id } }, orderBy: [...recent] }),
-      readMonitorFinanceSummary(tx, id),
+      readMonitorFinanceSummary(tx, id, new Date(), version => { financeExpectedVersion = version; }),
+      getFinanceSnapshotForBrainV2(tx, id),
       tx.financeEvent.findMany({ ...take(page), where: { orderId: id }, orderBy: [...recent] }),
       tx.customerCashPosting.findMany({ ...take(page), where: { orderId: id }, orderBy: [...recent] }),
       tx.financeInvoicePlan.findMany({ ...take(page), where: { orderId: id }, orderBy: [...recent] }),
@@ -682,10 +770,53 @@ export function readBrainV2Order(id: string, page: Page) {
     const { inquiry, ...base } = order;
     const recipient = order.addressSnapshot ?? (inquiry?.ownerScope === order.ownerScope &&
       inquiry.organizationId === order.organizationId ? inquiry : null);
+    const receiptRows = receipts.map(row => ({
+      id: row.id,
+      parcelId: row.parcelLine.parcelId,
+      parcelLineId: row.parcelLineId,
+      eventId: row.eventId,
+      purchaseOrderId: row.parcelLine.purchaseOrderId,
+      orderItemId: row.parcelLine.orderItemId,
+      productId: row.parcelLine.productId,
+      variantId: row.parcelLine.variantId,
+      catalogNumber: row.parcelLine.catalogNumber,
+      inventoryBatchId: row.inventoryBatchId,
+      inventoryAccountId: row.inventoryBatch.inventoryAccountId,
+      batchNumber: row.inventoryBatch.batchNumber,
+      quantity: row.quantity,
+      forwardedQuantity: row.forwardedQuantity,
+      releasedQuantity: row.releasedQuantity,
+      availableQuantity: Math.max(0, row.quantity - row.forwardedQuantity - row.releasedQuantity),
+      receivedAt: row.event.occurredAt.toISOString(),
+    }));
+    const afterSaleCaseRows = afterSales.map(({ events, ...row }) => ({
+      ...row,
+      expectedVersion: pricingContentHash({
+        subject: 'after_sale_case',
+        id: row.id,
+        orderId: row.orderId,
+        orderItemId: row.orderItemId,
+        quantity: row.quantity,
+        customerState: row.customerState,
+        supplierState: row.supplierState,
+        ownerId: row.ownerId,
+        revision: row.revision,
+        shortfallId: row.shortfallId,
+        eventIds: events.map(e => e.id),
+      }),
+    }));
+    const canInboundReceipt = !order.archivedAt && allInboundLines.some(line => line.receivedQuantity < line.quantity);
+    const canWarehouseDispatch = !order.archivedAt && ['confirmed', 'partially_shipped'].includes(order.status) && (
+      allReceipts.some(row => row.quantity - row.forwardedQuantity - row.releasedQuantity > 0)
+      || purchase.lines.some(line => line.heldQuantity > 0 && line.remainingQuantity > 0)
+    );
+    const financeView = financeSnapshot.view;
     return {
       ...brainV2Privacy('business_sensitive', 'customer_contact', 'customer_institution', 'commercial_pricing', 'inventory',
         'order_payment', 'procurement', 'supplier_contact', 'supplier_quote', 'fulfillment', 'finance', 'after_sales'),
       order: base, recipient, expectedVersion: acceptance.expectedVersion,
+      fulfillmentWarehouseVersion,
+      financeExpectedVersion,
       lines: resultPage(purchase.lines, page, false),
       payment: { method: order.paymentMethod, paidAt: order.paidAt, attempts: resultPage(payments, page),
         credit, creditTransactions: resultPage(creditEntries, page) },
@@ -698,13 +829,31 @@ export function readBrainV2Order(id: string, page: Page) {
         matchedSuppliers: brands.map(brand => ({ brand, contacts: suppliers.byBrand.get(brand.id) ?? [] })),
         matchedSuppliersHasMore: suppliers.hasMore,
       },
-      fulfillment: { shipments: resultPage(shipments, page), parcels: resultPage(parcels, page), parcelLines: resultPage(parcelLines, page) },
+      fulfillment: {
+        shipments: resultPage(shipments, page),
+        parcels: resultPage(parcels, page),
+        parcelLines: resultPage(parcelLines, page),
+        receipts: resultPage(receiptRows, page),
+      },
       finance: { ...finance, events: resultPage(financialEvents, page), cashPostings: resultPage(cashPostings, page),
         invoicePlans: resultPage(invoicePlans, page), invoiceAllocations: resultPage(invoiceAllocations, page) },
-      afterSales: { cases: resultPage(afterSales, page), events: resultPage(saleEvents, page) },
+      afterSales: { cases: resultPage(afterSaleCaseRows, page), events: resultPage(saleEvents, page) },
       availableActions: [
         { action: 'order.accept', enabled: acceptance.allowed, blockers: acceptance.blockers, expectedVersion: acceptance.expectedVersion },
         { action: 'purchase.create_order', enabled: purchase.lines.some(line => line.canCreatePurchase) },
+        { action: 'purchase.set_delivery_route', enabled: !order.archivedAt && ['confirmed', 'partially_shipped'].includes(order.status)
+          && purchase.lines.some(line => !line.requirement?.purchaseOrderId
+            || purchase.workspace.orders.some(po => po.id === line.requirement?.purchaseOrderId && po.status === 'draft')),
+        expectedVersion: purchase.expectedVersion },
+        { action: 'purchase.approve', riskTier: 3, enabled: !order.archivedAt && ['confirmed', 'partially_shipped'].includes(order.status)
+          && purchase.workspace.orders.some(po => po.status === 'draft' && !po.orderedBefore && po.paidCents === 0),
+        expectedVersion: purchase.expectedVersion },
+        { action: 'purchase.confirm_and_pay', riskTier: 3, enabled: !order.archivedAt && ['confirmed', 'partially_shipped'].includes(order.status)
+          && purchase.workspace.orders.some(po => po.status === 'draft' && !po.orderedBefore && po.paidCents === 0),
+        expectedVersion: purchase.expectedVersion },
+        { action: 'purchase.record_payment', riskTier: 3, enabled: !order.archivedAt && ['confirmed', 'partially_shipped'].includes(order.status)
+          && purchase.workspace.orders.some(po => po.status === 'approved' && (po.dueCents ?? 0) > 0),
+        expectedVersion: purchase.expectedVersion },
         { action: 'purchase.record_offline_or_manual', enabled: purchase.workspace.eligibility.eligible && !order.archivedAt
           && ['confirmed', 'partially_shipped'].includes(order.status), expectedVersion: purchase.expectedVersion },
         {
@@ -725,6 +874,40 @@ export function readBrainV2Order(id: string, page: Page) {
             purchaseVersions: purchase.workspace.orders.map(po => [po.id, po.version]),
             parcelIds: parcels.map(parcel => parcel.id),
           }),
+        },
+        {
+          action: 'fulfillment.confirm_inbound_receipt',
+          enabled: canInboundReceipt,
+          expectedVersion: fulfillmentWarehouseVersion,
+        },
+        {
+          action: 'fulfillment.dispatch_from_warehouse',
+          enabled: canWarehouseDispatch,
+          expectedVersion: fulfillmentWarehouseVersion,
+        },
+        {
+          action: 'finance.record_cash_posting',
+          riskTier: 3,
+          enabled: !order.archivedAt && !['cancelled', 'closed'].includes(order.status)
+            && (financeView.postingOutstandingCents ?? 0) > 0 && !financeView.authorityConflict && !financeView.nativePaymentId,
+          expectedVersion: financeExpectedVersion,
+        },
+        {
+          action: 'finance.record_supplier_invoice',
+          enabled: !order.archivedAt && financeView.purchases.some(po => (po.pendingInvoiceCents ?? 0) > 0),
+          expectedVersion: financeExpectedVersion,
+        },
+        {
+          action: 'finance.record_customer_invoice',
+          riskTier: 3,
+          enabled: !order.archivedAt && !['cancelled', 'closed'].includes(order.status) && financeView.principalCents > 0,
+          expectedVersion: financeExpectedVersion,
+        },
+        {
+          action: 'order.adjust_amount',
+          riskTier: 3,
+          enabled: !order.archivedAt && !['completed', 'cancelled', 'closed', 'shipped', 'partially_shipped'].includes(order.status),
+          expectedVersion: acceptance.expectedVersion,
         },
       ],
     };
