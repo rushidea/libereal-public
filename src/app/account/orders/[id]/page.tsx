@@ -11,9 +11,11 @@ import { useRouter } from 'next/navigation';
 import OrderAfterSales from '@/components/account/OrderAfterSales';
 import Link from 'next/link';
 import {
-  XCircle, RotateCcw, User, CreditCard
+  ArrowLeft, XCircle, RotateCcw, User, CreditCard
 } from 'lucide-react';
 import AdaptiveHeader from '@/components/AdaptiveHeader';
+import AccountSidebar from '@/components/account/AccountSidebar';
+import Breadcrumb from '@/components/Breadcrumb';
 import { useMarkNotificationModuleRead } from '@/context/CustomerNotificationsContext';
 import MobileBottomNav from '@/components/mobile/MobileBottomNav';
 import SiteFooter from '@/components/SiteFooter';
@@ -228,9 +230,20 @@ function OrderDetail({ id, viewer }: { id: string; viewer: string }) {
     return (
       <div className="min-h-screen libereal-service-page flex flex-col">
         <AdaptiveHeader />
-        <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-8">
-          <h1 className="mb-4 text-[length:var(--type-display)] font-medium">订单详情</h1>
-          <AccountRecordState message={missing ? '订单不存在' : '订单详情暂时加载失败，请重试。'} onRetry={missing ? undefined : retry} back={{ href: '/account/orders', label: '返回我的订单' }} />
+        <main className="mx-auto w-full max-w-7xl flex-1 px-4 pb-24 sm:px-6 lg:pb-12">
+          <Breadcrumb items={[
+            { label: '首页', href: '/' },
+            { label: '我的账户', href: '/account' },
+            { label: '我的订单', href: '/account/orders' },
+            { label: '订单详情' },
+          ]} />
+          <div className="flex flex-col gap-6 lg:flex-row lg:items-start">
+            <AccountSidebar activeKey="orders" />
+            <div className="min-w-0 flex-1">
+              <h1 className={`mb-4 libereal-heading-balance text-[length:var(--type-display)] font-medium leading-[1.15] tracking-[-0.03em] ${uiSurfaces.titleText}`}>订单详情</h1>
+              <AccountRecordState message={missing ? '订单不存在' : '订单详情暂时加载失败，请重试。'} onRetry={missing ? undefined : retry} back={{ href: '/account/orders', label: '返回我的订单' }} />
+            </div>
+          </div>
         </main>
         <MobileBottomNav />
         <SiteFooter />
@@ -244,30 +257,44 @@ function OrderDetail({ id, viewer }: { id: string; viewer: string }) {
     <div className="min-h-screen libereal-service-page flex flex-col">
       <AdaptiveHeader />
 
-      <main className="flex-1 max-w-6xl mx-auto w-full px-4 py-8 space-y-5">
+      <main className="mx-auto w-full max-w-7xl flex-1 px-4 pb-24 sm:px-6 lg:pb-12">
+        <Breadcrumb items={[
+          { label: '首页', href: '/' },
+          { label: '我的账户', href: '/account' },
+          { label: '我的订单', href: '/account/orders' },
+          { label: '订单详情' },
+        ]} />
+        <div className="flex flex-col gap-6 lg:flex-row lg:items-start">
+          <AccountSidebar activeKey="orders" />
+          <div className="min-w-0 flex-1 space-y-5">
         {notice}
         {confirmation}
 
-        <div className="bg-white dark:bg-slate-200/65 rounded-brand-lg shadow-sm border border-gray-100 dark:border-slate-400 p-6">
+        <div className={`rounded-brand-lg p-5 sm:p-6 ${uiSurfaces.panelStrong}`}>
           <div className="mb-5 flex flex-wrap items-start justify-between gap-3">
-            <div>
-              <h1 className="mb-1 text-[length:var(--type-display)] font-medium text-gray-900 dark:text-slate-900">订单详情</h1>
-              <p className="text-[length:var(--type-meta)] font-mono text-[var(--brand-color-text-secondary)]">{order.id}</p>
-              <p className="text-[length:var(--type-meta)] text-[var(--brand-color-text-secondary)] mt-0.5">
-                {formatDate(order.createdAt)}
-              </p>
-              {order.ownerScope === 'organization' && <p className="mt-1 text-[length:var(--type-meta)] text-gray-500 dark:text-slate-600">组织采购记录 · {order.inquiry?.institution || '当前组织'}</p>}
+            <div className="flex items-start gap-3">
+              <Link href="/account/orders" aria-label="返回我的订单" className={`grid min-h-[44px] min-w-[44px] shrink-0 place-items-center rounded-brand border border-[var(--brand-color-border)] hover:bg-[var(--surface-hover)] ${uiSurfaces.focusRing}`}>
+                <ArrowLeft aria-hidden="true" className={`h-4 w-4 ${uiSurfaces.textSecondary}`} />
+              </Link>
+              <div>
+                <h1 className={`libereal-heading-balance text-[length:var(--type-display)] font-medium leading-[1.15] tracking-[-0.03em] ${uiSurfaces.titleText}`}>订单详情</h1>
+                <p className={`mt-1 text-[length:var(--type-meta)] font-mono ${uiSurfaces.mutedText}`}>{order.id}</p>
+                <p className={`mt-0.5 text-[length:var(--type-meta)] tabular-nums ${uiSurfaces.mutedText}`}>
+                  {formatDate(order.createdAt)}
+                </p>
+                {order.ownerScope === 'organization' && <p className={`mt-1 text-[length:var(--type-meta)] ${uiSurfaces.mutedText}`}>组织采购记录 · {order.inquiry?.institution || '当前组织'}</p>}
+              </div>
             </div>
             <div className="flex flex-col items-end gap-2">
               <StatusDot label={s.label} tone={s.tone} />
               <div className="flex flex-wrap justify-end gap-2">
                 {canCancel && (
-                  <LoadingButton onClick={cancelOrder} loading={actionLoading} loadingLabel="正在处理订单…" className="inline-flex min-h-[44px] items-center gap-1 rounded-lg border border-red-200 px-3 py-1.5 text-[length:var(--type-meta)] font-medium text-[var(--brand-color-error-text)] dark:text-red-200 hover:bg-[var(--brand-color-error-bg)] disabled:opacity-50">
+                  <LoadingButton onClick={cancelOrder} loading={actionLoading} loadingLabel="正在处理订单…" className={`inline-flex min-h-[44px] items-center gap-1 rounded-brand border border-[var(--brand-color-error-border)] px-3 py-1.5 text-[length:var(--type-meta)] font-medium text-[var(--brand-color-error-text)] hover:bg-[var(--brand-color-error-bg)] disabled:opacity-50 ${uiSurfaces.focusRing}`}>
                     <XCircle className="h-3.5 w-3.5" />取消订单
                   </LoadingButton>
                 )}
                 {canReorder && (
-                  <LoadingButton onClick={() => void reorderOrder()} loading={actionLoading} loadingLabel="正在再次下单…" className={`inline-flex min-h-[44px] items-center gap-1 rounded-lg border border-brand-200 px-3 py-1.5 text-[length:var(--type-meta)] font-medium ${uiSurfaces.textInteractive} ${uiSurfaces.textInteractiveHover} hover:bg-[var(--surface-hover)] disabled:opacity-50`}>
+                  <LoadingButton onClick={() => void reorderOrder()} loading={actionLoading} loadingLabel="正在再次下单…" className={`inline-flex min-h-[44px] items-center gap-1 rounded-brand border border-[var(--brand-color-primary-border)] px-3 py-1.5 text-[length:var(--type-meta)] font-medium ${uiSurfaces.textInteractive} ${uiSurfaces.textInteractiveHover} hover:bg-[var(--surface-hover)] disabled:opacity-50 ${uiSurfaces.focusRing}`}>
                     <RotateCcw className="h-3.5 w-3.5" />再来一单
                   </LoadingButton>
                 )}
@@ -276,9 +303,9 @@ function OrderDetail({ id, viewer }: { id: string; viewer: string }) {
           </div>
 
           {order.status === 'pending' && order.creditReviewPending && (
-            <div className="mb-4 rounded-xl border border-amber-200 bg-amber-50 p-4 text-[length:var(--type-body)] text-amber-900 dark:border-amber-500/40 dark:bg-amber-900/20 dark:text-amber-100">
+            <div className="mb-4 rounded-brand border border-[var(--brand-color-warning-border)] bg-[var(--brand-color-warning-bg)] p-4 text-[length:var(--type-body)] text-[var(--brand-color-warning-text)]">
               <p className="font-medium">订单已提交，待人工授信审核</p>
-              <p className="mt-1 text-[length:var(--type-meta)] leading-5 text-amber-800 dark:text-amber-200">
+              <p className="mt-1 text-[length:var(--type-meta)] leading-5 opacity-90">
                 本单金额超出您当前的可用授信额度，暂未占用授信额度也尚未正式接单。请等待 Libereal 工作人员人工核对授信后再确认接单；如需尽快安排采购，也可以联系客服沟通调额或改用支付宝付款。
               </p>
             </div>
@@ -287,13 +314,13 @@ function OrderDetail({ id, viewer }: { id: string; viewer: string }) {
           <OrderLogisticsCard orderId={order.id} initialShipments={order.shipments} />
         </div>
 
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
+        <div className="grid grid-cols-1 gap-5 lg:grid-cols-3">
 
-          <div className="lg:col-span-1 space-y-5">
+          <div className="space-y-5 lg:col-span-1">
             {order.inquiry && (
-              <div className="bg-white dark:bg-slate-200/65 rounded-brand-lg shadow-sm border border-gray-100 dark:border-slate-400 p-5">
-                <h2 className="font-medium text-gray-800 dark:text-slate-900 mb-4 flex items-center gap-2">
-                  <User className={`w-4 h-4 ${uiSurfaces.textInteractive}`} /> 采购信息
+              <div className={`rounded-brand-lg p-5 ${uiSurfaces.panelStrong}`}>
+                <h2 className={`mb-4 flex items-center gap-2 font-medium ${uiSurfaces.titleText}`}>
+                  <User className={`h-4 w-4 ${uiSurfaces.textInteractive}`} /> 采购信息
                 </h2>
                 <KeyValueList items={[
                   { label: '姓名', value: order.inquiry.name },
@@ -306,15 +333,15 @@ function OrderDetail({ id, viewer }: { id: string; viewer: string }) {
               </div>
             )}
 
-            <div className="bg-white dark:bg-slate-200/65 rounded-brand-lg shadow-sm border border-gray-100 dark:border-slate-400 p-5">
-              <h2 className="font-medium text-gray-800 dark:text-slate-900 mb-4 flex items-center gap-2">
-                <CreditCard className={`w-4 h-4 ${uiSurfaces.textInteractive}`} /> 订单信息
+            <div className={`rounded-brand-lg p-5 ${uiSurfaces.panelStrong}`}>
+              <h2 className={`mb-4 flex items-center gap-2 font-medium ${uiSurfaces.titleText}`}>
+                <CreditCard className={`h-4 w-4 ${uiSurfaces.textInteractive}`} /> 订单信息
               </h2>
               <div className="space-y-3 text-[length:var(--type-body)]">
                 {order.quoteOrigin && (
-                  <div className="rounded-lg border border-brand-200 bg-brand-50/60 p-3 dark:border-brand-500/30 dark:bg-brand-500/10">
+                  <div className="rounded-brand border border-[var(--brand-color-primary-border)] bg-[var(--brand-color-primary-bg)] p-3">
                     <p className={`text-[length:var(--type-meta)] font-medium ${uiSurfaces.textInteractive}`}>报价来源追溯</p>
-                    <div className="mt-2 space-y-1 text-[length:var(--type-meta)] leading-5 text-gray-700 dark:text-slate-700">
+                    <div className={`mt-2 space-y-1 text-[length:var(--type-meta)] leading-5 ${uiSurfaces.textSecondary}`}>
                       <div className="flex flex-wrap items-start gap-1">
                         <span className="pt-1">询价</span>
                         <AccountInquiryId id={order.quoteOrigin.inquiryId} size="compact" />
@@ -349,13 +376,13 @@ function OrderDetail({ id, viewer }: { id: string; viewer: string }) {
           </div>
 
           <div className="lg:col-span-2">
-            <div className="bg-white dark:bg-slate-200/65 rounded-brand-lg shadow-sm border border-gray-100 dark:border-slate-400 overflow-hidden">
-              <div className="px-5 py-4 border-b border-gray-100 dark:border-slate-400 bg-gray-50/50 dark:bg-slate-200/55">
-                <h2 className="font-medium text-gray-800 dark:text-slate-900">订单产品明细</h2>
+            <div className={`overflow-hidden rounded-brand-lg ${uiSurfaces.panelStrong}`}>
+              <div className="border-b border-[var(--brand-color-border)] bg-[var(--brand-color-bg-subtle)] px-5 py-4">
+                <h2 className={`font-medium ${uiSurfaces.titleText}`}>订单产品明细</h2>
               </div>
               <div className="overflow-x-auto">
-                <table className="w-full text-[length:var(--type-body)] text-left">
-                  <thead className="bg-gray-50 dark:bg-slate-200/55 text-gray-500 dark:text-slate-600 border-b border-gray-100 dark:border-slate-400">
+                <table className="w-full text-left text-[length:var(--type-body)] tabular-nums">
+                  <thead className="border-b border-[var(--brand-color-border)] bg-[var(--brand-color-bg-subtle)] text-[var(--brand-color-text-secondary)]">
                     <tr>
                       <th className="px-4 py-3 font-medium">产品</th>
                       <th className="px-4 py-3 font-medium text-center">单价</th>
@@ -364,19 +391,19 @@ function OrderDetail({ id, viewer }: { id: string; viewer: string }) {
                       <th className="px-4 py-3 font-medium text-right">小计</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-gray-50 dark:divide-slate-400">
+                  <tbody className="divide-y divide-[var(--brand-color-hairline)]">
                     {parsedItems.map((item, i) => {
                       const qty = item.quantity || 1;
                       const shipped = item.shippedQty || 0;
 
                       return (
                         <Fragment key={item.id || `${item.catalogNumber || item.productId || 'item'}-${i}`}>
-                        <tr className="hover:bg-gray-50/30 dark:hover:bg-slate-200/45">
+                        <tr className="hover:bg-[var(--surface-hover)]">
                           <td className="px-4 py-3">
-                            <div className="font-medium text-gray-800 dark:text-slate-900">{item.name || '未知产品'}</div>
-                            {(item.spec || item.unit) && <div className="text-[length:var(--type-meta)] text-gray-500">规格：{item.spec || '-'} · 单位：{item.unit || '-'}</div>}
+                            <div className={`font-medium ${uiSurfaces.titleText}`}>{item.name || '未知产品'}</div>
+                            {(item.spec || item.unit) && <div className={`text-[length:var(--type-meta)] ${uiSurfaces.mutedText}`}>规格：{item.spec || '-'} · 单位：{item.unit || '-'}</div>}
                             {item.productId ? (
-                              <div className="text-[length:var(--type-meta)] text-[var(--brand-color-text-secondary)] mt-0.5 font-mono">
+                              <div className={`mt-0.5 font-mono text-[length:var(--type-meta)] ${uiSurfaces.mutedText}`}>
                                 SKU: {item.productId}
                                 <PriceTraceCode itemKey={`acct-order-item:${order.id}:${item.productId}`} separator=" · " />
                               </div>
@@ -384,7 +411,7 @@ function OrderDetail({ id, viewer }: { id: string; viewer: string }) {
                               <PriceTraceCode itemKey={`acct-order-item:${order.id}:${i}`} className="mt-0.5 inline-block" />
                             )}
                             {item.leadTime && (
-                              <div className="text-[length:var(--type-meta)] text-[var(--brand-color-text-secondary)]">货期: {item.leadTime}</div>
+                              <div className={`text-[length:var(--type-meta)] ${uiSurfaces.mutedText}`}>货期: {item.leadTime}</div>
                             )}
                           </td>
                           <td className={`px-4 py-3 text-center ${uiSurfaces.textInteractive} font-medium tabular-nums`}>
@@ -394,15 +421,15 @@ function OrderDetail({ id, viewer }: { id: string; viewer: string }) {
                             </div>
                           </td>
                           <td className="px-4 py-3 text-center">
-                            <span className="inline-flex items-center justify-center w-8 h-6 bg-gray-100 dark:bg-slate-200 rounded text-gray-700 dark:text-slate-700 font-medium text-[length:var(--type-meta)]">
+                            <span className="inline-flex h-6 w-8 items-center justify-center rounded-brand border border-[var(--brand-color-border)] bg-[var(--brand-color-bg-subtle)] text-[length:var(--type-meta)] font-medium text-[var(--brand-color-text)] tabular-nums">
                               × {qty}
                             </span>
                           </td>
                           <td className="px-4 py-3 text-center">
                             {shipped > 0 ? (
-                              <span className="tabular-nums text-[length:var(--type-meta)] text-purple-600 dark:text-orange-400 font-medium">{shipped}</span>
+                              <span className={`tabular-nums text-[length:var(--type-meta)] font-medium ${uiSurfaces.textInteractive}`}>{shipped}</span>
                             ) : (
-                              <span className="text-[length:var(--type-meta)] text-[var(--brand-color-text-secondary)]">-</span>
+                              <span className={`text-[length:var(--type-meta)] ${uiSurfaces.mutedText}`}>-</span>
                             )}
                           </td>
                           <td className={`px-4 py-3 text-right font-medium ${uiSurfaces.textInteractive} tabular-nums`}>
@@ -425,21 +452,21 @@ function OrderDetail({ id, viewer }: { id: string; viewer: string }) {
                   </tbody>
                 </table>
               </div>
-              <div className="relative isolate overflow-hidden px-5 py-4 bg-gray-50 dark:bg-slate-200/55 border-t border-gray-100 dark:border-slate-400">
+              <div className="relative isolate overflow-hidden border-t border-[var(--brand-color-border)] bg-[var(--brand-color-bg-subtle)] px-5 py-4 tabular-nums">
                 <PriceTraceSurface itemKey={`acct-order-total:${order.id}`} guardTamper />
                 <div className="relative z-10 ml-auto max-w-sm space-y-2">
                   <div className="flex justify-between gap-8 text-[length:var(--type-body)]">
-                    <span className="text-gray-500">商品合计</span>
-                    <span className="tabular-nums text-gray-800 dark:text-slate-900">{formatPrice(order.subtotal)}</span>
+                    <span className={uiSurfaces.mutedText}>商品合计</span>
+                    <span className={`tabular-nums ${uiSurfaces.titleText}`}>{formatPrice(order.subtotal)}</span>
                   </div>
                   {order.adjustments.map((adjustment) => (
                     <div key={adjustment.id} className="flex justify-between gap-8 text-[length:var(--type-body)]">
-                      <span className="text-gray-500">{adjustment.label}{adjustment.reason ? ` · ${adjustment.reason}` : ''}</span>
-                      <span className="tabular-nums text-gray-800 dark:text-slate-900">{adjustment.amount >= 0 ? '+' : '−'} {formatPrice(Math.abs(adjustment.amount))}</span>
+                      <span className={uiSurfaces.mutedText}>{adjustment.label}{adjustment.reason ? ` · ${adjustment.reason}` : ''}</span>
+                      <span className={`tabular-nums ${uiSurfaces.titleText}`}>{adjustment.amount >= 0 ? '+' : '−'} {formatPrice(Math.abs(adjustment.amount))}</span>
                     </div>
                   ))}
-                  <div className="flex justify-between gap-8 border-t border-gray-200 pt-2 dark:border-slate-400">
-                    <span className="text-[length:var(--type-body)] font-medium text-gray-700">
+                  <div className="flex justify-between gap-8 border-t border-[var(--brand-color-border)] pt-2">
+                    <span className={`text-[length:var(--type-body)] font-medium ${uiSurfaces.textSecondary}`}>
                       订单合计
                       <PriceTraceCode itemKey={`acct-order-total:${order.id}`} separator=" · " />
                     </span>
@@ -473,6 +500,8 @@ function OrderDetail({ id, viewer }: { id: string; viewer: string }) {
           </div>
         </div>
 
+          </div>
+        </div>
       </main>
 
       <MobileBottomNav />
