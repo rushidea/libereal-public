@@ -94,7 +94,7 @@ interface PricingPreview {
     zone: string;
     zoneLabel: string;
     addressRecognized: boolean;
-    tier: 'free' | 'half' | 'standard';
+    rateLevel: 'free' | 'half' | 'standard';
     estimatedWeightKg: number;
     billableWeightKg: number;
     hasEstimatedWeight: boolean;

@@ -225,7 +225,7 @@ describe('POST /api/orders/pricing-preview', () => {
         shortfallForFree: 0,
         shortfallForHalf: 0,
         standardFee: 0,
-        tier: 'free',
+        rateLevel: 'free',
         zone: 'standard',
         zoneLabel: '普通跨省',
       },

@@ -67,6 +67,7 @@ describe('GET /api/admin/orders/catalog and /api/admin/customers', () => {
         packageType: 'box',
         salesUnit: '盒',
         baseQuantity: 5,
+        shippingWeightKg: null,
       },
     ]);
 

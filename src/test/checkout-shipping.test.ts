@@ -114,25 +114,25 @@ describe('calculateShippingQuote', () => {
     const items = [{ quantity: 1, shippingWeightKg: 0.5 }];
 
     expect(calculateShippingQuote({ netMerchandise: 499.99, addressText: addr, items }, TEST_POLICY)).toMatchObject({
-      tier: 'standard',
+      rateLevel: 'standard',
       fee: 20,
       shortfallForHalf: 0.01,
       shortfallForFree: 1500.01,
     });
     expect(calculateShippingQuote({ netMerchandise: 500, addressText: addr, items }, TEST_POLICY)).toMatchObject({
-      tier: 'half',
+      rateLevel: 'half',
       fee: 10,
       shortfallForHalf: 0,
       shortfallForFree: 1500,
     });
     expect(calculateShippingQuote({ netMerchandise: 1999.99, addressText: addr, items }, TEST_POLICY)).toMatchObject({
-      tier: 'half',
+      rateLevel: 'half',
       fee: 10,
       shortfallForHalf: 0,
       shortfallForFree: 0.01,
     });
     expect(calculateShippingQuote({ netMerchandise: 2000, addressText: addr, items }, TEST_POLICY)).toMatchObject({
-      tier: 'free',
+      rateLevel: 'free',
       fee: 0,
       shortfallForHalf: 0,
       shortfallForFree: 0,

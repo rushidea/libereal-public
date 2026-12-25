@@ -1,5 +1,5 @@
 export type ShippingZone = 'local_jzh' | 'standard' | 'remote';
-export type ShippingTier = 'free' | 'half' | 'standard';
+export type ShippingRateLevel = 'free' | 'half' | 'standard';
 
 export type ShippingZoneRate = {
   label: string;
@@ -43,7 +43,7 @@ export type ShippingQuote = {
   zone: ShippingZone;
   zoneLabel: string;
   addressRecognized: boolean;
-  tier: ShippingTier;
+  rateLevel: ShippingRateLevel;
   estimatedWeightKg: number;
   billableWeightKg: number;
   hasEstimatedWeight: boolean;
@@ -279,7 +279,7 @@ export function calculateShippingQuote(
       zone,
       zoneLabel: DEFAULT_ZONE_LABELS[zone],
       addressRecognized: recognized,
-      tier: 'free',
+      rateLevel: 'free',
       estimatedWeightKg: weight.estimatedWeightKg,
       billableWeightKg: weight.billableWeightKg,
       hasEstimatedWeight: weight.hasEstimatedWeight,
@@ -299,13 +299,13 @@ export function calculateShippingQuote(
     ? 0
     : roundMoney(rate.firstKgFee + Math.max(0, billableWeightKg - 1) * rate.additionalKgFee);
 
-  let tier: ShippingTier = 'standard';
+  let rateLevel: ShippingRateLevel = 'standard';
   let fee = standardFee;
   if (net <= 0 || net >= policy.freeThreshold) {
-    tier = 'free';
+    rateLevel = 'free';
     fee = 0;
   } else if (net >= policy.halfRateThreshold) {
-    tier = 'half';
+    rateLevel = 'half';
     fee = roundMoney(standardFee * policy.halfRateMultiplier);
   }
 
@@ -318,9 +318,9 @@ export function calculateShippingQuote(
 
   let reason: string | null = null;
   if (fee > 0) {
-    const tierText = tier === 'half' ? `满 ${policy.halfRateThreshold} 享半价` : '标准资费';
+    const rateText = rateLevel === 'half' ? `满 ${policy.halfRateThreshold} 享半价` : '标准资费';
     const weightText = `${weight.hasEstimatedWeight ? '约 ' : ''}${billableWeightKg} kg`;
-    reason = `${rate.label} · ${weightText} · ${tierText}`;
+    reason = `${rate.label} · ${weightText} · ${rateText}`;
   } else if (net >= policy.freeThreshold) {
     reason = `满 ${policy.freeThreshold} 包邮`;
   }
@@ -332,7 +332,7 @@ export function calculateShippingQuote(
     zone,
     zoneLabel: rate.label,
     addressRecognized: recognized,
-    tier,
+    rateLevel,
     estimatedWeightKg: weight.estimatedWeightKg,
     billableWeightKg: net <= 0 ? 0 : billableWeightKg,
     hasEstimatedWeight: weight.hasEstimatedWeight,
