@@ -3,6 +3,7 @@ import { POST as execute } from '@/app/api/internal/harness/v2/execute/route';
 import { GET as readInquiry } from '@/app/api/internal/harness/v2/read/inquiries/[id]/route';
 import { GET as readOrder } from '@/app/api/internal/harness/v2/read/orders/[id]/route';
 import { GET as readSuppliers } from '@/app/api/internal/harness/v2/read/suppliers/route';
+import { loadHarnessToolsConfig, sha256Hex } from '@/lib/harness-tools/auth';
 import { prisma } from '@/lib/prisma';
 import { previewPurchaseAction, purchaseWorkspace, savePurchaseLine } from '@/lib/purchase-orders';
 import type { PurchaseTerms } from '@/lib/purchase-terms';
@@ -31,6 +32,14 @@ const inquiryData = async () => result(await readInquiry(v2Request('read/inquiri
 const orderData = async (id = f.orderId) => result(await readOrder(v2Request('read/orders/' + id), params(id)));
 const suppliersData = async () => result(await readSuppliers(v2Request('read/suppliers?brandId=' + f.brandId)));
 
+function configureExecutePolicy(policy: Record<string, unknown>) {
+  const config: { clients: { scopes: string[]; brainV2?: Record<string, unknown> }[] } =
+    JSON.parse(process.env.LIBEREAL_HARNESS_TOOLS_CONFIG!);
+  const client = config.clients.find(entry => entry.scopes.includes('harness.brain.v2.execute'))!;
+  client.brainV2 = { actorId: f.actor.id, ...policy };
+  vi.stubEnv('LIBEREAL_HARNESS_TOOLS_CONFIG', JSON.stringify(config));
+}
+
 beforeEach(async () => {
   clearV2Database();
   configureV2();
@@ -58,6 +67,159 @@ describe('Harness Brain V2 execute', () => {
     await prisma.user.update({ where: { id: f.actor.id }, data: { isBlacklisted: false, isFrozen: true } });
     expect(await result(await submit(action), 403)).toMatchObject({ code: 'BRAIN_V2_ACTOR_FORBIDDEN' });
     expect(await prisma.auditLog.count({ where: { action: auditAction } })).toBe(0);
+  });
+
+  it.each(['inquiryExecute', 'orderExecute', 'purchaseExecute'])('rejects non-boolean values for %s', flag => {
+    for (const value of ['true', 1, null]) {
+      configureExecutePolicy({ orderIds: [f.orderId], [flag]: value });
+      expect(loadHarnessToolsConfig()).toBeNull();
+    }
+  });
+
+  it.each([
+    { flag: 'inquiryExecute', idsField: 'inquiryIds', peerFlags: ['inquiryExecute'] },
+    { flag: 'orderExecute', idsField: 'orderIds', peerFlags: ['orderExecute', 'purchaseExecute'] },
+    { flag: 'purchaseExecute', idsField: 'orderIds', peerFlags: ['orderExecute', 'purchaseExecute'] },
+  ])('allows $flag alongside writers in its domain only in the same region', ({ flag, idsField, peerFlags }) => {
+    configureExecutePolicy({ [flag]: true });
+    const config: { clients: unknown[] } = JSON.parse(process.env.LIBEREAL_HARNESS_TOOLS_CONFIG!);
+    for (const peer of [
+      { scopes: ['harness.brain.write.l2'], brainWrite: { [idsField]: ['synthetic-peer-target'] } },
+      { scopes: ['harness.brain.v2.execute'], brainV2: { actorId: f.actor.id, [idsField]: ['synthetic-peer-target'] } },
+      ...peerFlags.map(peerFlag => ({
+        scopes: ['harness.brain.v2.execute'], brainV2: { actorId: f.actor.id, [peerFlag]: true },
+      })),
+    ]) {
+      const peerClient = {
+        ...peer, clientId: 'synthetic-region-peer', tokenSha256: sha256Hex('synthetic-region-peer-token'),
+        expiresAt: '2099-01-01T00:00:00.000Z',
+      };
+      const configurePeerRegion = (region: 'cn' | 'intl') => vi.stubEnv('LIBEREAL_HARNESS_TOOLS_CONFIG', JSON.stringify({
+        ...config, clients: [...config.clients, { ...peerClient, allowedRegions: [region] }],
+      }));
+
+      configurePeerRegion('cn');
+      expect(loadHarnessToolsConfig(), JSON.stringify(peer)).not.toBeNull();
+      configurePeerRegion('intl');
+      expect(loadHarnessToolsConfig(), JSON.stringify(peer)).toBeNull();
+    }
+  });
+
+  it('allows dynamic inquiry and order/purchase writers in separate regions', () => {
+    configureExecutePolicy({ inquiryExecute: true });
+    const config = JSON.parse(process.env.LIBEREAL_HARNESS_TOOLS_CONFIG!);
+    config.clients.push({
+      clientId: 'synthetic-intl-orders', tokenSha256: sha256Hex('synthetic-intl-orders-token'),
+      scopes: ['harness.brain.v2.execute'], allowedRegions: ['intl'], expiresAt: '2099-01-01T00:00:00.000Z',
+      brainV2: { actorId: f.actor.id, orderExecute: true, purchaseExecute: true },
+    });
+    vi.stubEnv('LIBEREAL_HARNESS_TOOLS_CONFIG', JSON.stringify(config));
+    expect(loadHarnessToolsConfig()).not.toBeNull();
+  });
+
+  it.each([
+    { mode: 'omitted', flags: {} },
+    { mode: 'false', flags: { inquiryExecute: false, orderExecute: false, purchaseExecute: false } },
+  ])('enforces the static allowlists with dynamic flags $mode', async ({ flags }) => {
+    await seedV2Order();
+    configureExecutePolicy({ inquiryIds: [f.inquiryId], orderIds: [f.orderId], ...flags });
+    const common = { expectedVersion: incompatibleVersion, idempotencyKey: 'static-allowlist' };
+    const inquiry = { ...common, action: 'inquiry.publish_quote', inquiryId: f.inquiryId };
+    const order = { ...common, action: 'order.accept', orderId: f.orderId };
+
+    expect(await result(await submit({ ...inquiry, inquiryId: 'outside-target-allowlist' }), 403))
+      .toMatchObject({ code: 'BRAIN_V2_TARGET_FORBIDDEN' });
+    expect(await result(await submit({ ...order, orderId: 'outside-target-allowlist' }), 403))
+      .toMatchObject({ code: 'BRAIN_V2_TARGET_FORBIDDEN' });
+    expect(await result(await submit(inquiry), 409)).toMatchObject({ code: 'BRAIN_V2_VERSION_CONFLICT' });
+    expect(await result(await submit(order), 409)).toMatchObject({ code: 'BRAIN_V2_VERSION_CONFLICT' });
+  });
+
+  it('separates unlisted order acceptance from purchase execution and checks purchase actor permissions', async () => {
+    await seedV2Order();
+    configureExecutePolicy({ orderExecute: true });
+    const accept = { action: 'order.accept', orderId: f.orderId,
+      expectedVersion: (await orderData()).expectedVersion, idempotencyKey: 'accept-dynamic-order' };
+    expect(await result(await submit(accept))).toMatchObject({ status: 'confirmed', orderId: f.orderId });
+
+    const workspace = await orderData();
+    const create = { action: 'purchase.create_order', orderId: f.orderId, orderItemId: f.orderItemId,
+      expectedVersion: workspace.lines.rows[0].expectedVersion, idempotencyKey: 'create-dynamic-purchase',
+      supplierContactId: f.contactId, supplierExpectedVersion: (await suppliersData()).contacts.rows[0].expectedVersion,
+      channel: 'email', terms: validPurchaseTerms };
+    const manualAction = workspace.availableActions.find(
+      (row: { action: string }) => row.action === 'purchase.record_offline_or_manual',
+    );
+    expect(manualAction).toMatchObject({ enabled: true });
+    const manual = { action: manualAction.action, orderId: f.orderId, orderItemId: f.orderItemId,
+      expectedVersion: manualAction.expectedVersion, idempotencyKey: 'record-dynamic-purchase',
+      channel: 'offline', reference: 'SYNTH-OFFLINE-PROGRESS', details: 'Awaiting dispatch confirmation.' };
+    for (const input of [create, manual]) {
+      expect(await result(await submit(input), 403)).toMatchObject({ code: 'BRAIN_V2_TARGET_FORBIDDEN' });
+    }
+
+    configureExecutePolicy({ purchaseExecute: true });
+    expect(await result(await submit(accept), 403)).toMatchObject({ code: 'BRAIN_V2_TARGET_FORBIDDEN' });
+    const role = await prisma.adminRole.update({ where: { key: 'super_admin' }, data: {
+      key: 'synthetic-purchase-operator',
+      permissions: { create: [
+        { permission: { create: {
+          id: 'synthetic-admin-access', key: 'admin.access', resource: 'admin', action: 'access', name: 'Synthetic admin access',
+        } } },
+        { permission: { create: {
+          id: 'synthetic-purchases-read', key: 'purchases.read', resource: 'purchases', action: 'read', name: 'Synthetic purchase read',
+        } } },
+      ] },
+    } });
+    expect(await result(await submit(manual), 403)).toMatchObject({ code: 'BRAIN_V2_ACTOR_FORBIDDEN' });
+    await prisma.adminRolePermission.create({ data: {
+      role: { connect: { id: role.id } },
+      permission: { create: {
+        id: 'synthetic-purchases-write', key: 'purchases.write', resource: 'purchases', action: 'write', name: 'Synthetic purchase write',
+      } },
+    } });
+    expect(await result(await submit(manual))).toMatchObject({ action: manual.action, orderId: f.orderId, status: 'in_progress' });
+  });
+
+  it.each([
+    {
+      flag: 'inquiryExecute', read: inquiryData, subjectId: f.inquiryId, status: 'sent',
+      target: { action: 'inquiry.publish_quote', inquiryId: f.inquiryId },
+      otherTarget: { action: 'order.accept', orderId: f.orderId },
+    },
+    {
+      flag: 'orderExecute', read: orderData, subjectId: f.orderId, status: 'confirmed',
+      target: { action: 'order.accept', orderId: f.orderId },
+      otherTarget: { action: 'inquiry.publish_quote', inquiryId: f.inquiryId },
+    },
+  ])('allows unlisted live documents through $flag with actor, version and receipt checks', async ({
+    flag, read, subjectId, status, target, otherTarget,
+  }) => {
+    await seedV2Order();
+    configureExecutePolicy({ [flag]: true });
+    const input = { ...target, expectedVersion: (await read()).expectedVersion, idempotencyKey: 'execute-live-document' };
+
+    expect(await result(await submit({ ...otherTarget, expectedVersion: incompatibleVersion, idempotencyKey: 'other-domain' }), 403))
+      .toMatchObject({ code: 'BRAIN_V2_TARGET_FORBIDDEN' });
+    expect(await result(await submit({ ...input, expectedVersion: incompatibleVersion }), 409))
+      .toMatchObject({ code: 'BRAIN_V2_VERSION_CONFLICT' });
+
+    await prisma.adminRole.update({ where: { key: 'super_admin' }, data: {
+      key: 'synthetic-access-only',
+      permissions: { create: { permission: { create: {
+        id: 'synthetic-admin-access', key: 'admin.access', resource: 'admin', action: 'access', name: 'Synthetic admin access',
+      } } } },
+    } });
+    expect(await result(await submit(input), 403)).toMatchObject({ code: 'BRAIN_V2_ACTOR_FORBIDDEN' });
+    expect(await prisma.auditLog.count({ where: { action: auditAction } })).toBe(0);
+    await prisma.adminRole.update({ where: { key: 'synthetic-access-only' }, data: { key: 'super_admin' } });
+
+    const committed = await result(await submit(input));
+    expect(committed).toMatchObject({ action: target.action, subjectId, status, idempotentReplay: false });
+    expect(await result(await submit(input))).toMatchObject({ ...committed, idempotentReplay: true });
+    expect(await result(await submit({ ...input, reason: 'Synthetic revised intent' }), 409))
+      .toMatchObject({ code: 'BRAIN_V2_IDEMPOTENCY_CONFLICT' });
+    expect(await prisma.auditLog.count({ where: { action: auditAction, targetId: subjectId } })).toBe(1);
   });
 
   it('publishes a server-priced quote, persists one receipt, and rejects stale or re-bound requests', async () => {

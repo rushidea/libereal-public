@@ -4,6 +4,7 @@ import { GET as finance } from '@/app/api/internal/harness/v2/read/finance/route
 import { GET as marketing } from '@/app/api/internal/harness/v2/read/marketing/route';
 import { GET as operations } from '@/app/api/internal/harness/v2/read/operations/route';
 import { GET as users } from '@/app/api/internal/harness/v2/read/users/route';
+import * as ledgerSource from '@/lib/harness-tools/brain-v2-ledger-source';
 import { prisma } from '@/lib/prisma';
 import { closeTestDb } from './db-helpers';
 import { clearV2Database, configureV2, fixture as f, seedV2Order, seedV2Records, v2Request } from './harness-brain-v2-fixture';
@@ -20,6 +21,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   vi.useRealTimers();
+  vi.restoreAllMocks();
   vi.unstubAllEnvs();
 });
 afterAll(async () => {
@@ -89,13 +91,17 @@ it('reads operations queues, preserves the approval version and excludes task se
     pendingFormalUsers: 1, pendingResearchGroups: 1, pendingOrganizations: 1 });
   expect(data.tasks).toMatchObject({ page: 1, limit: 1, hasMore: true, rows: [{
     id: 'synthetic-failed-task', category: 'order_purchase', status: 'failed', subjectKind: 'order', subjectId: f.orderId,
-    errorSummary: 'Task failed. Review the task in Admin.',
+    title: '订单与采购待办', errorSummary: '后台任务执行失败，请到管理后台查看详情。',
   }] });
   const page2 = await read(await operations(v2Request('read/operations?page=2&limit=1')));
-  expect(page2.data.tasks).toMatchObject({ hasMore: false, rows: [{ id: 'synthetic-pending-task', category: 'delivery' }] });
+  expect(page2.data.tasks).toMatchObject({ hasMore: false, rows: [{
+    id: 'synthetic-pending-task', category: 'delivery', title: '发送消息与催办提醒', errorSummary: null,
+  }] });
   expect(page2.data.logisticsExceptions.rows).toEqual([]);
   expect(page2.data.summary).toEqual(data.summary);
-  expect(data.logisticsExceptions.rows).toMatchObject([{ trackingTail: '4321', customerInstitution: f.institution }]);
+  expect(data.logisticsExceptions.rows).toMatchObject([{
+    trackingTail: '4321', customerInstitution: f.institution, exceptionText: '派送异常',
+  }]);
   expect(data.afterSales.rows).toMatchObject([{ id: 'synthetic-after-sales', claimAmountCents: 1234 }]);
   expect(data.pendingGroups.rows).toMatchObject([{ name: 'Synthetic Pending Lab', memberCount: 1, institution: f.institution }]);
   const baseline = await read(await users(v2Request('read/users?approvalStatus=pending')));
@@ -104,6 +110,38 @@ it('reads operations queues, preserves the approval version and excludes task se
   for (const secret of ['synthetic-hidden-', 'SYNTHETIC-WAYBILL-4321', 'pending@example.invalid', 'synthetic-stored-password']) {
     expect(raw).not.toContain(secret);
   }
+});
+
+it('localizes logistics exception codes and safely handles unknown or missing reasons', async () => {
+  await seedV2Records();
+  await seedV2Order();
+  const cases = [
+    ['DELAYED', '运输延误'],
+    ['TRANSIT_DELAY', '运输延误'],
+    ['DAMAGED', '包裹破损'],
+    ['LOST', '包裹疑似遗失'],
+    ['RETURNED', '退回异常'],
+    ['ADDRESS_EXCEPTION', '收货地址异常'],
+    ['TEMP_EXCEPTION', '冷链温控异常'],
+    ['COLD_CHAIN_ALERT', '冷链温控异常'],
+    ['SYNTHETIC_UNKNOWN_REASON', '物流轨迹异常'],
+    ['synthetic private carrier text', '物流轨迹异常'],
+    [null, '物流轨迹异常'],
+  ] as const;
+  const rows = cases.map(([exceptionReasonCode, exceptionText], index) => ({
+    id: 'synthetic-tracking-reason-' + index, exceptionReasonCode, exceptionText,
+  }));
+  await prisma.shipmentTracking.createMany({ data: rows.map(({ id, exceptionReasonCode }) => ({
+    id, orderId: f.orderId, waybillNo: id, carrierCode: 'synthetic-carrier', isException: true,
+    exceptionReasonCode, latestRemark: 'synthetic-hidden-tracking-remark',
+  })) });
+
+  const { raw, data } = await read(await operations(v2Request('read/operations')));
+  expect(data.logisticsExceptions.rows).toHaveLength(rows.length);
+  for (const { id, exceptionText } of rows) {
+    expect(data.logisticsExceptions.rows).toContainEqual(expect.objectContaining({ id, exceptionText }));
+  }
+  expect(raw).not.toMatch(/SYNTHETIC_UNKNOWN_REASON|synthetic private carrier text|synthetic-hidden-tracking-remark/);
 });
 
 it('filters promotion and coupon pages and aggregates orders, issue counts and gaps', async () => {
@@ -338,13 +376,13 @@ it('projects calendar sources on exact Shanghai dates without undated fallback e
   ] });
   const { data } = await read(await calendar(v2Request('read/calendar?startDate=2040-06-10&endDate=2040-06-12')));
   expect(data).toMatchObject({ startDate: '2040-06-10', endDate: '2040-06-12', timeZone: 'Asia/Shanghai' });
-  expect(data.events.map(({ id, date: eventDate }: { id: string; date: string }) => [id, eventDate])).toEqual([
-    ['receivable:synthetic-ar-overdue', '2040-06-10'],
-    ['promotion-start:synthetic-calendar-promo', '2040-06-10'],
-    ['promotion-start:synthetic-calendar-open', '2040-06-11'],
-    ['quote:synthetic-quote', '2040-06-11'],
-    ['inquiry:' + f.inquiryId, '2040-06-12'],
-    ['promotion-end:synthetic-calendar-promo', '2040-06-12'],
+  expect(data.events).toMatchObject([
+    { id: 'receivable:synthetic-ar-overdue', date: '2040-06-10', title: '对公应收账款到期' },
+    { id: 'promotion-start:synthetic-calendar-promo', date: '2040-06-10', title: '促销活动开始' },
+    { id: 'promotion-start:synthetic-calendar-open', date: '2040-06-11', title: '促销活动开始' },
+    { id: 'quote:synthetic-quote', date: '2040-06-11', title: '报价单到期' },
+    { id: 'inquiry:' + f.inquiryId, date: '2040-06-12', title: '询价单报价截止（48 小时）' },
+    { id: 'promotion-end:synthetic-calendar-promo', date: '2040-06-12', title: '促销活动结束' },
   ]);
   expect(data.events[0]).toMatchObject({ timestamp: midnight.toISOString(), amountCents: 20000, urgency: 'today', subjectKind: 'order' });
   const sentinel = await read(await calendar(v2Request('read/calendar?startDate=2099-12-31&endDate=2100-01-01')));
@@ -374,6 +412,10 @@ it('returns only the last four digits of formatted bank accounts and omits tails
 });
 
 it('includes the other dated calendar sources, keeps the latest invoice review, and caps events', async () => {
+  vi.spyOn(ledgerSource, 'readLedgerWechat').mockResolvedValue([{
+    slug: '001-synthetic-calendar-article', title: '测试公众号推文',
+    status: 'scheduled', scheduledDate: '2040-06-11', publishedDate: null,
+  }]);
   await seedV2Records();
   await seedV2Order();
   await prisma.inquiry.update({ where: { id: f.inquiryId }, data: { status: 'closed' } });
@@ -397,18 +439,22 @@ it('includes the other dated calendar sources, keeps the latest invoice review, 
     requestKey: 'synthetic-chase-key-' + index, intentHash: 'synthetic-intent', approvedHash: 'synthetic-hash',
     detail: JSON.stringify({ operation: { nextReviewAt: date(index).toISOString(), taxId: 'synthetic-hidden-tax' } }), createdAt: date(index - 2),
   })) });
-  await prisma.backgroundTask.create({ data: { id: 'synthetic-calendar-task', type: 'order.reminder',
-    runAt: now, payload: '{"secret":"synthetic-hidden-task"}' } });
+  await prisma.backgroundTask.createMany({ data: [
+    { id: 'synthetic-calendar-task', type: 'order.reminder', runAt: now, payload: '{"secret":"synthetic-hidden-task"}' },
+    { id: 'synthetic-calendar-inquiry-task', type: 'harness.brain.review.prepare_quote', runAt: now, payload: '{}' },
+  ] });
   const path = 'read/calendar?startDate=2040-06-10&endDate=2040-06-11';
   const { raw, data } = await read(await calendar(v2Request(path)));
   expect(data.events).toEqual(expect.arrayContaining([
-    expect.objectContaining({ id: 'order:' + f.orderId, subjectKind: 'order' }),
-    expect.objectContaining({ title: 'Temporary credit expires', amountCents: 1200 }),
-    expect.objectContaining({ id: 'coupon:synthetic-calendar-coupon', category: 'promotion_window' }),
-    expect.objectContaining({ id: 'agreement:synthetic-calendar-supplier', category: 'invoice_supply' }),
-    expect.objectContaining({ id: 'inventory:synthetic-calendar-stock', category: 'invoice_supply' }),
-    expect.objectContaining({ id: 'invoice:synthetic-chase-1', date: '2040-06-11' }),
-    expect.objectContaining({ id: 'task:synthetic-calendar-task', subjectKind: 'task' }),
+    expect.objectContaining({ id: 'order:' + f.orderId, subjectKind: 'order', title: '超时未付订单自动关闭' }),
+    expect.objectContaining({ title: '临时授信额度到期', amountCents: 1200 }),
+    expect.objectContaining({ id: 'coupon:synthetic-calendar-coupon', category: 'promotion_window', title: '优惠券到期' }),
+    expect.objectContaining({ id: 'agreement:synthetic-calendar-supplier', category: 'invoice_supply', title: '供应商合作协议到期' }),
+    expect.objectContaining({ id: 'inventory:synthetic-calendar-stock', category: 'invoice_supply', title: '库存批次到期' }),
+    expect.objectContaining({ id: 'invoice:synthetic-chase-1', date: '2040-06-11', title: '开票与追票跟进' }),
+    expect.objectContaining({ id: 'task:synthetic-calendar-task', subjectKind: 'task', title: '发送消息与催办提醒' }),
+    expect.objectContaining({ id: 'task:synthetic-calendar-inquiry-task', subjectKind: 'task', title: '复核询价与报价' }),
+    expect.objectContaining({ id: 'wechat:001-synthetic-calendar-article', date: '2040-06-11', title: '公众号推文排期发布' }),
   ]));
   expect(raw).not.toMatch(/synthetic-chase-0|synthetic-hidden-|regularCostDiscountRate|0\.731923/);
   await prisma.backgroundTask.createMany({ data: Array.from({ length: 305 }, (_, index) => ({

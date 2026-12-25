@@ -14,6 +14,17 @@ export const brainV2OperationsQuery = z.strictObject(brainV2Pagination);
 const pendingUser = { role: 'customer', approvalStatus: 'pending', registrationStage: 'formal', deactivatedAt: null };
 const pendingGroup = { status: 'pending' };
 const logisticsException = { isException: true };
+const logisticsExceptionLabels = new Map([
+  ['DELIVERY_EXCEPTION', '派送异常'],
+  ['DELAYED', '运输延误'],
+  ['TRANSIT_DELAY', '运输延误'],
+  ['DAMAGED', '包裹破损'],
+  ['LOST', '包裹疑似遗失'],
+  ['RETURNED', '退回异常'],
+  ['ADDRESS_EXCEPTION', '收货地址异常'],
+  ['TEMP_EXCEPTION', '冷链温控异常'],
+  ['COLD_CHAIN_ALERT', '冷链温控异常'],
+]);
 const openAfterSale = { NOT: { customerState: 'closed', supplierState: { in: ['resolved', 'no_claim'] } } };
 
 async function taskSubjects(tx: Prisma.TransactionClient, ids: string[]) {
@@ -78,13 +89,13 @@ export function readBrainV2Operations(input: z.infer<typeof brainV2OperationsQue
           ...task, category, title: ledgerTaskTitles[category],
           subjectKind: subject?.orderId ? 'order' : subject?.inquiryId ? 'inquiry' : null,
           subjectId: subject?.orderId ?? subject?.inquiryId ?? null,
-          errorSummary: task.status === 'failed' ? 'Task failed. Review the task in Admin.' : null,
+          errorSummary: task.status === 'failed' ? '后台任务执行失败，请到管理后台查看详情。' : null,
         };
       }), input),
       logisticsExceptions: ledgerPage(exceptions.map(row => ({
         id: row.id, orderId: row.orderId, orderNumber: row.orderId, carrier: row.carrierCode,
-        trackingTail: row.waybillNo.slice(-4), exceptionText: row.exceptionReasonCode && /^[A-Z_0-9]{1,24}$/i.test(row.exceptionReasonCode)
-          ? row.exceptionReasonCode : 'Shipment tracking exception',
+        trackingTail: row.waybillNo.slice(-4),
+        exceptionText: logisticsExceptionLabels.get(row.exceptionReasonCode?.trim().toUpperCase() ?? '') ?? '物流轨迹异常',
         latestAcceptTime: row.latestAcceptTime, customerInstitution: orderInstitution(row.order),
       })), input),
       afterSales: ledgerPage(sales.map(row => ({
