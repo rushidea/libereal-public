@@ -46,6 +46,6 @@ export const supportNavigationItems: SupportNavigationItem[] = [
     id: 'public-tools',
     label: '公共工具与分析软件',
     description: '按分类整理的开源分析工具与公共数据库',
-    href: '/scenes#public-tools',
+    href: '/public-tools',
   },
 ];

@@ -858,7 +858,7 @@ export default function HomeResourceServices() {
               onPageChange={toolTimer.setManualPage}
               prevLabel="上一组公共工具"
               nextLabel="下一组公共工具"
-              viewAllHref="/scenes#public-tools"
+              viewAllHref="/public-tools"
               viewAllLabel="查看全部工具"
               preventSnippet
               intervalMs={TOOL_AUTO_ADVANCE_MS}

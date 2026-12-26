@@ -71,6 +71,7 @@ export const STATIC_SITEMAP_PATHS = [
   '/resources',
   '/academic-support',
   '/scenes',
+  '/public-tools',
   '/support',
   '/help',
   '/faq',
