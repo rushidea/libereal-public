@@ -39,10 +39,10 @@ describe('HomeResourceServices', () => {
 
     expect(container.textContent).not.toMatch(/篇指南|个开源\/免费工具|项站内在线工具/);
 
-    expect(screen.getByRole('link', { name: /计算工具/ })).toHaveAttribute('href', '/support?tab=calculators');
-    expect(screen.getByRole('link', { name: /荧光光谱/ })).toHaveAttribute('href', '/support?tab=spectra');
-    expect(screen.getByRole('link', { name: /缓冲液配制/ })).toHaveAttribute('href', '/support?tab=buffers');
-    expect(screen.getByRole('link', { name: /CD 分子（HLDA）查询/ })).toHaveAttribute('href', '/support?tab=cd-markers');
+    expect(screen.getByRole('link', { name: /计算工具/ })).toHaveAttribute('href', '/research-tools/calculators');
+    expect(screen.getByRole('link', { name: /荧光光谱/ })).toHaveAttribute('href', '/research-tools/spectra');
+    expect(screen.getByRole('link', { name: /缓冲液配制/ })).toHaveAttribute('href', '/protocols?tab=buffers');
+    expect(screen.getByRole('link', { name: /CD 分子（HLDA）查询/ })).toHaveAttribute('href', '/research-tools/cd-markers');
 
     const toolsCard = screen.getByRole('heading', { name: '公共分析工具' }).closest('[data-nosnippet]');
     expect(toolsCard).not.toBeNull();

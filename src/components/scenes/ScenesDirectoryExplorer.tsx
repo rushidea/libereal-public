@@ -44,7 +44,7 @@ type ScenesDirectoryExplorerProps = {
 };
 
 const quickLinks = [
-  { label: '实验支持', href: '/support', icon: BookOpen },
+  { label: '研究工具', href: '/research-tools', icon: BookOpen },
   { label: '实验方案', href: '/protocols', icon: Library },
   { label: '产品目录', href: '/products/catalog', icon: Search },
 ] as const;
@@ -68,6 +68,7 @@ function SceneCard({ scene }: { scene: SceneDirectoryItem }) {
           liveSrc={liveMedia.liveSrc}
           alt={`${scene.title} 场景图`}
           active={active}
+          playOnceOnView={false}
           className="h-full w-full"
           imgClassName={`object-cover ${uiSurfaces.lightMedia}`}
         />

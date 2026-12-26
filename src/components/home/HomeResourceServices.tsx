@@ -74,25 +74,25 @@ const SUPPORT_ITEMS: SupportItem[] = [
     label: '计算工具',
     desc: '摩尔浓度、稀释倍数与离心换算',
     icon: Calculator,
-    href: '/support?tab=calculators',
+    href: '/research-tools/calculators',
   },
   {
     label: '荧光光谱',
     desc: '激发发射波长与多色通道查看',
     icon: Waves,
-    href: '/support?tab=spectra',
+    href: '/research-tools/spectra',
   },
   {
     label: '缓冲液配制',
     desc: '常用实验缓冲液配方与 pH 速查',
     icon: FlaskConical,
-    href: '/support?tab=buffers',
+    href: '/protocols?tab=buffers',
   },
   {
     label: 'CD 分子（HLDA）查询',
     desc: '人类白细胞分化抗原表位检索',
     icon: Dna,
-    href: '/support?tab=cd-markers',
+    href: '/research-tools/cd-markers',
   },
 ];
 
@@ -816,7 +816,7 @@ export default function HomeResourceServices() {
               onPageChange={protocolTimer.setManualPage}
               prevLabel="上一组实验方法"
               nextLabel="下一组实验方法"
-              viewAllHref="/support?tab=protocols"
+              viewAllHref="/protocols"
               viewAllLabel="浏览全部方案"
               intervalMs={PROTOCOL_AUTO_ADVANCE_MS}
               progressCycleKey={protocolTimer.cycleKey}

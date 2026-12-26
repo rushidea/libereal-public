@@ -93,7 +93,7 @@ export default async function WechatArticlePage({
     <div className={`min-h-screen pb-16 lg:pb-0 ${uiSurfaces.servicePage}`}>
       <AdaptiveHeader showNav />
       <main className="mx-auto w-full max-w-3xl px-4 pb-14 pt-6 sm:px-6">
-        <Breadcrumb items={[{ label: '首页', href: '/' }, { label: '发现', href: '/discoveries' }, { label: article.title }]} />
+        <Breadcrumb items={[{ label: '首页', href: '/' }, { label: '学术支持', href: '/academic-support' }, { label: '发现', href: '/discoveries' }, { label: article.title }]} />
 
         <Link
           href="/discoveries"
@@ -174,6 +174,7 @@ export default async function WechatArticlePage({
       <JsonLd
         data={buildBreadcrumbListJsonLd([
           { name: '首页', path: '/' },
+          { name: '学术支持', path: '/academic-support' },
           { name: '发现', path: '/discoveries' },
           { name: article.title },
         ])}

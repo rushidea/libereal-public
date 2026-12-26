@@ -21,6 +21,9 @@ import { metadata as catalogMetadata } from '@/app/products/catalog/layout';
 import { metadata as promiseMetadata } from '@/app/promise/page';
 import { metadata as protocolsMetadata } from '@/app/protocols/layout';
 import { metadata as researchToolsMetadata } from '@/app/research-tools/page';
+import { metadata as researchToolsCalculatorsMetadata } from '@/app/research-tools/calculators/page';
+import { metadata as researchToolsSpectraMetadata } from '@/app/research-tools/spectra/page';
+import { metadata as researchToolsCdMarkersMetadata } from '@/app/research-tools/cd-markers/page';
 import { metadata as researchTrendsMetadata } from '@/app/research/trends/page';
 import { metadata as tumorSpatialImmunityMetadata } from '@/app/research/trends/tumor-spatial-immunity/page';
 import { metadata as tracEngineeringMetadata } from '@/app/research/trends/trac-engineering-components/page';
@@ -49,6 +52,9 @@ const STATIC_PAGES = [
   ['/promise', promiseMetadata],
   ['/protocols', protocolsMetadata],
   ['/research-tools', researchToolsMetadata],
+  ['/research-tools/calculators', researchToolsCalculatorsMetadata],
+  ['/research-tools/spectra', researchToolsSpectraMetadata],
+  ['/research-tools/cd-markers', researchToolsCdMarkersMetadata],
   ['/research/trends', researchTrendsMetadata],
   ['/research/trends/tumor-spatial-immunity', tumorSpatialImmunityMetadata],
   ['/resources', resourcesMetadata],

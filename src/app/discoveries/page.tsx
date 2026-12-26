@@ -38,7 +38,7 @@ export default async function DiscoveriesPage({
     <div className={`min-h-screen pb-16 lg:pb-0 ${uiSurfaces.servicePage}`}>
       <AdaptiveHeader showNav />
       <main className="mx-auto w-full max-w-6xl px-4 pb-14 pt-6 sm:px-6">
-        <Breadcrumb items={[{ label: '首页', href: '/' }, { label: '发现' }]} />
+        <Breadcrumb items={[{ label: '首页', href: '/' }, { label: '学术支持', href: '/academic-support' }, { label: '发现' }]} />
 
         <header className={`mb-8 grid gap-6 overflow-hidden rounded-brand-lg p-6 sm:p-8 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,0.85fr)] lg:items-center ${uiSurfaces.panelStrong}`}>
           <div>

@@ -5,6 +5,7 @@ import AdaptiveHeaderWithProductSearch from '@/components/AdaptiveHeaderWithProd
 import Breadcrumb from '@/components/Breadcrumb';
 import MobileBottomNav from '@/components/mobile/MobileBottomNav';
 import PublicToolsDirectory from '@/components/scenes/PublicToolsDirectory';
+import ResearchToolsNav from '@/components/research-tools/ResearchToolsNav';
 import SiteFooter from '@/components/SiteFooter';
 import { buildSeoPageMetadata } from '@/lib/seo/page-metadata';
 import { uiSurfaces } from '@/lib/ui-surfaces';
@@ -24,15 +25,15 @@ export default function PublicToolsPage() {
         <Breadcrumb
           items={[
             { label: '首页', href: '/' },
-            { label: '科研工具', href: '/research-tools' },
+            { label: '研究工具', href: '/research-tools' },
             { label: '公共分析工具' },
           ]}
         />
 
-        <header className="mb-8 flex flex-col gap-5 border-b border-[var(--brand-color-border)] pb-6 lg:flex-row lg:items-end lg:justify-between">
+        <header className="mb-6 flex flex-col gap-5 border-b border-[var(--brand-color-border)] pb-6 lg:flex-row lg:items-end lg:justify-between">
           <div className="min-w-0">
             <p className={`text-[length:var(--type-meta)] font-medium ${uiSurfaces.textInteractive}`}>
-              科研工具导航
+              研究工具导航
             </p>
             <h1
               className={`mt-1.5 libereal-heading-balance text-[length:var(--type-display-mobile)] font-medium leading-[var(--type-leading-display)] tracking-[var(--type-tracking-display)] sm:text-[length:var(--type-display)] ${uiSurfaces.titleText}`}
@@ -58,10 +59,12 @@ export default function PublicToolsPage() {
               className={`inline-flex min-h-[44px] items-center gap-2 rounded-brand px-4 text-[length:var(--type-button)] font-medium ${uiSurfaces.buttonSecondary} ${uiSurfaces.focusRing}`}
             >
               <Library className="h-4 w-4" aria-hidden="true" />
-              实验方案与计算器
+              标准实验方法
             </Link>
           </div>
         </header>
+
+        <ResearchToolsNav active="public-tools" />
 
         <section
           id="public-tools"

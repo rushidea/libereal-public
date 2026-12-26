@@ -29,15 +29,22 @@ test.describe('products catalog server-rendered heading', () => {
   });
 });
 
-test.describe('support server-rendered heading', () => {
-  test('returns the support H1 in raw HTML for the base and tool tab URLs', async ({ request }) => {
-    for (const path of ['/support', '/support?tab=calculators', '/support?tab=spectra', '/support?tab=buffers']) {
+test.describe('support and research-tools server-rendered headings', () => {
+  test('returns expected H1 in raw HTML for /support and canonical /research-tools/* pages', async ({ request }) => {
+    const cases: Array<[string, string]> = [
+      ['/support', '实验与支持'],
+      ['/research-tools/calculators', '计算工具'],
+      ['/research-tools/spectra', '荧光光谱查看器'],
+      ['/research-tools/cd-markers', 'CD 分子查询'],
+    ];
+
+    for (const [path, expectedHeading] of cases) {
       const response = await request.get(path);
       expect(response.ok(), path).toBeTruthy();
 
       const html = await response.text();
       const heading = html.match(/<h1\b[^>]*>([\s\S]*?)<\/h1>/i)?.[1] ?? '';
-      expect(heading, `raw HTML H1 for ${path}`).toContain('实验与支持');
+      expect(heading, `raw HTML H1 for ${path}`).toContain(expectedHeading);
     }
   });
 });

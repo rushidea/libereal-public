@@ -251,6 +251,7 @@ export default async function ScenePage({ params }: ScenePageProps) {
       <JsonLd
         data={buildBreadcrumbListJsonLd([
           { name: '首页', path: '/' },
+          { name: '资源中心', path: '/resources' },
           { name: '应用与场景', path: '/scenes' },
           { name: scene.title },
         ])}
@@ -266,6 +267,15 @@ export default async function ScenePage({ params }: ScenePageProps) {
                 className={`inline-flex min-h-[44px] items-center px-1 transition-colors hover:text-[var(--brand-color-text-interactive)] sm:min-h-[32px] ${uiSurfaces.focusRing}`}
               >
                 首页
+              </Link>
+            </li>
+            <li aria-hidden="true">/</li>
+            <li>
+              <Link
+                href="/resources"
+                className={`inline-flex min-h-[44px] items-center px-1 transition-colors hover:text-[var(--brand-color-text-interactive)] sm:min-h-[32px] ${uiSurfaces.focusRing}`}
+              >
+                资源中心
               </Link>
             </li>
             <li aria-hidden="true">/</li>

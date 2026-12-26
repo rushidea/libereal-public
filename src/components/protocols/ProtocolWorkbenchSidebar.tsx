@@ -106,7 +106,7 @@ export default function ProtocolWorkbenchSidebar({
           </ul>
           <div className="mt-2 border-t border-[var(--brand-color-hairline)] pt-2">
             <Link
-              href="/protocols?tab=calculators"
+              href="/research-tools/calculators"
               className={`inline-flex min-h-[44px] items-center gap-1.5 text-[length:var(--type-card-button)] font-medium hover:underline hover:underline-offset-4 sm:min-h-[34px] ${uiSurfaces.textInteractive} ${uiSurfaces.focusRing}`}
             >
               <span>前往摩尔浓度与稀释计算工具</span>
