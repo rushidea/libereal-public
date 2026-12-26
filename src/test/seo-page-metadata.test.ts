@@ -7,11 +7,11 @@ vi.mock('@/lib/wechat-articles', () => ({
 import { buildSeoPageMetadata, enrichSeoDescription } from '@/lib/seo/page-metadata';
 import { metadata as aboutMetadata } from '@/app/about/page';
 import { metadata as academicSupportMetadata } from '@/app/academic-support/page';
+import { metadata as academicJournalsMetadata } from '@/app/academic-support/journals/page';
+import { metadata as academicArticlesMetadata } from '@/app/academic-support/articles/page';
 import { metadata as brandsMetadata } from '@/app/brands/layout';
 import { metadata as contactMetadata } from '@/app/contact/page';
 import { metadata as cookiesMetadata } from '@/app/cookies/page';
-import { metadata as discoveriesMetadata } from '@/app/discoveries/page';
-import { metadata as discoveriesArticlesMetadata } from '@/app/discoveries/articles/page';
 import { metadata as faqMetadata } from '@/app/faq/page';
 import { metadata as helpMetadata } from '@/app/help/layout';
 import { metadata as legalMetadata } from '@/app/legal/page';
@@ -38,11 +38,11 @@ import { canonicalSiteUrl } from '@/lib/site-url';
 const STATIC_PAGES = [
   ['/about', aboutMetadata],
   ['/academic-support', academicSupportMetadata],
+  ['/academic-support/journals', academicJournalsMetadata],
+  ['/academic-support/articles', academicArticlesMetadata],
   ['/brands', brandsMetadata],
   ['/contact', contactMetadata],
   ['/cookies', cookiesMetadata],
-  ['/discoveries', discoveriesMetadata],
-  ['/discoveries/articles', discoveriesArticlesMetadata],
   ['/faq', faqMetadata],
   ['/help', helpMetadata],
   ['/legal', legalMetadata],

@@ -170,10 +170,10 @@ export default function FaqClient({ categories }: { categories: ExperimentFaqCat
                   </div>
                 </div>
                 <Link
-                  href="/support"
+                  href="/contact"
                   className={`inline-flex min-h-[44px] shrink-0 items-center justify-center rounded-brand px-4 text-[length:var(--type-button)] font-medium ${uiSurfaces.buttonSecondary} ${uiSurfaces.focusRing}`}
                 >
-                  前往实验与支持
+                  联系技术顾问
                 </Link>
               </section>
             </div>

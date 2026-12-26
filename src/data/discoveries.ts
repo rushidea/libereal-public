@@ -1,5 +1,3 @@
-import { researchTrendNavigation } from './research-trends-navigation';
-
 export type DiscoveryJournalId = 'jbr' | 'cmi' | 'cjnm';
 
 export type DiscoveryItem = {
@@ -58,26 +56,3 @@ export const DISCOVERY_JOURNALS = [
 }>;
 
 export const DISCOVERY_PAGE_SIZE = 24;
-
-export const discoveriesNavOverview = {
-  href: '/discoveries',
-  label: '发现首页',
-} as const;
-
-export const discoveriesNavItems = [
-  {
-    id: 'articles',
-    href: '/discoveries',
-    label: '服务号文章',
-  },
-  {
-    id: 'journals',
-    href: '/discoveries?tab=journals',
-    label: '期刊论文',
-  },
-  {
-    id: 'trends',
-    label: '研究热点',
-    groups: researchTrendNavigation,
-  },
-] as const;

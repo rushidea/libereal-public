@@ -96,7 +96,8 @@ export default function UserProtocolDetailPage() {
           <Breadcrumb
             items={[
               { label: '首页', href: '/' },
-              { label: '实验方案库', href: '/protocols' },
+              { label: '资源中心', href: '/resources' },
+              { label: '标准实验方法', href: '/protocols' },
               { label: '用户贡献', href: '/protocols?tab=community' },
               { label: content.title },
             ]}

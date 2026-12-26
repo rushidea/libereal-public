@@ -1,5 +1,4 @@
 import type { Metadata } from 'next';
-import Link from 'next/link';
 import AdaptiveHeader from '@/components/AdaptiveHeader';
 import Breadcrumb from '@/components/Breadcrumb';
 import MobileBottomNav from '@/components/mobile/MobileBottomNav';
@@ -41,9 +40,6 @@ export default function ResearchTrendsPage() {
             <p className={`mt-4 max-w-3xl ${miniReviewStyles.body}`}>
               按研究类别整理论文、实验方法和转化研究，呈现值得继续阅读的方向及其适用边界。
             </p>
-            <Link href="/discoveries" className={`mt-2 text-[length:var(--type-button)] hover:underline hover:underline-offset-4 ${miniReviewStyles.link}`}>
-              ← 返回发现
-            </Link>
           </div>
           <dl className={`p-4 ${miniReviewStyles.card}`}>
             <div className="flex items-baseline justify-between gap-4">
