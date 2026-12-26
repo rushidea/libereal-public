@@ -47,7 +47,7 @@ describe('MobileSiteMenu', () => {
 
     expect(screen.getByText('抗体验证与免疫资源')).toBeInTheDocument();
     expect(screen.getByText('实验计算与科研效率')).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: '前往公共工具与分析软件' })).toHaveAttribute('href', '/scenes#public-tools');
+    expect(screen.getByRole('link', { name: '前往公共工具与分析软件' })).toHaveAttribute('href', '/public-tools');
   });
 
   it('expands protocol groups and buffer categories under 资源中心', () => {

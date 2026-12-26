@@ -6,7 +6,6 @@ import AdaptiveHeaderWithProductSearch from '@/components/AdaptiveHeaderWithProd
 import Breadcrumb from '@/components/Breadcrumb';
 import HomeSectionHeader from '@/components/home/HomeSectionHeader';
 import MobileBottomNav from '@/components/mobile/MobileBottomNav';
-import PublicToolsDirectory from '@/components/scenes/PublicToolsDirectory';
 import ScenesDirectoryExplorer, {
   type SceneDirectoryGroup,
   type SceneDirectoryItem,
@@ -19,9 +18,9 @@ import { buildSeoPageMetadata } from '@/lib/seo/page-metadata';
 import { uiSurfaces } from '@/lib/ui-surfaces';
 
 export const metadata: Metadata = buildSeoPageMetadata({
-  title: '科研应用场景：实验流程、公共工具与选型支持',
+  title: '科研应用场景：实验流程与试剂选型支持',
   description:
-    '按实验目标浏览 LIBEREAL 科研应用场景工作台，覆盖 Western Blot、ELISA、IHC、细胞分析、类器官与基因编辑等方向，整合操作流程、工具与试剂选型。',
+    '按实验目标浏览 LIBEREAL 科研应用场景工作台，覆盖 Western Blot、ELISA、IHC、细胞分析、类器官与基因编辑等方向，整合操作流程与试剂选型。',
   path: '/scenes',
 });
 
@@ -137,11 +136,23 @@ export default function ScenesIndexPage() {
         />
 
         <section
-          id="public-tools"
-          className={`mt-10 scroll-mt-site-header rounded-brand-lg p-4 sm:p-6 ${uiSurfaces.panel}`}
+          className={`mt-10 flex flex-col gap-4 rounded-brand-lg p-5 sm:flex-row sm:items-center sm:justify-between sm:p-6 ${uiSurfaces.panel}`}
         >
-          <HomeSectionHeader title="公共工具与分析软件" className="mb-4 sm:mb-5" />
-          <PublicToolsDirectory />
+          <div>
+            <h2 className={`text-[length:var(--type-card-title)] font-medium ${uiSurfaces.titleText}`}>
+              公共工具与分析软件
+            </h2>
+            <p className={`mt-1 text-[length:var(--type-body)] ${uiSurfaces.textSecondary}`}>
+              需要查找开源生信、图像处理或文献管理工具？前往独立工具导航页浏览。
+            </p>
+          </div>
+          <Link
+            href="/public-tools"
+            className={`inline-flex min-h-[44px] shrink-0 items-center justify-center gap-2 rounded-brand px-5 text-[length:var(--type-button)] font-medium ${uiSurfaces.buttonSecondary} ${uiSurfaces.focusRing}`}
+          >
+            前往公共分析工具
+            <ArrowRight className="h-4 w-4" aria-hidden="true" />
+          </Link>
         </section>
       </main>
       <SiteFooter />

@@ -26,6 +26,7 @@ import { metadata as tumorSpatialImmunityMetadata } from '@/app/research/trends/
 import { metadata as tracEngineeringMetadata } from '@/app/research/trends/trac-engineering-components/page';
 import { generateMetadata as generateResearchTrendMetadata } from '@/app/research/trends/[slug]/page';
 import { metadata as resourcesMetadata } from '@/app/resources/page';
+import { metadata as publicToolsMetadata } from '@/app/public-tools/page';
 import { metadata as scenesMetadata } from '@/app/scenes/page';
 import { metadata as supportMetadata } from '@/app/support/layout';
 import { metadata as termsMetadata } from '@/app/terms/page';
@@ -51,6 +52,7 @@ const STATIC_PAGES = [
   ['/research/trends', researchTrendsMetadata],
   ['/research/trends/tumor-spatial-immunity', tumorSpatialImmunityMetadata],
   ['/resources', resourcesMetadata],
+  ['/public-tools', publicToolsMetadata],
   ['/scenes', scenesMetadata],
   ['/support', supportMetadata],
   ['/terms', termsMetadata],

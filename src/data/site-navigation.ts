@@ -164,7 +164,7 @@ const researchToolLinks: SiteNavigationLink[] = [
   {
     id: 'public-tools',
     label: '公共工具与分析软件',
-    href: '/scenes#public-tools',
+    href: '/public-tools',
     children: publicToolCategoryLinks,
   },
 ];

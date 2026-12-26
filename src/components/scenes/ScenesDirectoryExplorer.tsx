@@ -151,8 +151,8 @@ export default function ScenesDirectoryExplorer({
               </span>
             </a>
 
-            <a
-              href="#public-tools"
+            <Link
+              href="/public-tools"
               className={`group flex min-h-[48px] items-center gap-2.5 rounded-brand border border-[var(--surface-border)] bg-[var(--surface-muted)] px-3.5 py-2.5 transition-colors hover:border-[var(--brand-color-primary-border-hover)] hover:bg-[var(--surface-hover)] ${uiSurfaces.focusRing}`}
             >
               <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-brand-sm bg-[var(--surface-panel)] text-[var(--brand-color-text-interactive)]">
@@ -161,7 +161,7 @@ export default function ScenesDirectoryExplorer({
               <span className={`min-w-0 text-[length:var(--type-card-button)] font-medium ${uiSurfaces.titleText}`}>
                 公共工具
               </span>
-            </a>
+            </Link>
 
             <button
               type="button"
