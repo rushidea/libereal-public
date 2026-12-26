@@ -73,8 +73,30 @@ const ROAD_SUFFIX_PATTERN = /[\u4e00-\u9fff]{1,6}(?:大道|大街|公路|马路|
 
 const COLD_CHAIN_PATTERN = /-80|-70|-20|−80|−70|−20|2\s*[-~～至]\s*8|4\s*[℃°]|冷藏|冷冻|干冰|冰袋|冷链/;
 
-const VOLUME_OR_MASS_PATTERN =
-  /(?:(\d+(?:\.\d+)?)\s*[xX×*]\s*)?(\d+(?:\.\d+)?)\s*(kg|g|mg|μg|ug|ml|mL|L|l|升|毫升|千克|公斤|克)(?:\s*[xX×*]\s*(\d+(?:\.\d+)?))?/;
+const SPEC_VOLUME_OR_MASS_PATTERN =
+  /(?:^|[\s,，;；(/（+×*])(?:(\d+(?:\.\d+)?)\s*[xX×*]\s*)?(\d+(?:\.\d+)?)\s*(kg|g|mg|μg|ug|ml|mL|L|l|升|毫升|千克|公斤|克)(?:\s*[xX×*]\s*(\d+(?:\.\d+)?))?(?=$|[\s,，;；)/）+×*瓶盒袋支桶箱个包套管])/;
+
+const SPEC_RANGE_PATTERN =
+  /\d+(?:\.\d+)?\s*[-~～至]\s*\d+(?:\.\d+)?\s*(?:kg|g|mg|μg|ug|ml|mL|L|l|升|毫升|千克|公斤|克)/i;
+
+const NON_BULK_MASS_CATEGORIES = new Set([
+  '一抗',
+  '二抗',
+  '蛋白和细胞系',
+  'ELISA试剂盒',
+  '生化和细胞检测试剂盒',
+  '合成材料',
+  '仪器设备',
+  '抗体偶联试剂盒',
+  '检测试剂盒',
+]);
+
+const RECONSTITUTION_OR_CONTAINER_NAME_PATTERN =
+  /干粉|粉剂|粉末|母液|基盐|浓缩|配制|液氮罐|储液罐|试剂瓶|培养基瓶|容量瓶|烧杯|量筒|移液|离心管|样品瓶|冻存|培养瓶/;
+
+const MAX_AUTO_PARSED_MASS_KG = 50;
+const MAX_AUTO_PARSED_VOLUME_L = 25;
+const MAX_AUTO_PARSED_MULTIPLIER = 100;
 
 const CONSUMABLE_CATEGORIES = new Set(['合成材料', '分子生物学耗材']);
 const KIT_CATEGORIES = new Set(['ELISA试剂盒', '生化和细胞检测试剂盒', '样本制备和检测试剂盒']);
@@ -132,36 +154,48 @@ export function isColdChainStorageTemp(storageTemp?: string | null): boolean {
   return COLD_CHAIN_PATTERN.test(storageTemp);
 }
 
-function parseMassOrVolumeWeightKg(text?: string | null): number | null {
+function parseMassOrVolumeWeightKg(
+  text?: string | null,
+  options?: { ignoreVolume?: boolean },
+): number | null {
   if (!text || typeof text !== 'string') return null;
-  const match = text.match(VOLUME_OR_MASS_PATTERN);
+  const trimmed = text.trim();
+  if (!trimmed || SPEC_RANGE_PATTERN.test(trimmed)) return null;
+
+  const match = trimmed.match(SPEC_VOLUME_OR_MASS_PATTERN);
   if (!match) return null;
 
   const leftMult = match[1] ? Number(match[1]) : 1;
   const amount = Number(match[2]);
   const unit = match[3];
   const rightMult = match[4] ? Number(match[4]) : 1;
-  const count = (Number.isFinite(leftMult) && leftMult > 0 ? leftMult : 1)
-    * (Number.isFinite(rightMult) && rightMult > 0 ? rightMult : 1);
 
+  if (!Number.isFinite(leftMult) || leftMult <= 0 || leftMult > MAX_AUTO_PARSED_MULTIPLIER) return null;
+  if (!Number.isFinite(rightMult) || rightMult <= 0 || rightMult > MAX_AUTO_PARSED_MULTIPLIER) return null;
   if (!Number.isFinite(amount) || amount <= 0) return null;
+
+  const count = leftMult * rightMult;
   const totalUnitAmount = amount * count;
   const normalizedUnit = unit.toLowerCase();
 
   if (normalizedUnit === 'kg' || unit === '千克' || unit === '公斤') {
+    if (totalUnitAmount > MAX_AUTO_PARSED_MASS_KG) return null;
     return roundWeight(totalUnitAmount + (totalUnitAmount >= 0.1 ? 0.12 : 0));
   }
   if (normalizedUnit === 'g' || unit === '克') {
     const kg = totalUnitAmount / 1000;
-    if (kg < 0.1) return null; // trace solids fall through to category defaults
+    if (kg < 0.1 || kg > MAX_AUTO_PARSED_MASS_KG) return null; // trace or implausible solids fall through
     return roundWeight(kg + 0.12);
   }
+  if (options?.ignoreVolume) return null;
   if (normalizedUnit === 'l' || unit === '升') {
+    if (totalUnitAmount > MAX_AUTO_PARSED_VOLUME_L) return null;
     return roundWeight(totalUnitAmount * 1.15 + 0.08);
   }
   if (normalizedUnit === 'ml' || unit === '毫升') {
     if (totalUnitAmount < 50) return null; // micro-volumes fall through to category defaults
     const liters = totalUnitAmount / 1000;
+    if (liters > MAX_AUTO_PARSED_VOLUME_L) return null;
     return roundWeight(liters * 1.15 + (totalUnitAmount >= 100 ? 0.08 : 0));
   }
   return null;
@@ -172,15 +206,18 @@ export function estimateItemShippingWeightKg(item: ShippingItemInput): { unitWei
     return { unitWeightKg: roundWeight(item.shippingWeightKg), estimated: false };
   }
 
-  const parsedFromSpec = parseMassOrVolumeWeightKg(item.spec);
-  if (parsedFromSpec != null) return { unitWeightKg: parsedFromSpec, estimated: true };
-
-  const parsedFromName = parseMassOrVolumeWeightKg(item.name);
-  if (parsedFromName != null) return { unitWeightKg: parsedFromName, estimated: true };
-
-  const specAndUnit = `${item.spec ?? ''} ${item.salesUnit ?? ''}`;
   const category = item.category?.trim() ?? '';
   const subcategory = item.subcategory?.trim() ?? '';
+  const skipSpecMassParsing =
+    NON_BULK_MASS_CATEGORIES.has(category) || NON_BULK_MASS_CATEGORIES.has(subcategory);
+
+  if (!skipSpecMassParsing) {
+    const ignoreVolume = typeof item.name === 'string' && RECONSTITUTION_OR_CONTAINER_NAME_PATTERN.test(item.name);
+    const parsedFromSpec = parseMassOrVolumeWeightKg(item.spec, { ignoreVolume });
+    if (parsedFromSpec != null) return { unitWeightKg: parsedFromSpec, estimated: true };
+  }
+
+  const specAndUnit = `${item.spec ?? ''} ${item.salesUnit ?? ''}`;
 
   if (item.packageType === 'case' || /箱|case/i.test(specAndUnit)) {
     return { unitWeightKg: 3.0, estimated: true };

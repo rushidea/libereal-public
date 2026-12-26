@@ -71,6 +71,68 @@ describe('shipping weight estimation', () => {
     expect(estimateItemShippingWeightKg({ quantity: 1, spec: '100uL', category: '一抗' }).unitWeightKg).toBe(0.1);
     expect(estimateItemShippingWeightKg({ quantity: 1, spec: '50mg', category: 'ELISA试剂盒' }).unitWeightKg).toBe(0.35);
     expect(estimateItemShippingWeightKg({ quantity: 1, spec: '1箱', packageType: 'case' }).unitWeightKg).toBe(3);
+    // implausible multipliers and sanity caps fall through to category defaults
+    expect(estimateItemShippingWeightKg({ quantity: 1, spec: '200×100mL', category: '化学试剂' }).unitWeightKg).toBe(0.2);
+    expect(estimateItemShippingWeightKg({ quantity: 1, spec: '100L', category: '化学试剂' }).unitWeightKg).toBe(0.2);
+    expect(estimateItemShippingWeightKg({ quantity: 1, spec: '80kg', category: '化学试剂' }).unitWeightKg).toBe(0.2);
+  });
+
+  it('never parses weights from product names (e.g. fluorophores, genes, mutations, catalog numbers)', () => {
+    const asp3144 = {
+      quantity: 1,
+      name: 'Mouse monoclonal antibody to GFP-tag AF405 labeled',
+      spec: '支',
+      category: '一抗',
+      storageTemp: 'Shipped at 4°C. Upon delivery aliquot and store at -20°C for one year.',
+    };
+    expect(estimateItemShippingWeightKg(asp3144)).toEqual({ unitWeightKg: 0.1, estimated: true });
+
+    const quote = calculateShippingQuote({
+      netMerchandise: 1000,
+      addressText: '江苏省南京市鼓楼区汉口路22号',
+      items: [asp3144],
+    }, TEST_POLICY);
+    expect(quote.billableWeightKg).toBe(1);
+    expect(quote.standardFee).toBe(12);
+    expect(quote.fee).toBe(6);
+
+    expect(estimateItemShippingWeightKg({ quantity: 1, name: '0910001L09Rik antibody', spec: '支', category: '一抗' }).unitWeightKg).toBe(0.1);
+    expect(estimateItemShippingWeightKg({ quantity: 1, name: 'KIAA1754L protein', spec: '支', category: '蛋白和细胞系' }).unitWeightKg).toBe(0.1);
+    expect(estimateItemShippingWeightKg({ quantity: 1, name: 'Ret (V804L) recombinant', spec: '支', category: '蛋白和细胞系' }).unitWeightKg).toBe(0.1);
+    expect(estimateItemShippingWeightKg({ quantity: 1, name: "201011210 L'S Pipettor 2-20 mL", spec: '支', category: '化学试剂' }).unitWeightKg).toBe(0.2);
+  });
+
+  it('ignores container capacities, pipette ranges, and dry-powder reconstitution yields', () => {
+    expect(estimateItemShippingWeightKg({ quantity: 1, spec: '120升/216mm口径', category: '仪器设备' }).unitWeightKg).toBe(3);
+    expect(estimateItemShippingWeightKg({ quantity: 1, spec: '2-20 mL', category: '合成材料' }).unitWeightKg).toBe(0.4);
+    expect(estimateItemShippingWeightKg({ quantity: 1, spec: '500mL', subcategory: '合成材料' }).unitWeightKg).toBe(0.4);
+    expect(estimateItemShippingWeightKg({ quantity: 1, spec: '10L', subcategory: '仪器设备' }).unitWeightKg).toBe(3);
+    // Dry-powder / concentrate reconstitution yield volumes are ignored while explicit solid mass still parses
+    expect(estimateItemShippingWeightKg({
+      quantity: 1,
+      name: '缺大量元素MS培养基基盐(粉剂)',
+      spec: '500L',
+      category: '生化试剂',
+    }).unitWeightKg).toBe(0.2);
+    expect(estimateItemShippingWeightKg({
+      quantity: 1,
+      name: '电泳缓冲液(1×, 粉末)',
+      spec: '10×1L',
+      category: '生化试剂',
+    }).unitWeightKg).toBe(0.2);
+    expect(estimateItemShippingWeightKg({
+      quantity: 1,
+      name: 'LB培养基(干粉)',
+      spec: '500g',
+      category: '生化试剂',
+    }).unitWeightKg).toBe(0.62);
+    // Explicit shippingWeightKg always wins even for non-bulk categories
+    expect(estimateItemShippingWeightKg({
+      quantity: 1,
+      shippingWeightKg: 1.5,
+      spec: '120升/216mm口径',
+      category: '仪器设备',
+    })).toEqual({ unitWeightKg: 1.5, estimated: false });
   });
 
   it('adds cold-chain or ambient order tare and rounds billable weight up to integer kg', () => {
