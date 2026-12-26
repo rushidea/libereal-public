@@ -75,6 +75,7 @@ export default function ResearchToolsPage() {
         title="研究工具"
         subtitle="20 款移动端友好实验计算器、荧光光谱、CD 分子查询与公共分析软件"
         groups={RESEARCH_TOOLS_GROUPS}
+        collapsibleOnMobile
       />
       <SiteFooter />
       <MobileBottomNav />

@@ -36,7 +36,7 @@ export default function ResearchToolsCalculatorsPage() {
             计算工具
           </h1>
           <p className={`mt-1.5 text-[length:var(--type-body)] ${uiSurfaces.textSecondary}`}>
-            溶液稀释、缓冲液配制、分子量与单位换算及 ELISA 四参数拟合。
+            20 款常用湿实验计算器与实验台速查工具，支持按分类快速切换。
           </p>
         </header>
 
