@@ -4,6 +4,7 @@ import { SegmentedControl } from '@/components/ui/SegmentedControl';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { useMemo, useState } from 'react';
 import Link from 'next/link';
+import { useSearchParams } from 'next/navigation';
 import { ArrowRight, ExternalLink, Search, Wrench, X } from 'lucide-react';
 import {
   getUniquePublicTools,
@@ -95,11 +96,22 @@ function balanceToolColumns<T extends { items: PublicToolItem[] }>(groups: T[]):
   return columns;
 }
 
+const VALID_GROUP_IDS = new Set<string>(TOOL_LAYOUT_GROUPS.map((group) => group.id));
+
+function parseGroupFilter(value: string | null): GroupFilter {
+  if (value && VALID_GROUP_IDS.has(value)) {
+    return value as ToolGroupId;
+  }
+  return 'all';
+}
+
 export default function PublicToolsDirectory() {
+  const searchParams = useSearchParams();
+  const initialGroup = parseGroupFilter(searchParams.get('group'));
   const allTools = useMemo(() => getUniquePublicTools(), []);
   const allGroups = useMemo(() => groupPublicTools(allTools), [allTools]);
 
-  const [selectedGroup, setSelectedGroup] = useState<GroupFilter>('all');
+  const [selectedGroup, setSelectedGroup] = useState<GroupFilter>(initialGroup);
   const [query, setQuery] = useState('');
 
   const trimmedQuery = query.trim().toLowerCase();

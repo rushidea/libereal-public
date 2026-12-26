@@ -14,8 +14,8 @@ export const metadata: Metadata = buildSeoPageMetadata({
 
 const RESEARCH_TOOLS_GROUPS: SiteOverviewGroup[] = [
   {
-    id: 'solution-concentration',
-    label: '溶液配制与浓度换算',
+    id: 'calculators-solution',
+    label: '计算工具 · 溶液与浓度',
     items: [
       {
         id: 'calc-dilution',
@@ -38,32 +38,8 @@ const RESEARCH_TOOLS_GROUPS: SiteOverviewGroup[] = [
     ],
   },
   {
-    id: 'optics-assay',
-    label: '荧光光谱与检测拟合',
-    items: [
-      {
-        id: 'spectra-viewer',
-        label: '荧光光谱查看器',
-        description: '比对常用荧光染料激发发射光谱与多色通道溢漏',
-        href: '/research-tools/spectra',
-      },
-      {
-        id: 'calc-elisa',
-        label: 'ELISA 曲线拟合与计算',
-        description: '四参数 4PL 与标准曲线回归拟合及样本浓度反算',
-        href: '/research-tools/calculators?calculator=elisa',
-      },
-      {
-        id: 'cd-markers',
-        label: 'CD 分子标志物查询',
-        description: '按 CD 编号、细胞谱系与标志物别名快速检索',
-        href: '/research-tools/cd-markers',
-      },
-    ],
-  },
-  {
-    id: 'mw-unit',
-    label: '分子量与单位换算',
+    id: 'calculators-mw-unit-fit',
+    label: '计算工具 · 分子量、单位与拟合',
     items: [
       {
         id: 'calc-mw',
@@ -77,23 +53,65 @@ const RESEARCH_TOOLS_GROUPS: SiteOverviewGroup[] = [
         description: '质量浓度、摩尔浓度与体积单位双向换算',
         href: '/research-tools/calculators?calculator=unit',
       },
+      {
+        id: 'calc-elisa',
+        label: 'ELISA 曲线拟合与计算',
+        description: '四参数 4PL 与标准曲线回归拟合及样本浓度反算',
+        href: '/research-tools/calculators?calculator=elisa',
+      },
     ],
   },
   {
-    id: 'public-tools-and-buffers',
-    label: '公共分析工具与配方库',
+    id: 'spectra-and-cd',
+    label: '荧光光谱与 CD 分子',
     items: [
       {
-        id: 'public-tools',
-        label: '公共工具与分析软件目录',
+        id: 'spectra-viewer',
+        label: '荧光光谱查看器',
+        description: '比对常用荧光染料激发发射光谱与多色通道溢漏',
+        href: '/research-tools/spectra',
+      },
+      {
+        id: 'cd-markers',
+        label: 'CD 分子标志物查询',
+        description: '按 CD 编号、细胞谱系与标志物别名快速检索',
+        href: '/research-tools/cd-markers',
+      },
+    ],
+  },
+  {
+    id: 'public-tools',
+    label: '公共工具与分析软件',
+    items: [
+      {
+        id: 'public-tools-all',
+        label: '全部公共工具与分析软件',
         description: '按研究方向整理的开源生信、图像分析与数据库导航',
         href: '/public-tools',
       },
       {
-        id: 'buffer-library',
-        label: '常用缓冲液配方库',
-        description: 'PBS、TBST、RIPA、TAE 等标准配制步骤与用量缩放',
-        href: '/protocols?tab=buffers',
+        id: 'public-tools-antibody-immune',
+        label: '抗体验证与免疫资源',
+        description: '抗体验证、表位查询与免疫参考数据库',
+        href: '/public-tools?group=antibody-immune',
+      },
+      {
+        id: 'public-tools-cell-flow',
+        label: '细胞图谱与流式分析',
+        description: '单细胞注释、公共图谱与流式 FCS 数据分析',
+        href: '/public-tools?group=cell-flow',
+      },
+      {
+        id: 'public-tools-imaging-spatial',
+        label: '图像与空间分析',
+        description: '显微图像量化、空间转录组与组织分割工具',
+        href: '/public-tools?group=imaging-spatial',
+      },
+      {
+        id: 'public-tools-sequence-editing',
+        label: '序列编辑与结构分析',
+        description: '引物设计、载体比对、基因编辑与序列分析软件',
+        href: '/public-tools?group=sequence-editing',
       },
     ],
   },
@@ -106,7 +124,7 @@ export default function ResearchToolsPage() {
       <SiteOverviewPage
         navigationId="research-tools"
         title="研究工具"
-        subtitle="溶液稀释与摩尔换算、荧光光谱查看、CD 分子检索与公共生信分析入口"
+        subtitle="计算工具、荧光光谱、CD 分子查询与公共工具及分析软件"
         groups={RESEARCH_TOOLS_GROUPS}
       />
       <SiteFooter />

@@ -1,3 +1,4 @@
+import { Suspense } from 'react';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { ArrowRight, Compass, Library } from 'lucide-react';
@@ -70,7 +71,9 @@ export default function PublicToolsPage() {
           id="public-tools"
           className={`rounded-brand-lg p-4 sm:p-6 ${uiSurfaces.panelStrong}`}
         >
-          <PublicToolsDirectory />
+          <Suspense fallback={<div className="min-h-[240px]" />}>
+            <PublicToolsDirectory />
+          </Suspense>
         </section>
       </main>
       <SiteFooter />
