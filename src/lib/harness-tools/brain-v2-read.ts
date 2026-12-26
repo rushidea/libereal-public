@@ -657,6 +657,10 @@ export async function brainV2PurchaseContext(tx: Db, id: string) {
       && ['confirmed', 'partially_shipped'].includes(order.status) && shortageQuantity > 0
       && shortageQuantity === remainingQuantity && Boolean(requirement || unprepared.has(item.id))
       && !requirement?.purchaseOrderId && !purchase && supplierQuote?.taxBasis === 'included' && Date.parse(supplierQuote.validUntil) > Date.now();
+    const canCreatePurchaseWithAdminApproval = workspace.eligibility.eligible && !order.archivedAt
+      && ['confirmed', 'partially_shipped'].includes(order.status) && shortageQuantity > 0
+      && shortageQuantity === remainingQuantity && Boolean(requirement || unprepared.has(item.id))
+      && !requirement?.purchaseOrderId && !purchase;
     const expectedVersion = pricingContentHash({ subject: 'purchase_line', ...base, item, inventory,
       remainingQuantity, heldQuantity, requirement, supplierQuote, currentPurchase: purchase?.version ?? null });
     return {
@@ -676,6 +680,7 @@ export async function brainV2PurchaseContext(tx: Db, id: string) {
       purchaseCoveredQty,
       expectedVersion,
       canCreatePurchase,
+      canCreatePurchaseWithAdminApproval,
     };
   });
   const expectedVersion = pricingContentHash({ subject: 'manual_purchase', ...base, lines: lines.map(line => line.expectedVersion),
@@ -949,6 +954,10 @@ export function readBrainV2Order(id: string, page: Page) {
     }));
     const hasCreatablePurchaseLine = purchase.workspace.eligibility.eligible
       && purchase.lines.some(line => line.canCreatePurchase);
+    const hasTier3CreatablePurchaseLine = purchase.workspace.eligibility.eligible
+      && !order.archivedAt
+      && ['confirmed', 'partially_shipped'].includes(order.status)
+      && purchase.lines.some(line => line.canCreatePurchaseWithAdminApproval);
     return {
       ...brainV2Privacy('business_sensitive', 'customer_contact', 'customer_institution', 'commercial_pricing', 'inventory',
         'order_payment', 'procurement', 'supplier_contact', 'supplier_quote', 'fulfillment', 'finance', 'after_sales'),
@@ -1002,11 +1011,13 @@ export function readBrainV2Order(id: string, page: Page) {
         expectedVersion: purchase.expectedVersion },
         { action: 'purchase.approve', riskTier: 3, enabled: !order.archivedAt && ['confirmed', 'partially_shipped'].includes(order.status)
           && (purchase.workspace.orders.some(po => po.status === 'draft' && !po.orderedBefore && po.paidCents === 0)
-            || hasCreatablePurchaseLine),
+            || hasCreatablePurchaseLine
+            || hasTier3CreatablePurchaseLine),
         expectedVersion: purchase.expectedVersion },
         { action: 'purchase.confirm_and_pay', riskTier: 3, enabled: !order.archivedAt && ['confirmed', 'partially_shipped'].includes(order.status)
           && (purchase.workspace.orders.some(po => po.status === 'draft' && !po.orderedBefore && po.paidCents === 0)
-            || hasCreatablePurchaseLine),
+            || hasCreatablePurchaseLine
+            || hasTier3CreatablePurchaseLine),
         expectedVersion: purchase.expectedVersion },
         { action: 'purchase.record_payment', riskTier: 3, enabled: !order.archivedAt && !['cancelled', 'closed'].includes(order.status)
           && purchase.workspace.orders.some(po => ['approved', 'ordered'].includes(po.status) && (po.dueCents ?? 0) > 0),
