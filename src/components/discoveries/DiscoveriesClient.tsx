@@ -34,12 +34,12 @@ function authorsLabel(authors: string[]): string {
 
 function DiscoverySkeleton() {
   return (
-    <div className="space-y-2" aria-label="发现内容加载中">
+    <div className="space-y-3" aria-label="发现内容加载中">
       {Array.from({ length: 5 }).map((_, index) => (
-        <div key={index} className={`animate-pulse rounded-lg px-5 py-6 ${uiSurfaces.panel}`}>
-          <div className={`h-3 w-24 rounded ${uiSurfaces.skeleton}`} />
-          <div className={`mt-4 h-5 w-5/6 rounded ${uiSurfaces.skeleton}`} />
-          <div className={`mt-3 h-4 w-3/5 rounded ${uiSurfaces.skeleton}`} />
+        <div key={index} className={`animate-pulse rounded-brand-lg px-5 py-6 ${uiSurfaces.panel}`}>
+          <div className={`h-3 w-24 rounded-brand-sm ${uiSurfaces.skeleton}`} />
+          <div className={`mt-4 h-5 w-5/6 rounded-brand-sm ${uiSurfaces.skeleton}`} />
+          <div className={`mt-3 h-4 w-3/5 rounded-brand-sm ${uiSurfaces.skeleton}`} />
         </div>
       ))}
     </div>
@@ -87,9 +87,13 @@ export default function DiscoveriesClient({ initialJournal }: { initialJournal?:
             type="button"
             onClick={() => setFilter('all')}
             aria-pressed={filter === 'all'}
-            className={`shrink-0 rounded-brand px-4 py-3 text-left transition lg:w-full ${uiSurfaces.focusRing} ${filter === 'all' ? 'bg-brand-700 text-[var(--brand-color-text-on-primary)] shadow-[0_12px_30px_color-mix(in_srgb,var(--brand-color-primary)_18%,transparent)]' : `${uiSurfaces.panel} ${uiSurfaces.textInteractive} ${uiSurfaces.textInteractiveHover} hover:bg-[var(--surface-hover)]`}`}
+            className={`min-h-[44px] shrink-0 rounded-brand px-4 py-3 text-left transition-colors lg:w-full ${uiSurfaces.focusRing} ${
+              filter === 'all'
+                ? 'border border-[var(--brand-color-primary)] border-l-2 bg-[var(--brand-color-primary-bg)] text-[var(--brand-color-text-interactive)]'
+                : `${uiSurfaces.panel} ${uiSurfaces.textSecondary} hover:border-[var(--brand-color-border-hover)] hover:text-[var(--brand-color-text)]`
+            }`}
           >
-            <span className="block text-sm font-semibold">全部期刊</span>
+            <span className="block text-[length:var(--type-button)] font-medium">全部期刊</span>
           </button>
           {DISCOVERY_JOURNALS.map(journal => (
             <button
@@ -97,10 +101,14 @@ export default function DiscoveriesClient({ initialJournal }: { initialJournal?:
               type="button"
               onClick={() => setFilter(journal.id)}
               aria-pressed={filter === journal.id}
-              className={`shrink-0 rounded-brand px-4 py-3 text-left transition lg:w-full ${uiSurfaces.focusRing} ${filter === journal.id ? 'bg-brand-700 text-[var(--brand-color-text-on-primary)] shadow-[0_12px_30px_color-mix(in_srgb,var(--brand-color-primary)_18%,transparent)]' : `${uiSurfaces.panel} ${uiSurfaces.textInteractive} ${uiSurfaces.textInteractiveHover} hover:bg-[var(--surface-hover)]`}`}
+              className={`min-h-[44px] shrink-0 rounded-brand px-4 py-3 text-left transition-colors lg:w-full ${uiSurfaces.focusRing} ${
+                filter === journal.id
+                  ? 'border border-[var(--brand-color-primary)] border-l-2 bg-[var(--brand-color-primary-bg)] text-[var(--brand-color-text-interactive)]'
+                  : `${uiSurfaces.panel} ${uiSurfaces.textSecondary} hover:border-[var(--brand-color-border-hover)] hover:text-[var(--brand-color-text)]`
+              }`}
             >
-              <span className="block text-sm font-semibold">{journal.shortName}</span>
-              <span className={`mt-0.5 hidden text-xs leading-5 lg:block ${filter === journal.id ? 'text-emerald-50/85' : uiSurfaces.mutedText}`}>
+              <span className="block text-[length:var(--type-button)] font-medium">{journal.shortName}</span>
+              <span className={`mt-0.5 hidden text-[length:var(--type-meta)] leading-5 lg:block ${uiSurfaces.mutedText}`}>
                 {journal.name}
               </span>
             </button>
@@ -112,68 +120,68 @@ export default function DiscoveriesClient({ initialJournal }: { initialJournal?:
         {loading ? <DiscoverySkeleton /> : null}
 
         {!loading && error ? (
-          <div className={`rounded-lg p-8 text-center ${uiSurfaces.panel}`}>
+          <div className={`rounded-brand-lg p-8 text-center ${uiSurfaces.panel}`}>
             <p className={uiSurfaces.titleText}>期刊数据暂时无法读取</p>
             <button
               type="button"
               onClick={() => setRequestId(value => value + 1)}
-              className={`mt-4 ${uiSurfaces.linkButton}`}
+              className={`mt-4 inline-flex min-h-[44px] items-center gap-2 rounded-brand px-5 text-[length:var(--type-button)] font-medium ${uiSurfaces.buttonSecondary} ${uiSurfaces.focusRing}`}
             >
-              <RefreshCw size={16} />
+              <RefreshCw size={16} aria-hidden="true" />
               重新加载
             </button>
           </div>
         ) : null}
 
         {!loading && !error && visibleItems.length === 0 ? (
-          <div className={`rounded-lg p-8 text-center ${uiSurfaces.panel}`}>
-            <BookOpenText className={`mx-auto h-8 w-8 ${uiSurfaces.textSecondary}`} />
-            <p className={`mt-3 ${uiSurfaces.mutedText}`}>当前期刊暂无可展示论文</p>
+          <div className={`rounded-brand-lg p-8 text-center ${uiSurfaces.panel}`}>
+            <BookOpenText className={`mx-auto h-8 w-8 ${uiSurfaces.textSecondary}`} aria-hidden="true" />
+            <p className={`mt-3 text-[length:var(--type-body)] ${uiSurfaces.mutedText}`}>当前期刊暂无可展示论文</p>
           </div>
         ) : null}
 
         {!loading && !error && visibleItems.length > 0 ? (
-          <div className="space-y-2">
+          <div className="space-y-3">
             {visibleItems.map(item => {
               const details = publicationDetails(item);
               const authors = authorsLabel(item.authors);
               const journal = journalById.get(item.journalId);
               return (
-                <article key={item.id} className={`group rounded-lg px-5 py-5 transition duration-200 hover:-translate-y-0.5 hover:shadow-[0_20px_45px_rgba(71,85,105,0.14)] sm:px-6 sm:py-6 ${uiSurfaces.panel}`}>
+                <article key={item.id} className={`group rounded-brand-lg px-5 py-5 transition-colors hover:border-[var(--brand-color-primary-border-hover)] sm:px-6 sm:py-6 ${uiSurfaces.panel}`}>
                   <div className="flex items-center justify-between gap-4 border-b border-[var(--surface-border)] pb-3">
                     <div className="min-w-0">
-                      <p className={`truncate text-xs font-semibold ${uiSurfaces.textInteractive}`}>
+                      <p className={`truncate text-[length:var(--type-meta)] font-medium ${uiSurfaces.textInteractive}`}>
                         {journal?.shortName} · {item.articleType}
                       </p>
                     </div>
-                    <time dateTime={item.publishedAt} className={`shrink-0 font-mono text-xs tabular-nums ${uiSurfaces.textSecondary}`}>
+                    <time dateTime={item.publishedAt} className={`shrink-0 font-mono text-[length:var(--type-meta)] tabular-nums ${uiSurfaces.textSecondary}`}>
                       {item.publishedAt}
                     </time>
                   </div>
 
-                  <h2 className={`mt-4 text-lg font-semibold leading-7 text-pretty sm:text-xl sm:leading-8 ${uiSurfaces.titleText}`}>
+                  <h2 className={`mt-4 libereal-heading-balance text-[length:var(--type-card-title)] font-medium leading-7 sm:text-[length:var(--type-section-mobile)] sm:leading-8 ${uiSurfaces.titleText}`}>
                     {item.title}
                   </h2>
                   {item.titleEn ? (
-                    <p className={`mt-1.5 line-clamp-2 text-sm leading-6 ${uiSurfaces.mutedText}`}>{item.titleEn}</p>
+                    <p className={`mt-1.5 line-clamp-2 text-[length:var(--type-body)] leading-6 ${uiSurfaces.mutedText}`}>{item.titleEn}</p>
                   ) : null}
                   {item.summary ? (
-                    <p className={`mt-3 line-clamp-3 max-w-3xl text-pretty text-sm leading-6 ${uiSurfaces.mutedText}`}>{item.summary}</p>
+                    <p className={`mt-3 line-clamp-3 max-w-3xl text-pretty text-[length:var(--type-body)] leading-6 ${uiSurfaces.mutedText}`}>{item.summary}</p>
                   ) : null}
 
                   <div className="mt-5 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-                    <div className={`min-w-0 text-xs leading-5 ${uiSurfaces.textSecondary}`}>
+                    <div className={`min-w-0 text-[length:var(--type-meta)] leading-5 ${uiSurfaces.textSecondary}`}>
                       {authors ? <p className="truncate">{authors}</p> : null}
-                      <p className="truncate">{item.journal}{details ? ` · ${details}` : ''}</p>
+                      <p className="truncate tabular-nums">{item.journal}{details ? ` · ${details}` : ''}</p>
                     </div>
                     <a
                       href={item.url}
                       target="_blank"
                       rel="noreferrer"
-                      className={`inline-flex shrink-0 items-center gap-1.5 self-start text-sm font-semibold transition sm:self-auto ${uiSurfaces.textInteractive} ${uiSurfaces.textInteractiveHover} ${uiSurfaces.focusRing}`}
+                      className={`inline-flex min-h-[44px] shrink-0 items-center gap-1.5 self-start text-[length:var(--type-button)] font-medium transition-colors sm:self-auto ${uiSurfaces.textInteractive} ${uiSurfaces.textInteractiveHover} ${uiSurfaces.focusRing}`}
                     >
                       原文
-                      <ArrowUpRight size={16} className="transition-transform group-hover:-translate-y-0.5 group-hover:translate-x-0.5" />
+                      <ArrowUpRight size={16} aria-hidden="true" className="motion-safe:transition-transform motion-safe:group-hover:-translate-y-0.5 motion-safe:group-hover:translate-x-0.5" />
                     </a>
                   </div>
                 </article>
