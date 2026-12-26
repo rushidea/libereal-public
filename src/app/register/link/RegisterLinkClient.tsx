@@ -105,7 +105,7 @@ function RegistrationLinkOptions({
 
         {notice && <div className="mb-5">{notice}</div>}
         {oauthLinkMsg && (
-          <div className={`mb-5 flex items-center gap-2 rounded-xl px-4 py-3 text-[length:var(--type-body)] ${
+          <div className={`mb-5 flex items-center gap-2 rounded-brand px-4 py-3 text-[length:var(--type-body)] ${
             oauthLinkMsg.includes('成功')
               ? 'border border-[var(--brand-color-success-border)] bg-[var(--brand-color-success-bg)] text-[var(--brand-color-success-text)]'
               : 'border border-[var(--brand-color-error-border)] bg-[var(--brand-color-error-bg)] text-[var(--brand-color-error-text)]'
@@ -117,7 +117,7 @@ function RegistrationLinkOptions({
           </div>
         )}
 
-        <div className="mb-5 rounded-xl border border-[var(--brand-color-info-border)] bg-[var(--brand-color-info-bg)] px-4 py-3 text-[length:var(--type-meta)] leading-relaxed text-[var(--brand-color-text-secondary)]">
+        <div className="mb-5 rounded-brand border border-[var(--brand-color-info-border)] bg-[var(--brand-color-info-bg)] px-4 py-3 text-[length:var(--type-meta)] leading-relaxed text-[var(--brand-color-text-secondary)]">
           <p className="font-medium text-[length:var(--type-body)] text-[var(--brand-color-text)] mb-1">账户已开通试单与询价权限</p>
           <p>您现已可查看会员价、加入购物车并发起询价或试单。新账户前 3 笔询价/订单将由顾问人工复核，审核通过后即享完整下单额度。</p>
           <p className="mt-1.5">
@@ -136,7 +136,7 @@ function RegistrationLinkOptions({
 
         <div className="space-y-3 mb-6">
           {showGoogleButton && (
-            <div className="flex items-center justify-between gap-4 rounded-xl border border-[var(--surface-border)] bg-[var(--surface-muted)] px-4 py-3">
+            <div className="flex items-center justify-between gap-4 rounded-brand border border-[var(--surface-border)] bg-[var(--surface-muted)] px-4 py-3">
               <div className="flex items-center gap-3">
                 <span className="flex h-9 w-9 items-center justify-center rounded-full bg-[var(--brand-color-bg-container)] border border-[var(--surface-border)]">
                   <svg className="h-4 w-4" viewBox="0 0 24 24">
@@ -155,7 +155,7 @@ function RegistrationLinkOptions({
             </div>
           )}
 
-          <div className="flex items-center justify-between gap-4 rounded-xl border border-[var(--surface-border)] bg-[var(--surface-muted)] px-4 py-3">
+          <div className="flex items-center justify-between gap-4 rounded-brand border border-[var(--surface-border)] bg-[var(--surface-muted)] px-4 py-3">
             <div className="flex items-center gap-3">
               <Image src="/images/wechat-logo.svg" alt="" width={28} height={28} className="h-9 w-9" />
               <div>

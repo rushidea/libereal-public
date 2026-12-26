@@ -80,11 +80,11 @@ export default async function TracEngineeringComponentsPage() {
           <ResearchDeepDiveToc items={tocItems} hasSiteHeader={false} />
           <div className="min-w-0">
             <section id="scope" tabIndex={-1} className="scroll-mt-[52px] lg:scroll-mt-0 grid gap-5 py-12 md:grid-cols-[1.15fr_0.85fr]" aria-labelledby="scope-heading">
-              <article className="rounded-xl border border-[var(--brand-color-border)] bg-[var(--brand-color-bg-container)] p-4 sm:p-6">
+              <article className="rounded-brand-lg border border-[var(--brand-color-border)] bg-[var(--brand-color-bg-container)] p-4 sm:p-6">
                 <h2 id="scope-heading" className="text-[length:var(--type-card-title)] font-medium text-[var(--brand-color-text)]">适用语境</h2>
                 <p className="mt-4 leading-[1.65] text-[var(--brand-color-text-secondary)]">{tracEngineeringKnowledge.context}</p>
               </article>
-              <article className="rounded-xl border border-[var(--brand-color-border)] bg-[var(--brand-color-warning-bg)] p-4 sm:p-6">
+              <article className="rounded-brand-lg border border-[var(--brand-color-border)] bg-[var(--brand-color-warning-bg)] p-4 sm:p-6">
                 <h2 className={`${uiSurfaces.text} text-[length:var(--type-card-title)] leading-[var(--type-leading-card-title)] font-medium libereal-heading-balance`}>禁止外推</h2>
                 <ul className={`mt-4 space-y-2 text-[length:var(--type-body)] leading-6 ${uiSurfaces.text}`}>
                   {tracEngineeringKnowledge.requiredLimitations.map((limitation) => (
@@ -109,7 +109,7 @@ export default async function TracEngineeringComponentsPage() {
 
               <div className="mt-8 grid gap-5 md:grid-cols-2">
                 {visibleProducts.map((product) => (
-                  <article key={product.mappingId} className="flex flex-col rounded-xl border border-[var(--brand-color-border)] bg-[var(--brand-color-bg-container)] p-4 sm:p-6">
+                  <article key={product.mappingId} className="flex flex-col rounded-brand-lg border border-[var(--brand-color-border)] bg-[var(--brand-color-bg-container)] p-4 sm:p-6">
                     <div className="flex flex-wrap gap-2">
                       {product.riskLabels.map((label) => (
                         <span key={label} className="rounded-full bg-[var(--brand-color-error-bg)] px-2.5 py-1 text-[11px] font-medium tracking-wide text-[var(--brand-color-error-text)] dark:text-red-200">
@@ -179,7 +179,7 @@ export default async function TracEngineeringComponentsPage() {
 
               <div className="mt-8 grid gap-5 md:grid-cols-2">
                 {tracEngineeringKnowledge.seoAssets.map((asset) => (
-                  <article key={asset.assetId} className="rounded-xl border border-[var(--brand-color-border)] bg-[var(--brand-color-bg-container)] p-4 sm:p-6">
+                  <article key={asset.assetId} className="rounded-brand-lg border border-[var(--brand-color-border)] bg-[var(--brand-color-bg-container)] p-4 sm:p-6">
                     <div className="flex flex-wrap gap-2">
                       <span className="rounded-full bg-[var(--brand-color-error-bg)] px-2.5 py-1 text-[11px] font-medium uppercase tracking-[0.08em] text-[var(--brand-color-error-text)] dark:text-red-200">
                         noindex

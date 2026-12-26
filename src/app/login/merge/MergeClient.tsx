@@ -140,7 +140,7 @@ function MergeForm() {
           <p className="text-[var(--brand-color-text-secondary)] text-[length:var(--type-body)]">验证身份以绑定 {info.providerLabel}</p>
         </div>
 
-        <div className="mb-6 rounded-xl border border-[var(--brand-color-warning-border)] bg-[var(--brand-color-warning-bg)] px-4 py-3 text-[length:var(--type-body)] text-[var(--brand-color-text)]">
+        <div className="mb-6 rounded-brand border border-[var(--brand-color-warning-border)] bg-[var(--brand-color-warning-bg)] px-4 py-3 text-[length:var(--type-body)] text-[var(--brand-color-text)]">
           {info.provider === 'wechat' && !info.oauthEmail ? (
             <>
               <p>
@@ -160,7 +160,7 @@ function MergeForm() {
         </div>
 
         {error && (
-          <div role="alert" className="mb-5 flex items-center gap-2 bg-[var(--brand-color-error-bg)] border border-[var(--brand-color-error-border)] text-[var(--brand-color-error-text)] rounded-xl px-4 py-3 text-[length:var(--type-body)]">
+          <div role="alert" className="mb-5 flex items-center gap-2 bg-[var(--brand-color-error-bg)] border border-[var(--brand-color-error-border)] text-[var(--brand-color-error-text)] rounded-brand px-4 py-3 text-[length:var(--type-body)]">
             <AlertCircle className="w-4 h-4 flex-shrink-0" />
             <span>{error}</span>
           </div>
@@ -174,7 +174,7 @@ function MergeForm() {
               type="email"
               value={info.email}
               disabled
-              className={`min-h-[44px] w-full rounded-xl px-3.5 text-[length:var(--type-body)] ${uiSurfaces.input}`}
+              className={`min-h-[44px] w-full rounded-brand px-3.5 text-[length:var(--type-body)] ${uiSurfaces.input}`}
             />
           </div>
           <div>
