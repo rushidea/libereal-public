@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { X, Plus, Trash2, Save, Send, Sparkles, FileText } from 'lucide-react';
+import { X, Plus, Trash2, Save, Send, FileText } from 'lucide-react';
 import { ProtocolContent, PROTOCOL_CATEGORIES, DIFFICULTY_OPTIONS } from './types';
 import { protocolSummaries } from '@/data/protocols-summary';
 import { protocols as protocolDetails } from '@/data/protocols-detail';
@@ -113,7 +113,7 @@ export default function ProtocolEditor({
               onClick={loadBlankTemplate}
               className={`rounded-brand border-2 ${uiSurfaces.panel} ${uiSurfaces.text} p-4 text-left transition-colors hover:border-[var(--brand-color-primary)] ${uiSurfaces.focusRing}`}
             >
-              <Sparkles className="w-5 h-5 text-brand-500 mb-2" />
+              <Plus className="w-5 h-5 text-brand-500 mb-2" />
               <p className="font-medium text-gray-800 dark:text-slate-900 text-sm">从零创建</p>
               <p className="text-xs text-gray-500 dark:text-gray-500 mt-1">空白模板，逐步填写</p>
             </button>

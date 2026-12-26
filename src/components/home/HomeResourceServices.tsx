@@ -24,7 +24,7 @@ import {
   FlaskConical,
   Pause,
   Play,
-  Sparkles,
+  Waves,
   Wrench,
 } from 'lucide-react';
 import HomeSectionHeader from '@/components/home/HomeSectionHeader';
@@ -79,7 +79,7 @@ const SUPPORT_ITEMS: SupportItem[] = [
   {
     label: '荧光光谱',
     desc: '激发发射波长与多色通道查看',
-    icon: Sparkles,
+    icon: Waves,
     href: '/support?tab=spectra',
   },
   {

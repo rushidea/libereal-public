@@ -17,7 +17,6 @@ import {
   ListChecks,
   Microscope,
   Package,
-  Sparkles,
   Wrench,
 } from 'lucide-react';
 import AdaptiveHeaderWithProductSearch from '@/components/AdaptiveHeaderWithProductSearch';
@@ -581,11 +580,7 @@ export default async function ScenePage({ params }: ScenePageProps) {
 
         {workbench.trends.length > 0 ? (
           <section className={`mb-8 rounded-brand-lg p-4 sm:p-5 ${uiSurfaces.panel}`}>
-            <div className="mb-3 flex items-center gap-2">
-              <Sparkles
-                className="h-4 w-4 shrink-0 text-[var(--brand-color-text-interactive)]"
-                aria-hidden="true"
-              />
+            <div className="mb-3">
               <h2
                 className={`text-[length:var(--type-card-title)] font-medium leading-[var(--type-leading-card-title)] ${uiSurfaces.titleText}`}
               >
