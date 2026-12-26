@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { X, Plus, Trash2, Save, Send, Sparkles, Beaker } from 'lucide-react';
+import { X, Plus, Trash2, Save, Send, Beaker } from 'lucide-react';
 import { RecipeContent, RECIPE_CATEGORIES } from './types';
 import { bufferSummaries } from '@/data/buffers-summary';
 import { buffers as bufferDetails } from '@/data/buffers-detail';
@@ -113,7 +113,7 @@ export default function RecipeEditor({
               onClick={loadBlankTemplate}
               className={`rounded-brand border-2 ${uiSurfaces.panel} ${uiSurfaces.text} p-4 text-left transition-colors hover:border-[var(--brand-color-primary)] ${uiSurfaces.focusRing}`}
             >
-              <Sparkles className="w-5 h-5 text-brand-500 mb-2" />
+              <Plus className="w-5 h-5 text-brand-500 mb-2" />
               <p className="font-medium text-gray-800 dark:text-slate-900 text-sm">从零创建</p>
               <p className="text-xs text-gray-500 dark:text-gray-500 mt-1">空白模板，逐步填写</p>
             </button>

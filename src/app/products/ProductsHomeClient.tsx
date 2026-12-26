@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useState } from 'react';
-import { ArrowRight, BookOpen, Grid2X2, PackageSearch, Search, Sparkles } from 'lucide-react';
+import { ArrowRight, BookOpen, Grid2X2, PackageSearch, Search } from 'lucide-react';
 import AdaptiveHeader from '@/components/AdaptiveHeader';
 import Breadcrumb from '@/components/Breadcrumb';
 import MobileBottomNav from '@/components/mobile/MobileBottomNav';
@@ -152,8 +152,7 @@ export default function ProductsHomeClient({ features, products, featuredProduct
 
         {featuredProducts.length > 0 ? (
           <section>
-            <div className="mb-4 flex items-center gap-2">
-              <Sparkles size={16} className={uiSurfaces.textInteractive} />
+            <div className="mb-4">
               <SectionTitle title="精选产品" compact />
             </div>
             <div className="grid grid-cols-1 gap-4 min-[680px]:grid-cols-2 min-[960px]:grid-cols-3 min-[1220px]:grid-cols-4 min-[1500px]:grid-cols-5">

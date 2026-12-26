@@ -15,7 +15,7 @@ import {
   Package,
   Shield,
   ShieldCheck,
-  Sparkles,
+  Waves,
   Ticket,
   User,
 } from 'lucide-react';
@@ -62,7 +62,7 @@ const accountTabs: AccountTab[] = [
   { key: 'recipes', label: '我的配方', icon: Beaker, standaloneHref: '/account?tab=recipes' },
   { key: 'notifications', label: '消息中心', icon: Bell, standaloneHref: '/account/notifications' },
   { key: 'addresses', label: '收货地址', icon: MapPin, standaloneHref: '/account/addresses' },
-  { key: 'spectra', label: '荧光组合', icon: Sparkles, standaloneHref: '/account?tab=spectra' },
+  { key: 'spectra', label: '荧光组合', icon: Waves, standaloneHref: '/account?tab=spectra' },
   { key: 'organizations', label: '组织管理', icon: Building2, rootHref: '/account/organizations', standaloneHref: '/account/organizations' },
   { key: 'settings', label: '账户设置', icon: Key, rootHref: '/account/settings', standaloneHref: '/account/settings' },
   { key: 'security', label: '账户安全', icon: ShieldCheck, rootHref: '/account/security', standaloneHref: '/account/security' },

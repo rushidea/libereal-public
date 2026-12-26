@@ -13,7 +13,7 @@ import {
   Copy,
   Printer,
   Search,
-  Sparkles,
+  Lightbulb,
   Thermometer,
 } from 'lucide-react';
 import AdaptiveHeader from '@/components/AdaptiveHeader';
@@ -477,7 +477,7 @@ export default function BufferDetailPage() {
             {buffer.communityTips && buffer.communityTips.length > 0 ? (
               <section className={`rounded-[var(--brand-border-radius-lg)] p-5 sm:p-6 ${uiSurfaces.panel}`}>
                 <h2 className={`mb-3 flex items-center gap-2 text-[length:var(--type-card-title)] font-medium ${uiSurfaces.titleText}`}>
-                  <Sparkles className="h-4 w-4 text-[var(--brand-color-text-interactive)]" aria-hidden="true" />
+                  <Lightbulb className="h-4 w-4 text-[var(--brand-color-text-interactive)]" aria-hidden="true" />
                   <span>社区配制小窍门</span>
                 </h2>
                 <ul className="space-y-2.5">

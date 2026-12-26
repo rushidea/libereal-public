@@ -7,7 +7,7 @@ import {
   AlertTriangle,
   ArrowRight,
   CheckCircle2,
-  Sparkles,
+  Lightbulb,
   Thermometer,
 } from 'lucide-react';
 import type { BufferSummary } from '@/data/buffers-summary';
@@ -189,7 +189,7 @@ export default function BufferCard({
             {detailData.communityTips && detailData.communityTips.length > 0 ? (
               <section className="rounded-[var(--brand-border-radius)] border border-[var(--brand-color-border)] bg-[var(--brand-color-bg-subtle)] p-4">
                 <h4 className={`mb-2.5 flex items-center gap-2 text-[length:var(--type-body)] font-medium ${uiSurfaces.titleText}`}>
-                  <Sparkles className="h-4 w-4 text-[var(--brand-color-text-interactive)]" aria-hidden="true" />
+                  <Lightbulb className="h-4 w-4 text-[var(--brand-color-text-interactive)]" aria-hidden="true" />
                   <span>社区配制小窍门</span>
                 </h4>
                 <ul className="space-y-2">

@@ -1,6 +1,5 @@
 'use client';
 
-import { Sparkles } from 'lucide-react';
 import SpectrumViewer from '@/components/spectra/SpectrumViewer';
 import { uiSurfaces } from '@/lib/ui-surfaces';
 import { sceneSurfaceClasses, type SceneTheme } from '@/lib/scene-theme';
@@ -14,8 +13,7 @@ export default function SceneFlowSpectrumViewer(_props: SceneFlowSpectrumViewerP
   return (
     <section className="mb-8">
       <div className="mb-4">
-        <div className="mb-2 inline-flex items-center gap-1.5 rounded-full border border-[var(--brand-color-primary-border)] bg-[var(--surface-badge)] px-3 py-1 text-[length:var(--type-meta)] font-medium text-[var(--brand-color-text-interactive)]">
-          <Sparkles className="h-3.5 w-3.5 shrink-0" aria-hidden />
+        <div className="mb-2 inline-flex items-center rounded-full border border-[var(--brand-color-primary-border)] bg-[var(--surface-badge)] px-3 py-1 text-[length:var(--type-meta)] font-medium text-[var(--brand-color-text-interactive)]">
           Panel 光谱检查
         </div>
         <h2
