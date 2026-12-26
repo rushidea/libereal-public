@@ -1,6 +1,4 @@
-import Link from 'next/link';
 import {
-  ArrowRight,
   Beaker,
   Building2,
   BookOpen,
@@ -9,6 +7,7 @@ import {
   LifeBuoy,
 } from 'lucide-react';
 import Breadcrumb from '@/components/Breadcrumb';
+import SiteOverviewGroupCard from '@/components/SiteOverviewGroupCard';
 import {
   getNavigationLinkHref,
   siteNavigationById,
@@ -42,39 +41,15 @@ type SiteOverviewPageProps = {
   title?: string;
   subtitle?: string;
   groups?: SiteOverviewGroup[];
+  collapsibleOnMobile?: boolean;
 };
-
-function OverviewLink({ item }: { item: SiteOverviewItem }) {
-  return (
-    <Link
-      href={item.href}
-      className={`group flex min-h-[44px] items-center justify-between gap-3 border-b border-[var(--brand-color-border-secondary)] py-3 last:border-b-0 ${uiSurfaces.focusRing}`}
-    >
-      <span className="flex min-w-0 flex-col gap-0.5">
-        <span
-          className={`text-[length:var(--type-body)] font-medium transition-colors group-hover:text-[var(--brand-color-text-interactive)] ${uiSurfaces.titleText}`}
-        >
-          {item.label}
-        </span>
-        {item.description ? (
-          <span className={`text-[length:var(--type-card-meta)] ${uiSurfaces.textSecondary}`}>
-            {item.description}
-          </span>
-        ) : null}
-      </span>
-      <ArrowRight
-        className={`h-4 w-4 shrink-0 opacity-75 motion-safe:transition-transform motion-safe:group-hover:translate-x-0.5 ${uiSurfaces.textInteractive}`}
-        aria-hidden="true"
-      />
-    </Link>
-  );
-}
 
 export default function SiteOverviewPage({
   navigationId,
   title,
   subtitle,
   groups,
+  collapsibleOnMobile = false,
 }: SiteOverviewPageProps) {
   const navigation = siteNavigationById[navigationId];
   const Icon = overviewIcons[navigationId];
@@ -124,21 +99,11 @@ export default function SiteOverviewPage({
 
         <div className="grid grid-cols-1 items-stretch gap-5 md:grid-cols-2">
           {resolvedGroups.map((group) => (
-            <section
+            <SiteOverviewGroupCard
               key={group.id}
-              className={`flex h-full flex-col gap-3 rounded-brand-lg p-5 sm:p-6 ${uiSurfaces.panel}`}
-            >
-              <h2
-                className={`border-b border-[var(--brand-color-border)] pb-2.5 text-[length:var(--type-card-title)] font-medium ${uiSurfaces.titleText}`}
-              >
-                {group.label}
-              </h2>
-              <div className="flex flex-col">
-                {group.items.map((item) => (
-                  <OverviewLink key={item.id} item={item} />
-                ))}
-              </div>
-            </section>
+              group={group}
+              collapsibleOnMobile={collapsibleOnMobile}
+            />
           ))}
         </div>
       </main>
