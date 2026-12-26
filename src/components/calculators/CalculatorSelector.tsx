@@ -1,50 +1,165 @@
 'use client';
 
-import { FlaskConical, Droplet, Atom, Scale, Beaker, LineChart } from 'lucide-react';
+import { useState } from 'react';
+import {
+  Atom,
+  Beaker,
+  Dna,
+  Droplet,
+  FlaskConical,
+  Gauge,
+  Grid2X2,
+  Layers,
+  LineChart,
+  Pill,
+  Pipette,
+  Scale,
+  Scissors,
+  SlidersHorizontal,
+  Syringe,
+  TestTube2,
+  Timer,
+} from 'lucide-react';
 import { uiSurfaces } from '@/lib/ui-surfaces';
 
-export type CalculatorType = 'dilution' | 'buffer' | 'mw' | 'unit' | 'solution' | 'elisa';
+export type CalculatorType =
+  | 'dilution'
+  | 'buffer'
+  | 'mw'
+  | 'unit'
+  | 'solution'
+  | 'elisa'
+  | 'serial-dilution'
+  | 'centrifuge'
+  | 'nucleic-acid'
+  | 'pcr-mastermix'
+  | 'primer-tools'
+  | 'ligation'
+  | 'sds-page'
+  | 'protein-calc'
+  | 'antibody-dilution'
+  | 'cell-seeding'
+  | 'animal-dosing'
+  | 'antibiotics'
+  | 'culture-vessels'
+  | 'lab-timer';
 
-interface CalculatorSelectorProps {
-  activeType: CalculatorType;
-  onSelect: (type: CalculatorType) => void;
+export type CalculatorGroupId = 'all' | 'solution' | 'molecular' | 'protein' | 'cell' | 'bench';
+
+export const CALCULATOR_GROUPS: readonly { id: Exclude<CalculatorGroupId, 'all'>; label: string }[] = [
+  { id: 'solution', label: '溶液与离心' },
+  { id: 'molecular', label: '分子与核酸' },
+  { id: 'protein', label: '蛋白与免疫' },
+  { id: 'cell', label: '细胞与体内' },
+  { id: 'bench', label: '速查与计时' },
+];
+
+export interface CalculatorMeta {
+  type: CalculatorType;
+  group: Exclude<CalculatorGroupId, 'all'>;
+  name: string;
+  desc: string;
+  icon: React.ReactNode;
 }
 
-export const calculators: { type: CalculatorType; name: string; icon: React.ReactNode; desc: string }[] = [
-  { type: 'dilution', name: '溶液稀释', icon: <Droplet size={20} />, desc: 'C₁V₁=C₂V₂' },
-  { type: 'buffer', name: '缓冲液配制', icon: <FlaskConical size={20} />, desc: '缓冲体系计算' },
-  { type: 'mw', name: '分子量计算', icon: <Atom size={20} />, desc: '化学式 → 分子量' },
-  { type: 'unit', name: '单位换算', icon: <Scale size={20} />, desc: 'mM/mL 等浓度' },
-  { type: 'solution', name: '溶液配制', icon: <Beaker size={20} />, desc: '质量 → 摩尔浓度' },
-  { type: 'elisa', name: 'ELISA曲线拟合与计算', icon: <LineChart size={20} />, desc: '4PL 拟合回算' },
+export const calculators: CalculatorMeta[] = [
+  // 溶液与离心
+  { type: 'dilution', group: 'solution', name: '溶液稀释', icon: <Droplet size={18} />, desc: 'C₁V₁=C₂V₂' },
+  { type: 'serial-dilution', group: 'solution', name: '梯度稀释', icon: <SlidersHorizontal size={18} />, desc: '系列标准品规划' },
+  { type: 'centrifuge', group: 'solution', name: '离心换算', icon: <Gauge size={18} />, desc: 'RPM ↔ ×g' },
+  { type: 'solution', group: 'solution', name: '溶液配制', icon: <Beaker size={18} />, desc: '质量 → 摩尔' },
+  { type: 'buffer', group: 'solution', name: '缓冲液配制', icon: <FlaskConical size={18} />, desc: '缓冲体系计算' },
+  { type: 'mw', group: 'solution', name: '分子量计算', icon: <Atom size={18} />, desc: '化学式 → MW' },
+  { type: 'unit', group: 'solution', name: '单位换算', icon: <Scale size={18} />, desc: 'mM/mL 等浓度' },
+  // 分子与核酸
+  { type: 'nucleic-acid', group: 'molecular', name: '核酸/拷贝数', icon: <Dna size={18} />, desc: 'ng/μL ↔ nM' },
+  { type: 'pcr-mastermix', group: 'molecular', name: 'PCR Mix', icon: <TestTube2 size={18} />, desc: '体系富余配制' },
+  { type: 'primer-tools', group: 'molecular', name: '引物分析', icon: <Scissors size={18} />, desc: 'Tm/GC/反向互补' },
+  { type: 'ligation', group: 'molecular', name: '连接比例', icon: <Layers size={18} />, desc: 'Ligation/Gibson' },
+  // 蛋白与免疫
+  { type: 'sds-page', group: 'protein', name: 'SDS-PAGE 配胶', icon: <Layers size={18} />, desc: '6%–15% 配方' },
+  { type: 'protein-calc', group: 'protein', name: '蛋白换算/pI', icon: <Atom size={18} />, desc: 'mg/mL↔μM/A280' },
+  { type: 'antibody-dilution', group: 'protein', name: '抗体稀释分装', icon: <Pipette size={18} />, desc: '1:X / μg/mL' },
+  { type: 'elisa', group: 'protein', name: 'ELISA 拟合', icon: <LineChart size={18} />, desc: '4PL 曲线回算' },
+  // 细胞与体内
+  { type: 'cell-seeding', group: 'cell', name: '细胞计数/铺板', icon: <Grid2X2 size={18} />, desc: '血球板/孔板' },
+  { type: 'animal-dosing', group: 'cell', name: '动物给药', icon: <Syringe size={18} />, desc: 'mg/kg 称量配液' },
+  // 速查与计时
+  { type: 'antibiotics', group: 'bench', name: '抗生素速查', icon: <Pill size={18} />, desc: '母液与工作液' },
+  { type: 'culture-vessels', group: 'bench', name: '培养容器参数', icon: <Grid2X2 size={18} />, desc: '面积/液量换算' },
+  { type: 'lab-timer', group: 'bench', name: '实验计时器', icon: <Timer size={18} />, desc: '多通道倒计时' },
 ];
 
 export function isCalculatorType(value: string | null): value is CalculatorType {
   return calculators.some((calculator) => calculator.type === value);
 }
 
+interface CalculatorSelectorProps {
+  activeType: CalculatorType;
+  onSelect: (type: CalculatorType) => void;
+}
+
 export default function CalculatorSelector({ activeType, onSelect }: CalculatorSelectorProps) {
+  const [group, setGroup] = useState<CalculatorGroupId>('all');
+
+  const visibleCalculators =
+    group === 'all' ? calculators : calculators.filter((c) => c.group === group);
+
   return (
-    <div className="flex gap-2 overflow-x-auto pb-2 -mx-1 px-1">
-      {calculators.map((calc) => (
+    <div className="space-y-3">
+      {/* Category filter pills: single-row scroll on mobile */}
+      <div className="flex gap-2 overflow-x-auto pb-1 sm:flex-wrap sm:overflow-visible">
         <button
-          key={calc.type}
-          onClick={() => onSelect(calc.type)}
-          className={`flex min-h-20 flex-shrink-0 flex-col items-center gap-1.5 rounded-brand px-4 py-3 transition-all ${uiSurfaces.focusRing} ${
-            activeType === calc.type
-              ? 'bg-brand-500 text-white shadow-[var(--shadow-panel)]'
-              : `${uiSurfaces.panel} ${uiSurfaces.text} ${uiSurfaces.textInteractiveHover}`
+          type="button"
+          onClick={() => setGroup('all')}
+          className={`min-h-[44px] shrink-0 rounded-brand-sm px-3 text-[length:var(--type-button)] font-medium transition-colors ${uiSurfaces.focusRing} ${
+            group === 'all' ? uiSurfaces.buttonPrimary : uiSurfaces.buttonSecondary
           }`}
         >
-          <span className={activeType === calc.type ? 'text-white' : uiSurfaces.textInteractive}>
-            {calc.icon}
-          </span>
-          <span className="text-xs font-medium whitespace-nowrap">{calc.name}</span>
-          <span className={`text-[10px] ${activeType === calc.type ? 'text-white/80' : uiSurfaces.mutedText}`}>
-            {calc.desc}
-          </span>
+          全部 ({calculators.length})
         </button>
-      ))}
+        {CALCULATOR_GROUPS.map((g) => (
+          <button
+            key={g.id}
+            type="button"
+            onClick={() => setGroup(g.id)}
+            className={`min-h-[44px] shrink-0 rounded-brand-sm px-3 text-[length:var(--type-button)] font-medium transition-colors ${uiSurfaces.focusRing} ${
+              group === g.id ? uiSurfaces.buttonPrimary : uiSurfaces.buttonSecondary
+            }`}
+          >
+            {g.label}
+          </button>
+        ))}
+      </div>
+
+      {/* Tool grid: 2 columns on mobile so every tool is easy to tap one-handed */}
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">
+        {visibleCalculators.map((calc) => {
+          const isActive = activeType === calc.type;
+          return (
+            <button
+              key={calc.type}
+              type="button"
+              onClick={() => onSelect(calc.type)}
+              className={`flex min-h-[56px] items-center gap-2.5 rounded-brand border px-3 py-2.5 text-left transition-colors ${uiSurfaces.focusRing} ${
+                isActive
+                  ? uiSurfaces.buttonPrimary
+                  : `${uiSurfaces.panel} ${uiSurfaces.text} hover:border-[var(--brand-color-primary-border-hover)] hover:bg-[var(--surface-hover)]`
+              }`}
+            >
+              <span className={`shrink-0 ${isActive ? 'text-[var(--brand-color-primary-text)]' : uiSurfaces.textInteractive}`}>
+                {calc.icon}
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-xs font-medium">{calc.name}</span>
+                <span className={`block truncate text-[11px] ${isActive ? 'text-[var(--brand-color-primary-text)]/80' : uiSurfaces.mutedText}`}>
+                  {calc.desc}
+                </span>
+              </span>
+            </button>
+          );
+        })}
+      </div>
     </div>
   );
 }

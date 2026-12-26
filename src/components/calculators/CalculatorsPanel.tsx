@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, type ComponentType } from 'react';
 import { Clock, Trash2, ChevronRight } from 'lucide-react';
 import CalculatorSelector, { CalculatorType } from './CalculatorSelector';
 import { uiSurfaces } from '@/lib/ui-surfaces';
@@ -10,6 +10,20 @@ import MWCalculator from './MWCalculator';
 import UnitConverter from './UnitConverter';
 import SolutionCalculator from './SolutionCalculator';
 import ElisaCurveCalculator from './ElisaCurveCalculator';
+import CentrifugeCalculator from './CentrifugeCalculator';
+import SerialDilutionCalculator from './SerialDilutionCalculator';
+import CellSeedingCalculator from './CellSeedingCalculator';
+import NucleicAcidCalculator from './NucleicAcidCalculator';
+import SdsPageCalculator from './SdsPageCalculator';
+import PcrMasterMixCalculator from './PcrMasterMixCalculator';
+import PrimerToolsCalculator from './PrimerToolsCalculator';
+import LigationCalculator from './LigationCalculator';
+import ProteinCalculator from './ProteinCalculator';
+import AntibodyDilutionCalculator from './AntibodyDilutionCalculator';
+import AnimalDosingCalculator from './AnimalDosingCalculator';
+import AntibioticsReferenceTool from './AntibioticsReferenceTool';
+import CultureVesselsReferenceTool from './CultureVesselsReferenceTool';
+import LabTimerTool from './LabTimerTool';
 import { getCalculatorHistory, clearCalculatorHistory, CalculatorHistory, formatConcentrationValue } from '@/data/calculatorData';
 import ErrorBoundary from '@/components/ErrorBoundary';
 
@@ -18,22 +32,36 @@ interface CalculatorsPanelProps {
   initialType?: CalculatorType;
 }
 
-const calculatorComponents = {
+const calculatorComponents: Record<CalculatorType, ComponentType<{ onSave?: (name: string, result: unknown) => void }>> = {
   dilution: DilutionCalculator,
   buffer: BufferCalculator,
   mw: MWCalculator,
   unit: UnitConverter,
   solution: SolutionCalculator,
   elisa: ElisaCurveCalculator,
+  centrifuge: CentrifugeCalculator,
+  'serial-dilution': SerialDilutionCalculator,
+  'cell-seeding': CellSeedingCalculator,
+  'nucleic-acid': NucleicAcidCalculator,
+  'sds-page': SdsPageCalculator,
+  'pcr-mastermix': PcrMasterMixCalculator,
+  'primer-tools': PrimerToolsCalculator,
+  ligation: LigationCalculator,
+  'protein-calc': ProteinCalculator,
+  'antibody-dilution': AntibodyDilutionCalculator,
+  'animal-dosing': AnimalDosingCalculator,
+  antibiotics: AntibioticsReferenceTool,
+  'culture-vessels': CultureVesselsReferenceTool,
+  'lab-timer': LabTimerTool,
 };
 
-const calculatorNames: Record<CalculatorType, string> = {
+const calculatorNames: Record<string, string> = {
   dilution: '溶液稀释',
   buffer: '缓冲液配制',
   mw: '分子量计算',
   unit: '单位换算',
   solution: '溶液配制',
-  elisa: 'ELISA曲线拟合与计算',
+  elisa: 'ELISA 曲线拟合与计算',
 };
 
 export default function CalculatorsPanel({ onSave, initialType }: CalculatorsPanelProps) {
@@ -42,6 +70,15 @@ export default function CalculatorsPanel({ onSave, initialType }: CalculatorsPan
   const [history, setHistory] = useState<CalculatorHistory[]>(() => getCalculatorHistory());
 
   const ActiveCalculator = calculatorComponents[activeType];
+
+  const handleSelect = (type: CalculatorType) => {
+    setActiveType(type);
+    if (typeof window !== 'undefined' && window.location.pathname === '/research-tools/calculators') {
+      const url = new URL(window.location.href);
+      url.searchParams.set('calculator', type);
+      window.history.replaceState(null, '', url.toString());
+    }
+  };
 
   const handleSave = (name: string, result: unknown) => {
     if (onSave) {
@@ -105,74 +142,58 @@ export default function CalculatorsPanel({ onSave, initialType }: CalculatorsPan
 
   return (
     <div className="space-y-4">
-      <CalculatorSelector activeType={activeType} onSelect={setActiveType} />
+      <CalculatorSelector activeType={activeType} onSelect={handleSelect} />
 
-      {/* 计算器内容 - wrapped in ErrorBoundary so one calculator's bug
-          doesn't break the whole calculators panel */}
       <div className="min-h-[300px]">
         <ErrorBoundary>
           <ActiveCalculator onSave={handleSave} />
         </ErrorBoundary>
       </div>
 
-      <div className={`${uiSurfaces.panel} rounded-brand overflow-hidden`}>
-        <button
-          onClick={() => setShowHistory(!showHistory)}
-          className={`w-full px-4 py-3 flex items-center justify-between text-sm font-medium ${uiSurfaces.text} hover:bg-[var(--surface-hover)] ${uiSurfaces.focusRing} transition-colors`}
-        >
-          <div className="flex items-center gap-2">
-            <Clock size={16} className={uiSurfaces.mutedText} />
-            历史记录 ({history.length})
-          </div>
-          <ChevronRight size={16} className={`${uiSurfaces.mutedText} transition-transform ${showHistory ? 'rotate-90' : ''}`} />
-        </button>
+      {history.length > 0 ? (
+        <div className={`${uiSurfaces.panel} overflow-hidden rounded-brand`}>
+          <button
+            type="button"
+            onClick={() => setShowHistory(!showHistory)}
+            className={`flex min-h-[44px] w-full items-center justify-between px-4 py-3 text-sm font-medium transition-colors hover:bg-[var(--surface-hover)] ${uiSurfaces.text} ${uiSurfaces.focusRing}`}
+          >
+            <span className="flex items-center gap-2">
+              <Clock size={16} />
+              计算历史 ({history.length})
+            </span>
+            <ChevronRight size={16} className={`transition-transform ${showHistory ? 'rotate-90' : ''}`} />
+          </button>
 
-        {showHistory && (
-          <div className="border-t border-[var(--surface-border)]">
-            {history.length === 0 ? (
-              <div className={`px-4 py-6 text-center text-sm ${uiSurfaces.mutedText}`}>
-                暂无历史记录
+          {showHistory ? (
+            <div className="border-t border-[var(--brand-color-border)] p-4">
+              <div className="mb-3 flex justify-end">
+                <button
+                  type="button"
+                  onClick={handleClearHistory}
+                  className="inline-flex min-h-[44px] items-center gap-1 rounded-brand px-2 text-xs text-red-500 hover:text-red-600"
+                >
+                  <Trash2 size={12} />
+                  清空历史
+                </button>
               </div>
-            ) : (
-              <>
-                <div className="max-h-60 overflow-y-auto">
-                  {history.map((item, index) => (
-                    <button
-                      key={`${item.type}-${item.timestamp}-${index}`}
-                      onClick={() => setActiveType(item.type)}
-                      className={`w-full px-4 py-2.5 flex items-center justify-between hover:bg-[var(--surface-hover)] border-b border-[var(--surface-border)] last:border-0 ${uiSurfaces.focusRing}`}
-                    >
-                      <div className="flex-1 text-left">
-                        <div className="flex items-center gap-2">
-                          <span className={`text-xs font-medium ${uiSurfaces.textInteractive}`}>
-                            {calculatorNames[item.type]}
-                          </span>
-                          <span className={`text-[10px] ${uiSurfaces.mutedText}`}>
-                            {formatTime(item.timestamp)}
-                          </span>
-                        </div>
-                        <div className={`mt-0.5 truncate text-xs ${uiSurfaces.textSecondary}`}>
-                          {getHistoryResult(item)}
-                        </div>
-                      </div>
-                      <ChevronRight size={14} className={`${uiSurfaces.mutedText} flex-shrink-0`} />
-                    </button>
-                  ))}
-                </div>
-                <div className="border-t border-[var(--surface-border)] px-4 py-2">
-                  <button
-                    onClick={handleClearHistory}
-                    className={`flex items-center gap-1.5 text-xs text-[var(--brand-color-error-text)] hover:text-[var(--brand-color-error)] ${uiSurfaces.focusRing} transition-colors`}
+              <div className="max-h-60 space-y-2 overflow-y-auto">
+                {history.map((item, idx) => (
+                  <div
+                    key={`${item.type}-${item.timestamp}-${idx}`}
+                    className={`flex items-center justify-between rounded-brand p-2.5 text-xs ${uiSurfaces.panelStrong}`}
                   >
-                    <Trash2 size={12} />
-                    清除历史
-                  </button>
-                </div>
-              </>
-            )}
-          </div>
-        )}
-      </div>
+                    <div>
+                      <span className={`font-medium ${uiSurfaces.text}`}>{calculatorNames[item.type] ?? item.type}</span>
+                      <p className={`mt-0.5 ${uiSurfaces.textInteractive}`}>{getHistoryResult(item)}</p>
+                    </div>
+                    <span className={uiSurfaces.mutedText}>{formatTime(item.timestamp)}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          ) : null}
+        </div>
+      ) : null}
     </div>
   );
 }

@@ -9,7 +9,6 @@ import Breadcrumb from '@/components/Breadcrumb';
 import BufferCard from '@/components/BufferCard';
 import ProtocolCard from '@/components/ProtocolCard';
 import SiteFooter from '@/components/SiteFooter';
-import CalculatorsPanel from '@/components/calculators/CalculatorsPanel';
 import MobileBottomNav from '@/components/mobile/MobileBottomNav';
 import {
   ProtocolCuratedGroupHeader,
@@ -19,7 +18,6 @@ import {
   getProtocolDisciplineArtworkSrc,
 } from '@/components/protocols/ProtocolCategoryArtwork';
 import ProtocolsMobileFilterSheet from '@/components/protocols/ProtocolsMobileFilterSheet';
-import SpectrumViewer from '@/components/spectra/SpectrumViewer';
 import { EmptyState } from '@/components/ui/EmptyState';
 import type { ProtocolContent, RecipeContent, UserRecipe } from '@/components/community/types';
 import { bufferCategories, bufferSummaries, matchesBufferQuery } from '@/data/buffers-summary';
@@ -36,20 +34,18 @@ import {
 } from '@/data/protocols-summary';
 import { uiSurfaces } from '@/lib/ui-surfaces';
 
-type TabType = 'protocols' | 'buffers' | 'calculators' | 'community' | 'spectra';
+type TabType = 'protocols' | 'buffers' | 'community';
 type DifficultyFilter = '全部难度' | ProtocolSummary['difficulty'];
 type GroupFilter = 'all' | ProtocolDisciplineGroupId;
 
-const VALID_TABS: readonly TabType[] = ['protocols', 'buffers', 'calculators', 'community', 'spectra'];
+const VALID_TABS: readonly TabType[] = ['protocols', 'buffers', 'community'];
 const DIFFICULTY_OPTIONS: readonly DifficultyFilter[] = ['全部难度', '基础', '中级', '高级'];
 const PAGE_SIZE = 18;
 
 const TAB_ITEMS: readonly { id: TabType; label: string }[] = [
   { id: 'protocols', label: '实验方案' },
   { id: 'buffers', label: '缓冲液配制' },
-  { id: 'calculators', label: '计算工具' },
   { id: 'community', label: '用户贡献' },
-  { id: 'spectra', label: '荧光光谱' },
 ];
 
 const PROTOCOL_KEYWORDS = [
@@ -183,6 +179,14 @@ function ProtocolsContent() {
 
   const tabParam = searchParams.get('tab');
   const activeTab: TabType = isTabType(tabParam) ? tabParam : 'protocols';
+
+  useEffect(() => {
+    if (tabParam === 'calculators') {
+      router.replace('/research-tools/calculators');
+    } else if (tabParam === 'spectra') {
+      router.replace('/research-tools/spectra');
+    }
+  }, [tabParam, router]);
 
   const categories =
     activeTab === 'protocols'
@@ -792,11 +796,7 @@ function ProtocolsContent() {
           />
 
           {/* Main Tab Content */}
-          {activeTab === 'calculators' ? (
-            <CalculatorsPanel />
-          ) : activeTab === 'spectra' ? (
-            <SpectrumViewer />
-          ) : activeTab === 'community' ? (
+          {activeTab === 'community' ? (
             <div>
               <div className="mb-5 flex flex-wrap items-center justify-between gap-2">
                 <div className="flex flex-wrap gap-2">
