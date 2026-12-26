@@ -118,8 +118,8 @@ function RegistrationLinkOptions({
         )}
 
         <div className="mb-5 rounded-brand border border-[var(--brand-color-info-border)] bg-[var(--brand-color-info-bg)] px-4 py-3 text-[length:var(--type-meta)] leading-relaxed text-[var(--brand-color-text-secondary)]">
-          <p className="font-medium text-[length:var(--type-body)] text-[var(--brand-color-text)] mb-1">账户已开通试单与询价权限</p>
-          <p>您现已可查看会员价、加入购物车并发起询价或试单。新账户前 3 笔询价/订单将由顾问人工复核，审核通过后即享完整下单额度。</p>
+          <p className="font-medium text-[length:var(--type-body)] text-[var(--brand-color-text)] mb-1">资料已提交，正在等待管理员审核</p>
+          <p>管理员审核通过后，即可查看正式会员价并直接下单。审核期间您可先浏览商品目录并提交询价（审核前最多可提交 3 笔询价，由顾问人工跟进）。</p>
           <p className="mt-1.5">
             机构与实验室资料已锁定，手机号一年内可自助更改一次。如需协助请前往{' '}
             <Link href="/support" className={`font-medium underline hover:opacity-80 ${uiSurfaces.textInteractive} ${uiSurfaces.focusRing}`}>

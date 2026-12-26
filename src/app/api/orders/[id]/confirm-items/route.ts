@@ -57,7 +57,7 @@ class InquiryAcceptRejected extends Error {
 }
 
 class CommerceAccountBlocked extends Error {
-  readonly code: 'ACCOUNT_DEACTIVATED' | 'ACCOUNT_FROZEN' | 'ACCOUNT_BLOCKED';
+  readonly code: 'ACCOUNT_DEACTIVATED' | 'ACCOUNT_FROZEN' | 'ACCOUNT_BLOCKED' | 'ACCOUNT_APPROVAL_PENDING';
 
   constructor(code: CommerceAccountBlocked['code'], message: string) {
     super(message);
@@ -155,6 +155,15 @@ export async function POST(
       }
       if (user.isBlacklisted || user.approvalStatus === 'rejected') {
         return NextResponse.json({ error: '账户当前无法接受报价或提交订单。', code: 'ACCOUNT_BLOCKED' }, { status: 403 });
+      }
+      if (user.approvalStatus === 'pending') {
+        return NextResponse.json(
+          {
+            error: '您的账户正在等待管理员审核确认，审核通过后即可接受报价并下单；如有加急需求请联系客服。',
+            code: 'ACCOUNT_APPROVAL_PENDING',
+          },
+          { status: 403 },
+        );
       }
     }
     // 管理员代客接受报价不能代扣客户积分。未传或 0 仍可接受。不新增权限。
@@ -487,6 +496,12 @@ export async function POST(
           }
           if (currentUser.isBlacklisted || currentUser.approvalStatus === 'rejected') {
             throw new CommerceAccountBlocked('ACCOUNT_BLOCKED', '账户当前无法接受报价或提交订单。');
+          }
+          if (currentUser.approvalStatus === 'pending') {
+            throw new CommerceAccountBlocked(
+              'ACCOUNT_APPROVAL_PENDING',
+              '您的账户正在等待管理员审核确认，审核通过后即可接受报价并下单；如有加急需求请联系客服。',
+            );
           }
         }
         const blocked = currentInquiry
