@@ -13,6 +13,7 @@ export interface LivePhotoMediaProps {
   className?: string;
   imgClassName?: string;
   loading?: 'eager' | 'lazy';
+  fetchPriority?: 'high' | 'low' | 'auto';
   /** Controlled hover/focus state from parent card when interactive surface wraps the media. */
   active?: boolean;
   /** Play a single 5s cycle when first scrolled into view (default true). */
@@ -29,8 +30,10 @@ function prefersReducedMotion(): boolean {
 /**
  * Dual-layer Live-Photo image:
  * - Static WebP stays mounted underneath (zero layout shift, instant paint).
- * - Animated WebP mounts on first viewport entry for one 5s cycle, then pauses back to static;
- *   subsequent hover/focus keeps the animated WebP playing until leave/blur.
+ * - Animated WebP mounts ONLY after the static image finishes loading, preventing
+ *   any white-blank flash when the animation ends and fades back to static.
+ * - On first viewport entry (when playOnceOnView=true), plays one 5s cycle then
+ *   pauses back to static; subsequent hover/focus keeps playing until leave/blur.
  * - Honors prefers-reduced-motion automatically.
  */
 export default function LivePhotoMedia({
@@ -41,17 +44,29 @@ export default function LivePhotoMedia({
   className = '',
   imgClassName = '',
   loading = 'lazy',
+  fetchPriority,
   active = false,
   playOnceOnView = true,
 }: LivePhotoMediaProps) {
   const containerRef = useRef<HTMLDivElement>(null);
+  const staticImgRef = useRef<HTMLImageElement>(null);
   const timerRef = useRef<number | null>(null);
   const hasAutoPlayedRef = useRef(false);
+  const [staticReady, setStaticReady] = useState(false);
   const [introPlaying, setIntroPlaying] = useState(false);
   const [liveReady, setLiveReady] = useState(false);
   const [autoMountLive, setAutoMountLive] = useState(false);
   const [liveFailed, setLiveFailed] = useState(false);
   const [reduced, setReduced] = useState(false);
+
+  useEffect(() => {
+    const img = staticImgRef.current;
+    if (img && img.complete && img.naturalWidth > 0) {
+      setStaticReady(true);
+    } else {
+      setStaticReady(false);
+    }
+  }, [staticSrc]);
 
   useEffect(() => {
     const sync = () => setReduced(prefersReducedMotion());
@@ -100,7 +115,7 @@ export default function LivePhotoMedia({
     };
   }, [introPlaying, liveReady, reduced]);
 
-  const mountLive = Boolean(liveSrc && !reduced && !liveFailed && (autoMountLive || active));
+  const mountLive = Boolean(staticReady && liveSrc && !reduced && !liveFailed && (autoMountLive || active));
   const showLive = Boolean(mountLive && liveReady && (active || introPlaying));
 
   return (
@@ -112,11 +127,15 @@ export default function LivePhotoMedia({
     >
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img
+        ref={staticImgRef}
         src={staticSrc}
         alt={alt}
         loading={loading}
+        fetchPriority={fetchPriority}
         decoding="async"
         draggable={false}
+        onLoad={() => setStaticReady(true)}
+        onError={() => setStaticReady(true)}
         className={`libereal-live-photo-img libereal-live-photo-static ${imgClassName}`}
       />
       {mountLive ? (

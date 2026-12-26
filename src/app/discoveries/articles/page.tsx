@@ -24,7 +24,7 @@ export default function WechatArticlesArchivePage() {
     <div className={`min-h-screen pb-16 lg:pb-0 ${uiSurfaces.servicePage}`}>
       <AdaptiveHeader showNav />
       <main className="mx-auto w-full max-w-6xl px-4 pb-14 pt-6 sm:px-6">
-        <Breadcrumb items={[{ label: '首页', href: '/' }, { label: '发现', href: '/discoveries' }, { label: '全部文章' }]} />
+        <Breadcrumb items={[{ label: '首页', href: '/' }, { label: '学术支持', href: '/academic-support' }, { label: '发现', href: '/discoveries' }, { label: '全部文章' }]} />
         <header className="mb-6 flex flex-wrap items-end justify-between gap-4 border-b border-[var(--brand-color-border)] pb-5">
           <div>
             <p className={`text-[length:var(--type-meta)] font-medium ${uiSurfaces.textInteractive}`}>实验室科普专栏</p>

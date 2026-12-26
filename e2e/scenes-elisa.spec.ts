@@ -76,6 +76,7 @@ test.describe('ELISA scene workbench', () => {
       'x-forwarded-for': `198.51.100.${(Date.now() % 240) + 1}`,
     });
     await page.goto('/support?tab=calculators&calculator=elisa', { waitUntil: 'networkidle' });
+    await expect(page).toHaveURL(/\/research-tools\/calculators\?calculator=elisa$/);
     const fileInput = page.locator('input[type="file"]');
     await expect(fileInput).toHaveCount(1);
 

@@ -149,17 +149,17 @@ const researchToolLinks: SiteNavigationLink[] = [
   {
     id: 'calculators',
     label: '计算工具',
-    href: '/support?tab=calculators',
+    href: '/research-tools/calculators',
   },
   {
     id: 'spectra',
     label: '荧光光谱',
-    href: '/support?tab=spectra',
+    href: '/research-tools/spectra',
   },
   {
     id: 'cd-markers',
     label: 'CD 分子',
-    href: '/support?tab=cd-markers',
+    href: '/research-tools/cd-markers',
   },
   {
     id: 'public-tools',
@@ -235,7 +235,7 @@ const academicLinks: SiteNavigationLink[] = [
     label: '常见问题',
     href: '/faq',
     children: [
-      { id: 'faq-support', label: '支持中心问答', href: '/support?tab=faqs' },
+      { id: 'help-center', label: '帮助与采购支持', href: '/help' },
     ],
   },
   {
@@ -243,7 +243,7 @@ const academicLinks: SiteNavigationLink[] = [
     label: '技术支持',
     href: '/contact',
     children: [
-      { id: 'support-center', label: '技术支持中心', href: '/support' },
+      { id: 'support-center', label: '帮助与支持', href: '/help' },
     ],
   },
 ];

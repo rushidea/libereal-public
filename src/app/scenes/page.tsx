@@ -34,7 +34,7 @@ const sceneGroups: SceneDirectoryGroup[] = scenesNavGroups.map(({ id, title, tab
 
 const featuredSceneSlugs = ['western-blot', 'elisa', 'flow-cytometry', 'molecular-biology'];
 
-function FeaturedSceneCard({ scene }: { scene: SceneDirectoryItem }) {
+function FeaturedSceneCard({ scene, priority = false }: { scene: SceneDirectoryItem; priority?: boolean }) {
   const liveMedia = getSceneLivePhotoArtwork(scene.slug);
   return (
     <Link
@@ -47,6 +47,8 @@ function FeaturedSceneCard({ scene }: { scene: SceneDirectoryItem }) {
           staticSrc={scene.imageSrc}
           liveSrc={liveMedia.liveSrc}
           alt={`${scene.title} 应用场景`}
+          loading="eager"
+          fetchPriority={priority ? 'high' : 'auto'}
           className="h-full w-full"
           imgClassName={`object-cover ${uiSurfaces.lightMedia}`}
         />
@@ -121,7 +123,13 @@ export default function ScenesIndexPage() {
     <div className={`min-h-screen ${uiSurfaces.servicePage}`}>
       <AdaptiveHeaderWithProductSearch showNav />
       <main className="mx-auto w-full max-w-6xl px-4 py-6 pb-24 sm:px-6 sm:py-8 lg:pb-12">
-        <Breadcrumb items={[{ label: '首页', href: '/' }, { label: '应用与场景' }]} />
+        <Breadcrumb
+          items={[
+            { label: '首页', href: '/' },
+            { label: '资源中心', href: '/resources' },
+            { label: '应用与场景' },
+          ]}
+        />
         <ScenesDirectoryExplorer
           scenes={sceneItems}
           groups={sceneGroups}
@@ -129,8 +137,8 @@ export default function ScenesIndexPage() {
             <section className="mb-10">
               <HomeSectionHeader title="常用实验场景" className="mb-5 sm:mb-5" />
               <div className="grid gap-4 lg:grid-cols-2">
-                {featuredScenes.map((scene) => (
-                  <FeaturedSceneCard key={scene.slug} scene={scene} />
+                {featuredScenes.map((scene, index) => (
+                  <FeaturedSceneCard key={scene.slug} scene={scene} priority={index < 2} />
                 ))}
               </div>
             </section>

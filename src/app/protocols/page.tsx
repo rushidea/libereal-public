@@ -443,7 +443,8 @@ function ProtocolsContent() {
           <Breadcrumb
             items={[
               { label: '首页', href: '/' },
-              { label: '实验方案库' },
+              { label: '资源中心', href: '/resources' },
+              { label: '标准实验方法' },
             ]}
           />
 

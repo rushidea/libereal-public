@@ -1709,7 +1709,7 @@ const spatialBiologyScene: SceneDefinition = {
       productLinks: [
         { label: '荧光偶联二抗', href: '/products/catalog?sub=荧光偶联二抗' },
         { label: '原位杂交相关产品', href: '/products/catalog?q=in%20situ%20hybridization' },
-        { label: '荧光光谱工具', href: '/support?tab=spectra' },
+        { label: '荧光光谱工具', href: '/research-tools/spectra' },
       ],
     },
     {
@@ -1753,7 +1753,7 @@ const spatialBiologyScene: SceneDefinition = {
       checks: ['设置未染和单染对照', '查看染料激发/发射光谱', '比较抗体滴定浓度', '检查曝光和滤光片设置'],
       fixes: ['调整荧光素组合', '降低抗体浓度并优化洗涤', '使用抗淬灭封片剂', '必要时做自发荧光处理'],
       productLinks: [
-        { label: '荧光光谱工具', href: '/support?tab=spectra' },
+        { label: '荧光光谱工具', href: '/research-tools/spectra' },
         { label: '荧光偶联二抗', href: '/products/catalog?sub=荧光偶联二抗' },
       ],
       bundleHint: '建议补充单染对照、抗淬灭封片剂和合适荧光二抗。',
@@ -1783,7 +1783,7 @@ const spatialBiologyScene: SceneDefinition = {
   protocols: [
     { label: 'IHC 实验指南', href: '/protocols/ihc', description: '组织固定、切片、抗原修复和显色条件参考。' },
     { label: '免疫荧光实验指南', href: '/protocols/immunofluorescence', description: '多重染色、通道规划和封片成像参考。' },
-    { label: '荧光光谱查看器', href: '/support?tab=spectra', description: '用于多重染色和通道搭配前的染料光谱核对。' },
+    { label: '荧光光谱查看器', href: '/research-tools/spectra', description: '用于多重染色和通道搭配前的染料光谱核对。' },
   ],
   analysisSoftware: [
     { label: 'Squidpy', href: 'https://squidpy.scverse.org/', description: 'BSD-3 开源 Python 空间组学分析包（scverse 核心）；适合空间邻域统计、配受体空间共定位与影像特征提取。', category: '空间组学分析', licenseLabel: 'BSD-3' },
@@ -2136,7 +2136,7 @@ const elispotScene: SceneDefinition = {
       checks: ['阴性背景可接受', '阳性对照有效', 'spot 未连片或过密不可计数', '复孔 CV 和异常孔已标记'],
       outputs: ['SFU 结果表', '质控结论', '可打印报告或导出数据'],
       productLinks: [
-        { label: 'ELISpot 结果计算器', href: '/support?tab=calculators' },
+        { label: 'ELISpot 结果计算器', href: '/research-tools/calculators' },
         { label: 'ELISA 场景', href: '/scenes/elisa' },
       ],
     },
@@ -2699,7 +2699,7 @@ const smallAnimalImagingScene: SceneDefinition = {
       fixes: ['优化脱毛和清洁流程', '延长或调整采集时间窗', '改进给药操作', '更换通道或探针组合'],
       productLinks: [
         { label: '脱毛和皮肤准备耗材', href: '/products/catalog?q=depilatory%20animal' },
-        { label: '荧光光谱工具', href: '/support?tab=spectra' },
+        { label: '荧光光谱工具', href: '/research-tools/spectra' },
       ],
       bundleHint: '建议补充脱毛耗材、空白对照和单通道参数测试。',
       inquiryNote: '小动物成像难点：背景偏高。需要未给药对照、脱毛记录、给药状态、滤光片和曝光参数。',
@@ -4269,7 +4269,7 @@ export const scenes: SceneDefinition[] = [
     ],
     supportLinks: [
       { label: '实验与支持', href: '/support', description: '常见问题、售后与实验协助入口。' },
-      { label: '常见问题', href: '/support?tab=faqs', description: '采购、账户与实验相关问答汇总。' },
+      { label: '常见问题', href: '/faq', description: '采购、账户与实验相关问答汇总。' },
       { label: '开放平台', href: '/open-platform', description: '面向机构采购、目录对接和长期供货协作。' },
     ],
     brands: ['Abcam', 'CST', 'Proteintech', 'Thermo Fisher', 'Bio-Rad'],
@@ -4451,7 +4451,7 @@ export const scenes: SceneDefinition[] = [
     ],
     supportLinks: [
       { label: '实验与支持', href: '/support', description: '常见问题、售后与实验协助入口。' },
-      { label: '常见问题', href: '/support?tab=faqs', description: '采购、账户与实验相关问答汇总。' },
+      { label: '常见问题', href: '/faq', description: '采购、账户与实验相关问答汇总。' },
       { label: '联系我们', href: '/contact', description: '需要人工协助时可留言，我们会尽快回复。' },
     ],
     brands: ['R&D Systems', 'Abcam', 'Thermo Fisher', 'BioLegend', 'Elabscience'],
@@ -4642,7 +4642,7 @@ export const scenes: SceneDefinition[] = [
     ],
     supportLinks: [
       { label: '实验与支持', href: '/support', description: '常见问题、售后与实验协助入口。' },
-      { label: '常见问题', href: '/support?tab=faqs', description: '采购、账户与实验相关问答汇总。' },
+      { label: '常见问题', href: '/faq', description: '采购、账户与实验相关问答汇总。' },
       { label: '联系我们', href: '/contact', description: '需要人工协助时可留言，我们会尽快回复。' },
     ],
     brands: ['Abcam', 'CST', 'Proteintech', 'Thermo Fisher', 'BioLegend'],
@@ -4687,7 +4687,7 @@ export const scenes: SceneDefinition[] = [
           { label: 'IHC和成像抗体', href: '/products/catalog?sub=IHC和成像抗体&application=IF' },
           { label: '荧光二抗', href: '/products/catalog?sub=荧光偶联二抗' },
           { label: '荧光标记试剂盒', href: '/products/catalog?sub=荧光偶联试剂盒' },
-          { label: '荧光光谱查看器', href: '/support?tab=spectra' },
+          { label: '荧光光谱查看器', href: '/research-tools/spectra' },
         ],
       },
       {
@@ -4855,7 +4855,7 @@ export const scenes: SceneDefinition[] = [
     ],
     supportLinks: [
       { label: '实验与支持', href: '/support', description: '常见问题、售后与实验协助入口。' },
-      { label: '常见问题', href: '/support?tab=faqs', description: '采购、账户与实验相关问答汇总。' },
+      { label: '常见问题', href: '/faq', description: '采购、账户与实验相关问答汇总。' },
       { label: '联系我们', href: '/contact', description: '需要人工协助时可留言，我们会尽快回复。' },
     ],
     brands: ['Abcam', 'CST', 'Proteintech', 'Thermo Fisher', 'Jackson ImmunoResearch'],
@@ -4943,7 +4943,7 @@ export const scenes: SceneDefinition[] = [
         description: '荧光素必须匹配仪器激光和滤光片；高参数 panel 需提前规划光谱重叠。',
         productLinks: [
           { label: '流式抗体', href: '/products/catalog?sub=流式抗体&application=Flow%20Cytometry' },
-          { label: '荧光染料参考', href: '/support?tab=spectra' },
+          { label: '荧光染料参考', href: '/research-tools/spectra' },
         ],
       },
       {
@@ -5055,7 +5055,7 @@ export const scenes: SceneDefinition[] = [
     ],
     supportLinks: [
       { label: '实验与支持', href: '/support', description: '常见问题、售后与实验协助入口。' },
-      { label: '常见问题', href: '/support?tab=faqs', description: '流式补偿、对照和样本制备相关问答。' },
+      { label: '常见问题', href: '/faq', description: '流式补偿、对照和样本制备相关问答。' },
       { label: '联系我们', href: '/contact', description: '需要 panel 选型或人工协助时可留言。' },
     ],
     brands: ['BD Biosciences', 'BioLegend', 'Thermo Fisher', 'CST', 'Abcam'],
@@ -5384,7 +5384,7 @@ export const scenes: SceneDefinition[] = [
     ],
     supportLinks: [
       { label: '实验与支持', href: '/support', description: '常见问题、售后与实验协助入口。' },
-      { label: '常见问题', href: '/support?tab=faqs', description: 'PCR、qPCR、克隆和采购相关问答。' },
+      { label: '常见问题', href: '/faq', description: 'PCR、qPCR、克隆和采购相关问答。' },
       { label: '联系我们', href: '/contact', description: '需要引物、酶体系或构建方案协助时可留言。' },
     ],
     brands: ['NEB', 'Thermo Fisher', 'Takara', 'QIAGEN', 'Sigma-Aldrich'],

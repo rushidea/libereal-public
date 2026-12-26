@@ -28,8 +28,8 @@ describe('site navigation', () => {
 
   it('only exposes configured public entry points', () => {
     const links = siteNavigation.flatMap((item) => item.groups.flatMap((group) => group.links));
-    expect(links.find((link) => link.label === '计算工具')?.href).toBe('/support?tab=calculators');
-    expect(links.find((link) => link.label === '荧光光谱')?.href).toBe('/support?tab=spectra');
+    expect(links.find((link) => link.label === '计算工具')?.href).toBe('/research-tools/calculators');
+    expect(links.find((link) => link.label === '荧光光谱')?.href).toBe('/research-tools/spectra');
     expect(links.find((link) => link.label === '标准实验方法')?.href).toBe('/protocols');
     expect(links.find((link) => link.label === '研究热点')?.href).toBe('/research/trends');
     expect(links.find((link) => link.label === '法律条款')?.href).toBe('/legal');
@@ -72,7 +72,7 @@ describe('site navigation', () => {
     expect(resources?.groups[0]?.links.filter((link) => link.label === '实验方案库')).toHaveLength(0);
     expect(academicSupport?.groups[0]?.links.every((link) => link.children?.length)).toBe(true);
     expect(researchTools?.groups[0]?.links.find((link) => link.id === 'calculators')?.href)
-      .toBe('/support?tab=calculators');
+      .toBe('/research-tools/calculators');
     expect(academicSupport?.groups[0]?.links.find((link) => link.id === 'journals')?.children?.[0]?.href)
       .toBe('/discoveries?tab=journals&journal=jbr');
   });
