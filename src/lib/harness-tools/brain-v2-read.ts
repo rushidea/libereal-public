@@ -708,7 +708,7 @@ export async function brainV2FulfillmentWarehouseVersion(tx: Db, orderId: string
       where: { orderId },
       orderBy: { id: 'asc' },
       select: {
-        id: true, route: true, status: true,
+        id: true, route: true, status: true, carrier: true, trackingNumber: true,
         lines: { orderBy: { id: 'asc' }, select: { id: true, orderItemId: true, quantity: true, receivedQuantity: true } },
       },
     }),
@@ -764,7 +764,7 @@ export function readBrainV2Order(id: string, page: Page) {
     await brainV2OrderBounds(tx, id);
     let financeExpectedVersion = '';
     const [purchase, acceptance, credit, payments, creditEntries, adjustments, statusHistory, shipments, parcels, parcelLines, receipts,
-      allReceipts, allInboundLines, allParcelIds, fulfillmentWarehouseVersion, afterSales, saleEvents, finance, financeSnapshot, financialEvents, cashPostings, invoicePlans, invoiceAllocations] = await Promise.all([
+      allReceipts, allInboundLines, allParcelIds, orderTrackings, fulfillmentWarehouseVersion, afterSales, saleEvents, finance, financeSnapshot, financialEvents, cashPostings, invoicePlans, invoiceAllocations] = await Promise.all([
       brainV2PurchaseContext(tx, id),
       brainV2OrderAcceptance(tx, id),
       evaluatePostDeliveryCredit(tx, { userId: order.customerId, email: order.email, total: order.total, paymentMethod: order.paymentMethod }),
@@ -796,7 +796,12 @@ export function readBrainV2Order(id: string, page: Page) {
       tx.fulfillmentParcel.findMany({
         where: { orderId: id },
         orderBy: { id: 'asc' },
-        select: { id: true },
+        select: { id: true, status: true, shipmentId: true },
+      }),
+      tx.shipmentTracking.findMany({
+        where: { orderId: id },
+        include: { _count: { select: { nodes: true } } },
+        orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
       }),
       brainV2FulfillmentWarehouseVersion(tx, id),
       tx.afterSaleCase.findMany({ ...take(page), where: { orderId: id }, orderBy: [...recent],
@@ -857,6 +862,36 @@ export function readBrainV2Order(id: string, page: Page) {
         eventIds: events.map(e => e.id),
       }),
     }));
+    const serializeParcelTracking = (t: (typeof orderTrackings)[number]) => ({
+      trackingId: t.id,
+      carrierCode: t.carrierCode,
+      waybillNo: t.waybillNo,
+      displayStage: t.displayStage,
+      latestRemark: t.latestRemark,
+      latestAcceptTime: t.latestAcceptTime ? t.latestAcceptTime.toISOString() : null,
+      isFinalStatus: t.isFinalStatus,
+      lastSyncAt: t.lastSyncAt ? t.lastSyncAt.toISOString() : null,
+      syncFailCount: t.syncFailCount,
+      nodeCount: t._count.nodes,
+      hasRouteNodes: t._count.nodes > 0,
+    });
+    const trackingByParcelId = new Map<string, ReturnType<typeof serializeParcelTracking>>();
+    const trackingByShipmentId = new Map<string, ReturnType<typeof serializeParcelTracking>>();
+    for (const row of orderTrackings) {
+      const summary = serializeParcelTracking(row);
+      if (row.fulfillmentParcelId) trackingByParcelId.set(row.fulfillmentParcelId, summary);
+      if (row.shipmentId) trackingByShipmentId.set(row.shipmentId, summary);
+    }
+    const parcelsWithTracking = parcels.map(parcel => ({
+      ...parcel,
+      tracking: trackingByParcelId.get(parcel.id) ?? (parcel.shipmentId ? trackingByShipmentId.get(parcel.shipmentId) ?? null : null),
+    }));
+    const canUpdateParcelTracking = !order.archivedAt && allParcelIds.some(parcel => {
+      if (['cancelled', 'delivered', 'completed'].includes(parcel.status)) return false;
+      const tracking = trackingByParcelId.get(parcel.id) ?? (parcel.shipmentId ? trackingByShipmentId.get(parcel.shipmentId) : undefined);
+      return !(tracking && (tracking.isFinalStatus || tracking.displayStage === 'signed'));
+    });
+    const canSyncTracking = !order.archivedAt && orderTrackings.some(row => !row.isFinalStatus && row.displayStage !== 'signed');
     const canInboundReceipt = !order.archivedAt && allInboundLines.some(line => line.receivedQuantity < line.quantity);
     const canWarehouseDispatch = !order.archivedAt && ['confirmed', 'partially_shipped'].includes(order.status) && (
       allReceipts.some(row => row.quantity - row.forwardedQuantity - row.releasedQuantity > 0)
@@ -985,7 +1020,7 @@ export function readBrainV2Order(id: string, page: Page) {
       },
       fulfillment: {
         shipments: resultPage(shipments, page),
-        parcels: resultPage(parcels, page),
+        parcels: resultPage(parcelsWithTracking, page),
         parcelLines: resultPage(parcelLines, page),
         receipts: resultPage(receiptRows, page),
       },
@@ -1051,6 +1086,16 @@ export function readBrainV2Order(id: string, page: Page) {
         {
           action: 'fulfillment.dispatch_from_warehouse',
           enabled: canWarehouseDispatch,
+          expectedVersion: fulfillmentWarehouseVersion,
+        },
+        {
+          action: 'fulfillment.update_parcel_tracking',
+          enabled: canUpdateParcelTracking,
+          expectedVersion: fulfillmentWarehouseVersion,
+        },
+        {
+          action: 'fulfillment.sync_tracking',
+          enabled: canSyncTracking,
           expectedVersion: fulfillmentWarehouseVersion,
         },
         {

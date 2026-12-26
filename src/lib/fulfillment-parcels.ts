@@ -1,5 +1,7 @@
 import { randomUUID } from 'node:crypto';
+import { z } from 'zod';
 import { afterSaleExchangeApprovals } from '@/lib/after-sale-exchanges';
+import { enqueueBackgroundTask } from '@/lib/background-tasks';
 import { configuredCarrier, pendingForWaybill, reconcilePendingForParcel } from '@/lib/fulfillment-carrier';
 import { fulfillmentStatus, isInactiveOrderStatus, validateShipmentItems } from '@/lib/order-domain';
 import { releaseProcurementInventoryHold, shipProcurementBatch } from '@/lib/inventory';
@@ -8,14 +10,14 @@ import { locateHeldDispatch } from '@/lib/fulfillment-hold-locations';
 import { incidentQuantityKey, type IncidentSource } from '@/lib/purchase-incident-scope';
 import { purchaseWorkspace } from '@/lib/purchase-orders';
 import { heldIncidentQuantity, supplyIncidentsForDispatchAt } from '@/lib/purchase-incidents';
-import { documentSha256, PurchaseError, requiredText } from '@/lib/purchase-terms';
+import { documentSha256, PurchaseError, purchaseTimestamp, requiredText } from '@/lib/purchase-terms';
 import { availableReceipt, confirmPreview, inputObject, optionalText, parcelInclude, parcelKeys, parcelLineBalance, positiveQuantity,
   shipmentEvidence, verifyRepeat, type FulfillmentActor, type FulfillmentDb as Db } from '@/lib/fulfillment-records';
 import { receiptInventoryOptions } from '@/lib/fulfillment-stock';
 import { historicalShipmentWorkspace } from '@/lib/fulfillment-legacy';
 import { pendingLegacyInventory } from '@/lib/fulfillment-legacy-stock';
 import { isApiTrackingSupported } from '@/lib/logistics/adapters';
-import { normalizePhoneLast4 } from '@/lib/logistics/carrier-registry';
+import { detectCarrierCode, normalizePhoneLast4, normalizeWaybillNo } from '@/lib/logistics/carrier-registry';
 import { ensureShipmentTracking, serializeAdminTracking } from '@/lib/logistics/sync-service';
 
 export { previewParcelEvent, recordParcelEvent } from '@/lib/fulfillment-events';
@@ -370,6 +372,7 @@ export async function dispatchParcel(tx: Db, orderId: string, raw: unknown, acto
   const { input, lines, order, keys, byCustomerLine, exchange } = plan;
   const occurred = new Date(input.occurredAt);
   let shipmentId: string | null = null;
+  let customerDispatchEmail: { to: string; shippedSummary: string; hasRemaining: boolean } | null = null;
   if (input.route !== 'supplier_to_libereal') {
     const shipment = await tx.shipment.create({ data: { orderId, status: 'shipped', method: input.trackingNumber ? 'logistics' : 'dedicated_delivery',
       carrier: input.carrier, trackingNumber: input.trackingNumber, shippedAt: occurred, createdBy: actor.id,
@@ -396,6 +399,16 @@ export async function dispatchParcel(tx: Db, orderId: string, raw: unknown, acto
       await tx.notification.create({ data: { role: 'customer', email: updated.email, type: 'shipping_notification', title: '订单已发货',
         content: input.trackingNumber ? [input.carrier, input.trackingNumber].join(' · ') : '商品已交付运送', linkUrl: '/account/orders/'+orderId,
         metadata: JSON.stringify({ orderId, shipmentId }) } });
+      if (updated.email) {
+        const shippedSummary = byCustomerLine
+          .map(row => {
+            const item = order.orderItems.find(x => x.id === row.orderItemId);
+            return `${item?.name ?? '商品'} × ${row.quantity}`;
+          })
+          .join('、');
+        const hasRemaining = newItems.some(item => item.shippedQty < item.quantity);
+        customerDispatchEmail = { to: updated.email, shippedSummary, hasRemaining };
+      }
     }
   }
   const recordedLines = lines.flatMap(line=>{
@@ -413,6 +426,28 @@ export async function dispatchParcel(tx: Db, orderId: string, raw: unknown, acto
     lines: { create: recordedLines.map(r => ({ id: r.parcelLineId, purchaseOrderId: r.purchaseOrderId,
       orderItemId: r.orderItemId, quantity: r.quantity, sourceReceiptId: r.sourceReceiptId, afterSaleApprovalId:r.afterSaleApprovalId ?? null, productId: r.productId,
       variantId: r.variantId, catalogNumber: r.catalogNumber })) } }, include: parcelInclude });
+  if (customerDispatchEmail) {
+    const carrierText = input.trackingNumber ? `${input.carrier} · ${input.trackingNumber}` : '已交付运送';
+    const remainingText = customerDispatchEmail.hasRemaining
+      ? '订单内尚有待发货商品，我们将尽快为您安排后续发货。'
+      : '本订单全部商品已发出，请留意物流动态。';
+    await enqueueBackgroundTask(
+      'email.send',
+      {
+        kind: 'quote',
+        to: customerDispatchEmail.to,
+        subject: customerDispatchEmail.hasRemaining ? 'LIBEREAL · 订单部分发货通知' : 'LIBEREAL · 订单发货通知',
+        headline: customerDispatchEmail.hasRemaining ? '订单部分发货通知' : '订单发货通知',
+        message: `您的订单已发出商品：${customerDispatchEmail.shippedSummary}。物流信息：${carrierText}。${remainingText}`,
+        path: `/account/orders/${orderId}`,
+      },
+      {
+        priority: 5,
+        dedupeKey: `customer-dispatch-email:${orderId}:${parcel.id}`,
+      },
+      tx,
+    );
+  }
   await locateHeldDispatch(tx,orderId,recordedLines.flatMap(row=>row.holdSource && row.holdAssignments ? [{
     purchaseOrderId:row.purchaseOrderId,orderItemId:row.orderItemId,parcelLineId:row.parcelLineId,
     source:row.holdSource,assignments:row.holdAssignments,
@@ -431,5 +466,223 @@ export async function dispatchParcel(tx: Db, orderId: string, raw: unknown, acto
       shippedAt: occurred,
     });
   }
+  return tx.fulfillmentParcel.findUniqueOrThrow({ where: { id: parcel.id }, include: parcelInclude });
+}
+
+const updateParcelTrackingSchema = z.strictObject({
+  parcelId: z.string().trim().min(1).max(160),
+  carrier: z.string().trim().min(1).max(80),
+  trackingNumber: z.string().trim().min(1).max(120),
+  checkPhoneLast4: z.string().trim().regex(/^\d{4}$/).optional(),
+  reference: z.string().trim().min(1).max(2_000),
+  sha256: z.string().trim().min(1).max(128),
+  occurredAt: z.string().trim().min(1).max(64),
+  requestId: z.string().trim().min(1).max(160),
+});
+
+export async function updateParcelTracking(tx: Db, orderId: string, raw: unknown, actor: FulfillmentActor) {
+  const parsed = updateParcelTrackingSchema.safeParse(raw);
+  if (!parsed.success) throw new PurchaseError('请提交完整的运单更正信息', 400);
+  const occurredAt = purchaseTimestamp(parsed.data.occurredAt, '实际发生时间');
+  if (Date.parse(occurredAt) > Date.now()) throw new PurchaseError('运单更正的发生时间不能晚于登记时间', 400);
+  const sha256 = documentSha256(parsed.data.sha256, '运单更正凭据摘要');
+  const nextTrackingNumber = normalizeWaybillNo(parsed.data.trackingNumber) ?? parsed.data.trackingNumber.trim();
+  const input = { ...parsed.data, trackingNumber: nextTrackingNumber, occurredAt, sha256 };
+
+  const keys = parcelKeys(
+    'update_parcel_tracking',
+    orderId,
+    input.requestId,
+    { parcelId: input.parcelId, carrier: input.carrier, trackingNumber: nextTrackingNumber, sha256: input.sha256 },
+    {
+      orderId,
+      parcelId: input.parcelId,
+      carrier: input.carrier,
+      trackingNumber: nextTrackingNumber,
+      checkPhoneLast4: input.checkPhoneLast4 ?? null,
+      reference: input.reference,
+      sha256: input.sha256,
+      occurredAt: input.occurredAt,
+    },
+  );
+  const prior = verifyRepeat(
+    await tx.fulfillmentEvent.findMany({ where: { OR: [{ requestKey: keys.requestKey }, { businessKey: keys.businessKey }] } }),
+    keys,
+  );
+  if (prior) {
+    return tx.fulfillmentParcel.findUniqueOrThrow({ where: { id: input.parcelId }, include: parcelInclude });
+  }
+
+  const [order, parcel] = await Promise.all([
+    tx.order.findUnique({ where: { id: orderId }, select: { id: true, email: true, status: true } }),
+    tx.fulfillmentParcel.findFirst({
+      where: { id: input.parcelId, orderId },
+      include: { tracking: true },
+    }),
+  ]);
+  if (!order) throw new PurchaseError('未找到原客户订单', 404);
+  if (!parcel) throw new PurchaseError('此订单没有该包裹', 404);
+  if (['cancelled', 'delivered', 'completed'].includes(parcel.status)) {
+    throw new PurchaseError('已完成、已签收或已取消的包裹不可更正运单号', 409);
+  }
+  const existingTracking = parcel.tracking
+    ?? (parcel.shipmentId ? await tx.shipmentTracking.findUnique({ where: { shipmentId: parcel.shipmentId } }) : null);
+  if (
+    existingTracking
+    && (existingTracking.isFinalStatus || existingTracking.displayStage === 'signed' || existingTracking.displayStage === 'delivered')
+  ) {
+    throw new PurchaseError('已签收或已终态的运单不可更正运单号', 409);
+  }
+
+  const oldCarrier = parcel.carrier ?? '';
+  const oldTrackingNumber = parcel.trackingNumber ?? '';
+  const normalizedOldTracking = normalizeWaybillNo(oldTrackingNumber) ?? oldTrackingNumber.trim();
+  const normalizedNewCarrier = input.carrier.trim().toLowerCase();
+  if (oldCarrier.trim().toLowerCase() === normalizedNewCarrier && normalizedOldTracking === nextTrackingNumber) {
+    throw new PurchaseError('承运方与运单号未发生变化', 400);
+  }
+
+  const siblingParcels = await tx.fulfillmentParcel.findMany({
+    where: {
+      orderId,
+      route: parcel.route,
+      id: { not: parcel.id },
+    },
+    select: { id: true, carrier: true, trackingNumber: true },
+  });
+  const duplicate = siblingParcels.some(sibling =>
+    (sibling.carrier ?? '').trim().toLowerCase() === normalizedNewCarrier
+    && (normalizeWaybillNo(sibling.trackingNumber) ?? '') === nextTrackingNumber,
+  );
+  if (duplicate) {
+    throw new PurchaseError('本单同一运输路线已有其他包裹使用该运单号', 409);
+  }
+
+  const now = new Date();
+  await tx.fulfillmentParcel.update({
+    where: { id: parcel.id },
+    data: { carrier: input.carrier, trackingNumber: nextTrackingNumber },
+  });
+  if (parcel.shipmentId) {
+    await tx.shipment.update({
+      where: { id: parcel.shipmentId },
+      data: { carrier: input.carrier, trackingNumber: nextTrackingNumber },
+    });
+  }
+
+  const apiSupported = isApiTrackingSupported(input.carrier, nextTrackingNumber);
+  if (existingTracking) {
+    if (!apiSupported) {
+      await tx.shipmentTracking.delete({ where: { id: existingTracking.id } });
+    } else {
+      const nextCarrierCode = detectCarrierCode(input.carrier, nextTrackingNumber);
+      const waybillChanged = existingTracking.waybillNo !== nextTrackingNumber || existingTracking.carrierCode !== nextCarrierCode;
+      if (waybillChanged) {
+        await tx.shipmentTrackingNode.deleteMany({ where: { trackingId: existingTracking.id } });
+      }
+      await tx.shipmentTracking.update({
+        where: { id: existingTracking.id },
+        data: {
+          fulfillmentParcelId: parcel.id,
+          carrierCode: nextCarrierCode,
+          waybillNo: nextTrackingNumber,
+          ...(input.checkPhoneLast4 ? { checkPhoneLast4: input.checkPhoneLast4 } : {}),
+          displayStage: 'pending_pickup',
+          isFinalStatus: false,
+          isException: false,
+          exceptionReasonCode: null,
+          emptyReason: null,
+          firstStatusCode: null,
+          secondaryStatusCode: null,
+          latestOpCode: null,
+          latestRemark: null,
+          latestAcceptAddress: null,
+          latestAcceptTime: null,
+          lastSyncAt: null,
+          nextSyncAt: now,
+          syncFailCount: 0,
+          syncFailReason: null,
+        },
+      });
+    }
+  } else if (apiSupported) {
+    await ensureShipmentTracking(tx, {
+      orderId,
+      shipmentId: parcel.shipmentId,
+      fulfillmentParcelId: parcel.id,
+      direction: parcel.route === 'supplier_to_libereal' ? 'inbound' : 'outbound',
+      carrier: input.carrier,
+      trackingNumber: nextTrackingNumber,
+      checkPhoneLast4: input.checkPhoneLast4 ?? null,
+      shippedAt: parcel.dispatchedAt,
+    });
+  }
+
+  const correctionEvent = await tx.fulfillmentEvent.create({
+    data: {
+      parcelId: parcel.id,
+      ...keys,
+      source: 'staff',
+      kind: 'tracking_corrected',
+      status: 'applied',
+      occurredAt: new Date(input.occurredAt),
+      reference: input.reference,
+      evidenceSha256: input.sha256,
+      evidenceRow: 1,
+      actorId: actor.id,
+      details: JSON.stringify({
+        oldCarrier: parcel.carrier,
+        oldTrackingNumber: parcel.trackingNumber,
+        newCarrier: input.carrier,
+        newTrackingNumber: nextTrackingNumber,
+        reference: input.reference,
+        evidenceSha256: input.sha256,
+        ...(input.checkPhoneLast4 ? { checkPhoneLast4: input.checkPhoneLast4 } : {}),
+      }),
+    },
+  });
+
+  if (parcel.route !== 'supplier_to_libereal') {
+    const content = oldTrackingNumber
+      ? `包裹运单号已由 ${[oldCarrier, oldTrackingNumber].filter(Boolean).join(' ')} 更正为 ${input.carrier} · ${nextTrackingNumber}，请以最新运单信息为准。`
+      : `包裹运单号已更新为 ${input.carrier} · ${nextTrackingNumber}。`;
+    await tx.notification.create({
+      data: {
+        role: 'customer',
+        email: order.email,
+        type: 'shipping_notification',
+        title: '运单号已更新',
+        content,
+        linkUrl: `/account/orders/${orderId}`,
+        metadata: JSON.stringify({
+          orderId,
+          parcelId: parcel.id,
+          shipmentId: parcel.shipmentId,
+          carrier: input.carrier,
+          trackingNumber: nextTrackingNumber,
+          correctionEventId: correctionEvent.id,
+        }),
+      },
+    });
+    if (order.email) {
+      await enqueueBackgroundTask(
+        'email.send',
+        {
+          kind: 'quote',
+          to: order.email,
+          subject: 'LIBEREAL · 订单运单号已更新',
+          headline: '运单号更正通知',
+          message: content,
+          path: `/account/orders/${orderId}`,
+        },
+        {
+          priority: 5,
+          dedupeKey: `customer-tracking-corrected:${correctionEvent.id}`,
+        },
+        tx,
+      );
+    }
+  }
+
   return tx.fulfillmentParcel.findUniqueOrThrow({ where: { id: parcel.id }, include: parcelInclude });
 }
