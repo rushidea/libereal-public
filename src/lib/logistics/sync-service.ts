@@ -229,6 +229,241 @@ export async function ensureShipmentTracking(
   });
 }
 
+const COLD_CHAIN_KEYWORD_RE = /-20℃|-20°C|-80℃|-80°C|干冰|蓝冰|冷链|2-8℃|2-8°C|低温/i;
+
+function isSupersededParcelForDelivery(
+  parcel: {
+    status: string;
+    lines: ReadonlyArray<{ quantity: number; resolutions: ReadonlyArray<{ quantity: number }> }>;
+  } | null,
+): boolean {
+  if (!parcel) return false;
+  if (parcel.status === 'cancelled') return true;
+  if (parcel.lines.length === 0) return false;
+  const netQty = parcel.lines.reduce(
+    (sum, line) => sum + Math.max(0, line.quantity - line.resolutions.reduce((rSum, r) => rSum + r.quantity, 0)),
+    0,
+  );
+  return netQty <= 0;
+}
+
+function isSupersededShipmentForDelivery(shipment: { status: string } | null): boolean {
+  return shipment !== null && (shipment.status === 'cancelled' || shipment.status === 'voided');
+}
+
+async function claimEmailAndNotifyOnce(
+  db: DbClient,
+  params: {
+    dedupeKey: string;
+    emailPayload: {
+      kind: 'quote';
+      to: string;
+      subject: string;
+      headline: string;
+      message: string;
+      path: string;
+      callout?: string;
+    };
+    notification: {
+      email: string;
+      title: string;
+      content: string;
+      linkUrl: string;
+      metadata: Record<string, unknown>;
+    };
+  },
+): Promise<void> {
+  // Claim BackgroundTask.dedupeKey atomically FIRST so concurrent webhook/pull races
+  // cannot create duplicate in-app Notification rows.
+  const existingTask = await db.backgroundTask.findUnique({
+    where: { dedupeKey: params.dedupeKey },
+    select: { id: true },
+  });
+  if (existingTask) return;
+
+  await db.backgroundTask.create({
+    data: {
+      type: 'email.send',
+      payload: JSON.stringify(params.emailPayload),
+      runAt: new Date(),
+      priority: 5,
+      maxAttempts: 3,
+      dedupeKey: params.dedupeKey,
+    },
+  });
+
+  const existingNotif = await db.notification.findFirst({
+    where: {
+      role: 'customer',
+      type: 'shipping_notification',
+      linkUrl: params.notification.linkUrl,
+      metadata: { contains: params.dedupeKey },
+    },
+    select: { id: true },
+  });
+  if (!existingNotif) {
+    await db.notification.create({
+      data: {
+        role: 'customer',
+        email: params.notification.email,
+        type: 'shipping_notification',
+        title: params.notification.title,
+        content: params.notification.content,
+        linkUrl: params.notification.linkUrl,
+        metadata: JSON.stringify({ ...params.notification.metadata, eventKey: params.dedupeKey }),
+      },
+    });
+  }
+}
+
+async function notifyCustomerOnTrackingStageChange(
+  db: DbClient,
+  params: {
+    trackingId: string;
+    orderId: string;
+    waybillNo: string;
+    previousStage: string;
+    nextStage: LogisticsDisplayStage;
+  },
+): Promise<void> {
+  const { trackingId, orderId, waybillNo, previousStage, nextStage } = params;
+  if (nextStage === 'delivering' && !['delivering', 'signed', 'delivered'].includes(previousStage)) {
+    try {
+      const order = await db.order.findUnique({
+        where: { id: orderId },
+        select: {
+          id: true,
+          email: true,
+          orderItems: { select: { name: true, metadata: true } },
+        },
+      });
+      if (!order?.email) return;
+      const isColdChain = order.orderItems.some((item) =>
+        COLD_CHAIN_KEYWORD_RE.test([item.name, item.metadata].filter(Boolean).join(' ')),
+      );
+      const warning = isColdChain ? '低温/冷链试剂请当天当面签收，切勿放置门卫或快递柜。' : '';
+      const normalizedWaybill = normalizeWaybillNo(waybillNo) ?? waybillNo;
+      const message = `您的订单包裹（${normalizedWaybill}）今天正在派送中，请保持联系电话畅通。${warning}`;
+      const deliveringKey = `customer-delivering:${trackingId}:${normalizedWaybill}`;
+      await claimEmailAndNotifyOnce(db, {
+        dedupeKey: deliveringKey,
+        emailPayload: {
+          kind: 'quote',
+          to: order.email,
+          subject: isColdChain ? 'LIBEREAL · 冷链包裹派送中提醒' : 'LIBEREAL · 包裹派送中提醒',
+          headline: isColdChain ? '冷链包裹派送提醒' : '包裹派送提醒',
+          message,
+          path: `/account/orders/${orderId}`,
+          ...(isColdChain ? { callout: warning } : {}),
+        },
+        notification: {
+          email: order.email,
+          title: isColdChain ? '冷链包裹派送中（请当面签收）' : '包裹派送中',
+          content: message,
+          linkUrl: `/account/orders/${orderId}`,
+          metadata: { orderId, trackingId, waybillNo: normalizedWaybill, isColdChain },
+        },
+      });
+    } catch {
+      // Notification failure or concurrent dedupe race must not abort route node persistence.
+    }
+    return;
+  }
+
+  if (nextStage === 'signed' && !['signed', 'delivered'].includes(previousStage)) {
+    try {
+      const [order, outboundTrackings, untrackedShipments] = await Promise.all([
+        db.order.findUnique({
+          where: { id: orderId },
+          select: {
+            id: true,
+            email: true,
+            orderItems: { select: { id: true, quantity: true, shippedQty: true } },
+          },
+        }),
+        db.shipmentTracking.findMany({
+          where: { orderId, direction: 'outbound' },
+          select: {
+            id: true,
+            displayStage: true,
+            isFinalStatus: true,
+            shipment: { select: { status: true } },
+            fulfillmentParcel: {
+              select: {
+                status: true,
+                lines: {
+                  select: {
+                    quantity: true,
+                    resolutions: { select: { quantity: true } },
+                  },
+                },
+              },
+            },
+          },
+        }),
+        db.shipment.findMany({
+          where: { orderId, tracking: null },
+          select: {
+            id: true,
+            status: true,
+            fulfillmentParcel: {
+              select: {
+                status: true,
+                lines: {
+                  select: {
+                    quantity: true,
+                    resolutions: { select: { quantity: true } },
+                  },
+                },
+              },
+            },
+          },
+        }),
+      ]);
+      if (!order?.email || order.orderItems.length === 0) return;
+
+      const activeOutboundTrackings = outboundTrackings.filter(
+        (row) => !isSupersededParcelForDelivery(row.fulfillmentParcel) && !isSupersededShipmentForDelivery(row.shipment),
+      );
+      const activeUntrackedShipments = untrackedShipments.filter(
+        (row) => !isSupersededParcelForDelivery(row.fulfillmentParcel) && !isSupersededShipmentForDelivery(row),
+      );
+
+      const allItemsShipped = order.orderItems.every((item) => item.shippedQty >= item.quantity);
+      const allTrackingsSigned =
+        activeOutboundTrackings.length > 0 &&
+        activeOutboundTrackings.every((row) => row.displayStage === 'signed' && row.isFinalStatus);
+      const allUntrackedDelivered = activeUntrackedShipments.every(
+        (row) => row.status === 'delivered' || row.status === 'completed',
+      );
+      if (!allItemsShipped || !allTrackingsSigned || !allUntrackedDelivered) return;
+
+      const allDeliveredKey = `customer-all-delivered:${orderId}`;
+      const message = '您的订单全部包裹已签收，感谢您的信任与支持。如有任何问题，请随时联系客服。';
+      await claimEmailAndNotifyOnce(db, {
+        dedupeKey: allDeliveredKey,
+        emailPayload: {
+          kind: 'quote',
+          to: order.email,
+          subject: 'LIBEREAL · 订单已全部签收',
+          headline: '订单已全部签收',
+          message,
+          path: `/account/orders/${orderId}`,
+        },
+        notification: {
+          email: order.email,
+          title: '订单已全部签收',
+          content: message,
+          linkUrl: `/account/orders/${orderId}`,
+          metadata: { orderId, trackingId },
+        },
+      });
+    } catch {
+      // Notification failure or concurrent dedupe race must not abort route node persistence.
+    }
+  }
+}
+
 /**
  * Shared idempotent route-node ingestion used by pull sync and push webhooks.
  */
@@ -249,6 +484,8 @@ export async function applyCarrierRouteNodes(
     where: { id: trackingId },
     include: { nodes: { orderBy: [{ acceptTime: 'asc' }, { id: 'asc' }] } },
   });
+  const previousStage = tracking.displayStage;
+  const direction = tracking.direction;
 
   const carrierCode = normalizeCarrierCode(tracking.carrierCode);
   const adapter = options.adapter ?? getCarrierAdapter(carrierCode);
@@ -314,7 +551,7 @@ export async function applyCarrierRouteNodes(
     now,
   });
 
-  return db.shipmentTracking.update({
+  const updated = await db.shipmentTracking.update({
     where: { id: trackingId },
     data: {
       displayStage: summary.displayStage,
@@ -337,6 +574,18 @@ export async function applyCarrierRouteNodes(
       nodes: { orderBy: [{ acceptTime: 'desc' }, { id: 'desc' }] },
     },
   });
+
+  if (direction === 'outbound') {
+    await notifyCustomerOnTrackingStageChange(db, {
+      trackingId,
+      orderId: tracking.orderId,
+      waybillNo: updated.waybillNo,
+      previousStage,
+      nextStage: summary.displayStage,
+    });
+  }
+
+  return updated;
 }
 
 type SyncTrackingRow = {

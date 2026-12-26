@@ -15,14 +15,14 @@ import { applyFinanceAction, canMatchSupplierFinance, previewFinanceAction, type
 import { financeIdentity, financeWorkspace } from '@/lib/finance-workspace';
 import { previewParcelEvent, recordParcelEvent } from '@/lib/fulfillment-events';
 import { ensureLocalStockShipment } from '@/lib/fulfillment-legacy';
-import { dispatchParcel, previewDispatchParcel } from '@/lib/fulfillment-parcels';
+import { dispatchParcel, previewDispatchParcel, updateParcelTracking } from '@/lib/fulfillment-parcels';
 import { parcelInclude } from '@/lib/fulfillment-records';
 import { receiptInventoryOptions, selectReceiptInventory } from '@/lib/fulfillment-stock';
 import { currentCatalogRepricingDraft, InquiryQuotePublishRejected, persistInquiryQuotePublication } from '@/lib/inquiry-quote-publish';
 import { shipOrderInventory } from '@/lib/inventory';
 import { isApiTrackingSupported } from '@/lib/logistics/adapters';
 import { normalizePhoneLast4 } from '@/lib/logistics/carrier-registry';
-import { ensureShipmentTracking } from '@/lib/logistics/sync-service';
+import { ensureShipmentTracking, syncTrackingRecords } from '@/lib/logistics/sync-service';
 import { acceptMerchantOrder } from '@/lib/merchant-order-acceptance';
 import { applyOrderAmountAdjustment } from '@/lib/order-amount-adjustment';
 import { orderApprovalConflict } from '@/lib/order-approval';
@@ -192,6 +192,17 @@ const l2Schemas = [
     reference: note,
     sha256: brainV2Version,
     documentRow: z.number().int().positive().optional() }),
+  z.strictObject({ ...common, action: z.literal('fulfillment.update_parcel_tracking'), orderId: brainV2Id,
+    parcelId: brainV2Id,
+    carrier: z.string().trim().min(1).max(80),
+    trackingNumber: z.string().trim().min(1).max(120),
+    checkPhoneLast4: z.string().regex(/^\d{4}$/).optional(),
+    reference: note,
+    sha256: brainV2Version,
+    occurredAt: z.string().trim().min(1).max(64) }),
+  z.strictObject({ ...common, action: z.literal('fulfillment.sync_tracking'), orderId: brainV2Id,
+    parcelId: brainV2Id.optional(),
+    trackingId: brainV2Id.optional() }),
   z.strictObject({ ...common, action: z.literal('finance.record_supplier_invoice'), orderId: brainV2Id, purchaseOrderId: brainV2Id,
     number: z.string().trim().min(1).max(80),
     issuer: note,
@@ -335,6 +346,8 @@ const permissions = {
   'fulfillment.record_dispatch': ['orders.read', 'orders.write'],
   'fulfillment.confirm_inbound_receipt': ['orders.read', 'orders.write'],
   'fulfillment.dispatch_from_warehouse': ['orders.read', 'orders.write'],
+  'fulfillment.update_parcel_tracking': ['orders.read', 'orders.write'],
+  'fulfillment.sync_tracking': ['orders.read', 'orders.write'],
   'finance.record_cash_posting': ['finance.read', 'finance.write'],
   'finance.record_supplier_invoice': ['finance.read', 'finance.write'],
   'finance.record_customer_invoice': ['finance.read', 'finance.write'],
@@ -370,6 +383,7 @@ const receiptData = z.strictObject({
     'purchase.create_order', 'purchase.set_delivery_route', 'purchase.register_order',
     'purchase.record_offline_or_manual', 'purchase.approve', 'purchase.confirm_and_pay', 'purchase.record_payment',
     'fulfillment.record_dispatch', 'fulfillment.confirm_inbound_receipt', 'fulfillment.dispatch_from_warehouse',
+    'fulfillment.update_parcel_tracking', 'fulfillment.sync_tracking',
     'finance.record_cash_posting', 'finance.record_supplier_invoice', 'finance.record_customer_invoice',
     'supplier.upsert_contact', 'user.approve', 'user.reject', 'user.set_freeze',
     'after_sale.claim_case', 'after_sale.record_technical_review', 'after_sale.approve_reship_or_exchange',
@@ -380,11 +394,32 @@ const receiptData = z.strictObject({
     'sent', 'confirmed', 'draft', 'ordered', 'dispatched', 'received',
     'saved', 'in_progress', 'approved', 'paid', 'posted', 'recorded',
     'claimed', 'closed', 'adjusted', 'rejected', 'frozen', 'active',
+    'updated', 'synced',
   ]),
   newVersion: brainV2Version,
   quoteId: brainV2Id.optional(), quoteVersion: z.number().int().positive().optional(),
   orderId: brainV2Id.optional(), purchaseOrderId: brainV2Id.optional(), orderItemId: brainV2Id.optional(),
   parcelId: brainV2Id.optional(), shipmentId: brainV2Id.optional(),
+  trackingId: brainV2Id.optional(),
+  oldTrackingNumber: z.string().max(120).optional(),
+  trackingNumber: z.string().max(120).optional(),
+  syncSummary: z.strictObject({
+    processed: z.number().int().nonnegative(),
+    updated: z.number().int().nonnegative(),
+    failed: z.number().int().nonnegative(),
+    skippedDisabled: z.boolean(),
+  }).optional(),
+  trackings: z.array(z.strictObject({
+    trackingId: brainV2Id,
+    carrierCode: z.string().max(40),
+    waybillNo: z.string().max(120),
+    displayStage: z.string().max(40),
+    latestRemark: z.string().max(500).nullable(),
+    latestAcceptTime: z.string().max(64).nullable(),
+    isFinalStatus: z.boolean(),
+    lastSyncAt: z.string().max(64).nullable(),
+    syncFailCount: z.number().int().nonnegative(),
+  })).optional(),
   forwardedShipmentId: brainV2Id.optional(), stockShipmentId: brainV2Id.optional(),
   activityId: brainV2Id.optional(), contactId: brainV2Id.optional(), userId: brainV2Id.optional(),
   postingId: brainV2Id.optional(), invoiceId: brainV2Id.optional(), caseId: brainV2Id.optional(),
@@ -476,6 +511,8 @@ function authorization(input: AnyActionInput, identity: BrainV2Identity) {
     case 'fulfillment.record_dispatch':
     case 'fulfillment.confirm_inbound_receipt':
     case 'fulfillment.dispatch_from_warehouse':
+    case 'fulfillment.update_parcel_tracking':
+    case 'fulfillment.sync_tracking':
       allowed = Boolean(policy.fulfillmentExecute || policy.orderIds?.includes(input.orderId));
       break;
     case 'finance.record_cash_posting':
@@ -2614,6 +2651,254 @@ function domainError(error: unknown) {
   return error;
 }
 
+async function updateParcelTrackingAction(
+  tx: Db,
+  input: Extract<Input, { action: 'fulfillment.update_parcel_tracking' }>,
+  actor: PurchaseActor,
+  identity: BrainV2Identity,
+  requestKey: string,
+): Promise<Effect> {
+  await brainV2OrderBounds(tx, input.orderId);
+  const order = await tx.order.findUnique({ where: { id: input.orderId }, select: { id: true, archivedAt: true } });
+  if (!order) throw new BrainV2Error(404, 'ORDER_NOT_FOUND');
+  if (order.archivedAt) throw new BrainV2Error(409, 'BRAIN_V2_FULFILLMENT_ORDER_BLOCKED');
+
+  const currentVersion = await brainV2FulfillmentWarehouseVersion(tx, input.orderId);
+  version(currentVersion, input.expectedVersion);
+
+  const existingParcel = await tx.fulfillmentParcel.findFirst({
+    where: { id: input.parcelId, orderId: input.orderId },
+    select: { id: true, carrier: true, trackingNumber: true },
+  });
+  if (!existingParcel) throw new BrainV2Error(404, 'BRAIN_V2_PARCEL_NOT_FOUND');
+  const oldTrackingNumber = existingParcel.trackingNumber ?? '';
+
+  identity.assertCurrent();
+  const updated = await updateParcelTracking(
+    tx,
+    input.orderId,
+    {
+      parcelId: input.parcelId,
+      carrier: input.carrier,
+      trackingNumber: input.trackingNumber,
+      ...(input.checkPhoneLast4 ? { checkPhoneLast4: input.checkPhoneLast4 } : {}),
+      reference: input.reference,
+      sha256: input.sha256,
+      occurredAt: input.occurredAt,
+      requestId: requestKey,
+    },
+    actor,
+  );
+  const newVersion = await brainV2FulfillmentWarehouseVersion(tx, input.orderId);
+  return {
+    result: {
+      action: input.action,
+      subjectId: input.orderId,
+      orderId: input.orderId,
+      parcelId: updated.id,
+      oldTrackingNumber,
+      trackingNumber: updated.trackingNumber ?? input.trackingNumber,
+      status: 'updated',
+      newVersion,
+    },
+    before: {
+      parcelId: input.parcelId,
+      carrier: existingParcel.carrier,
+      trackingNumber: oldTrackingNumber,
+      expectedVersion: currentVersion,
+    },
+    after: {
+      parcelId: updated.id,
+      carrier: updated.carrier,
+      trackingNumber: updated.trackingNumber,
+    },
+  };
+}
+
+function serializeSyncTrackingSummary(row: {
+  id: string;
+  carrierCode: string;
+  waybillNo: string;
+  displayStage: string;
+  latestRemark: string | null;
+  latestAcceptTime: Date | null;
+  isFinalStatus: boolean;
+  lastSyncAt: Date | null;
+  syncFailCount: number;
+}) {
+  return {
+    trackingId: row.id,
+    carrierCode: row.carrierCode,
+    waybillNo: row.waybillNo,
+    displayStage: row.displayStage,
+    latestRemark: row.latestRemark ? row.latestRemark.slice(0, 500) : null,
+    latestAcceptTime: row.latestAcceptTime ? row.latestAcceptTime.toISOString() : null,
+    isFinalStatus: row.isFinalStatus,
+    lastSyncAt: row.lastSyncAt ? row.lastSyncAt.toISOString() : null,
+    syncFailCount: row.syncFailCount,
+  };
+}
+
+async function executeSyncTrackingAction(
+  cleanActionInput: Extract<Input, { action: 'fulfillment.sync_tracking' }>,
+  identity: BrainV2Identity,
+  auditId: string,
+  binding: string,
+) {
+  const prep = await prisma.$transaction(async tx => {
+    await serviceActor(tx, cleanActionInput, identity);
+    const prior = await replay(tx, auditId, binding, 2);
+    if (prior) return { prior } as const;
+
+    await brainV2OrderBounds(tx, cleanActionInput.orderId);
+    const order = await tx.order.findUnique({ where: { id: cleanActionInput.orderId }, select: { id: true, archivedAt: true } });
+    if (!order) throw new BrainV2Error(404, 'ORDER_NOT_FOUND');
+    if (order.archivedAt) throw new BrainV2Error(409, 'BRAIN_V2_FULFILLMENT_ORDER_BLOCKED');
+    const currentVersion = await brainV2FulfillmentWarehouseVersion(tx, cleanActionInput.orderId);
+    version(currentVersion, cleanActionInput.expectedVersion);
+
+    let parcel: { id: string; shipmentId: string | null } | null = null;
+    if (cleanActionInput.parcelId) {
+      parcel = await tx.fulfillmentParcel.findFirst({
+        where: { id: cleanActionInput.parcelId, orderId: cleanActionInput.orderId },
+        select: { id: true, shipmentId: true },
+      });
+      if (!parcel) throw new BrainV2Error(404, 'BRAIN_V2_PARCEL_NOT_FOUND');
+    }
+    if (cleanActionInput.trackingId) {
+      const target = await tx.shipmentTracking.findFirst({
+        where: { id: cleanActionInput.trackingId, orderId: cleanActionInput.orderId },
+        select: { id: true },
+      });
+      if (!target) throw new BrainV2Error(404, 'BRAIN_V2_PARCEL_NOT_FOUND');
+    }
+
+    const andConditions: Prisma.ShipmentTrackingWhereInput[] = [{ orderId: cleanActionInput.orderId }];
+    if (parcel) {
+      andConditions.push({
+        OR: [
+          { fulfillmentParcelId: parcel.id },
+          ...(parcel.shipmentId ? [{ shipmentId: parcel.shipmentId }] : []),
+        ],
+      });
+    }
+    if (cleanActionInput.trackingId) {
+      andConditions.push({ id: cleanActionInput.trackingId });
+    }
+    const targetFilter: Prisma.ShipmentTrackingWhereInput = { AND: andConditions };
+
+    const eligible = await tx.shipmentTracking.findMany({
+      where: {
+        AND: [
+          ...andConditions,
+          { isFinalStatus: false },
+          { displayStage: { not: 'signed' } },
+        ],
+      },
+      select: {
+        id: true,
+        carrierCode: true,
+        waybillNo: true,
+        displayStage: true,
+        latestRemark: true,
+        latestAcceptTime: true,
+        isFinalStatus: true,
+        lastSyncAt: true,
+        syncFailCount: true,
+      },
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+    });
+
+    return {
+      prior: null,
+      currentVersion,
+      targetFilter,
+      trackingIds: eligible.map(row => row.id),
+      beforeTrackings: eligible.map(serializeSyncTrackingSummary),
+    } as const;
+  }, transaction);
+
+  if (prep.prior) return prep.prior;
+
+  // IMPORTANT: Perform outbound carrier HTTP calls outside any Serializable DB transaction.
+  identity.assertCurrent();
+  const syncSummary = await syncTrackingRecords(prep.trackingIds);
+
+  const persistReceipt = () => prisma.$transaction(async tx => {
+    const actor = await serviceActor(tx, cleanActionInput, identity);
+    const prior = await replay(tx, auditId, binding, 2);
+    if (prior) return prior;
+
+    const freshTrackings = await tx.shipmentTracking.findMany({
+      where: prep.targetFilter,
+      select: {
+        id: true,
+        carrierCode: true,
+        waybillNo: true,
+        displayStage: true,
+        latestRemark: true,
+        latestAcceptTime: true,
+        isFinalStatus: true,
+        lastSyncAt: true,
+        syncFailCount: true,
+      },
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+    });
+    const newVersion = await brainV2FulfillmentWarehouseVersion(tx, cleanActionInput.orderId);
+    const serializedTrackings = freshTrackings.map(serializeSyncTrackingSummary);
+    const result: Receipt = {
+      action: cleanActionInput.action,
+      subjectId: cleanActionInput.orderId,
+      orderId: cleanActionInput.orderId,
+      ...(cleanActionInput.parcelId ? { parcelId: cleanActionInput.parcelId } : {}),
+      ...(cleanActionInput.trackingId ? { trackingId: cleanActionInput.trackingId } : {}),
+      status: 'synced',
+      newVersion,
+      syncSummary,
+      trackings: serializedTrackings,
+    };
+
+    identity.assertCurrent();
+    const secrets = [identity.client.tokenSha256, process.env.AUTH_SECRET, process.env.NEXTAUTH_SECRET];
+    const audit = await writeAuditLog({
+      id: auditId,
+      actorId: actor.id,
+      actorEmail: actor.email,
+      action: auditAction,
+      resource: auditResource,
+      targetType: 'Order',
+      targetId: cleanActionInput.orderId,
+      before: redactBrainV2({ expectedVersion: prep.currentVersion, trackings: prep.beforeTrackings }, secrets),
+      after: redactBrainV2({ syncSummary, trackings: serializedTrackings }, secrets),
+      reason: typeof cleanActionInput.reason === 'string' ? String(redactBrainV2(cleanActionInput.reason, secrets)) : null,
+      metadata: {
+        actorType: 'harness_machine',
+        machineIdentityId: identity.client.clientId,
+        region: identity.region,
+        riskTier: 2,
+        binding,
+        requestedVersion: cleanActionInput.expectedVersion,
+        result,
+      },
+    }, tx);
+    identity.assertCurrent();
+    return receipt(result, audit, false, 2);
+  }, transaction);
+
+  const maxAttempts = 3;
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await persistReceipt();
+    } catch (error) {
+      const code = (error as { code?: string } | null)?.code ?? '';
+      if ((code === 'P2034' || code === 'P2028') && attempt < maxAttempts) {
+        continue;
+      }
+      throw error;
+    }
+  }
+}
+
 export async function executeBrainV2(raw: unknown, identity: BrainV2Identity) {
   const parsed = parseInput(raw);
   const isTier3 = TIER3_ACTIONS.has(parsed.action);
@@ -2647,6 +2932,9 @@ export async function executeBrainV2(raw: unknown, identity: BrainV2Identity) {
       });
 
   try {
+    if (cleanActionInput.action === 'fulfillment.sync_tracking') {
+      return await executeSyncTrackingAction(cleanActionInput, identity, auditId, binding);
+    }
     return await prisma.$transaction(async tx => {
       const actor = await serviceActor(tx, cleanActionInput, identity);
       const credential = isTier3 ? await approvedBrainV2Credential(tx, identity) : null;
@@ -2677,6 +2965,7 @@ export async function executeBrainV2(raw: unknown, identity: BrainV2Identity) {
         case 'fulfillment.record_dispatch': effect = await recordFulfillmentDispatch(tx, cleanActionInput, actor, identity, auditId); break;
         case 'fulfillment.confirm_inbound_receipt': effect = await confirmInboundReceipt(tx, cleanActionInput, actor, identity, auditId); break;
         case 'fulfillment.dispatch_from_warehouse': effect = await dispatchFromWarehouse(tx, cleanActionInput, actor, identity, auditId); break;
+        case 'fulfillment.update_parcel_tracking': effect = await updateParcelTrackingAction(tx, cleanActionInput, actor, identity, auditId); break;
         case 'finance.record_cash_posting': effect = await recordCashPosting(tx, cleanActionInput, actor, identity, auditId, yubikeyAuthenticatorId!); break;
         case 'finance.record_supplier_invoice': effect = await recordSupplierInvoice(tx, cleanActionInput, actor, identity, auditId); break;
         case 'finance.record_customer_invoice': effect = await recordCustomerInvoice(tx, cleanActionInput, actor, identity, auditId, yubikeyAuthenticatorId!); break;
