@@ -619,7 +619,11 @@ export async function verifyAndPriceItems(
   }
   const canViewLoginOnly = context.canViewLoginOnly ?? isFormalMemberUser(user);
   const allowMemberDiscount = Boolean(
-    user && !user.isFrozen && user.registrationStage !== REGISTRATION_STAGES.EMAIL_VERIFIED,
+    user
+    && !user.isFrozen
+    && user.registrationStage !== REGISTRATION_STAGES.EMAIL_VERIFIED
+    && user.approvalStatus !== 'pending'
+    && user.approvalStatus !== 'rejected',
   );
 
   for (const item of items) {

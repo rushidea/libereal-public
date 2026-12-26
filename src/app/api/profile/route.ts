@@ -44,6 +44,8 @@ export async function GET(req: NextRequest) {
         emailVerified: true,
         registrationStage: true,
         profileCompletedAt: true,
+        approvalStatus: true,
+        role: true,
         wechatNickname: true, displayAvatarUrl: true,
         accounts: {
           select: { provider: true },
@@ -94,6 +96,8 @@ export async function GET(req: NextRequest) {
         emailVerified: Boolean(row.emailVerified) && !placeholderEmail,
         registrationStage: row.registrationStage ?? REGISTRATION_STAGES.FORMAL,
         profileCompletedAt: row.profileCompletedAt?.toISOString() ?? null,
+        approvalStatus: row.approvalStatus ?? 'approved',
+        isAdmin: row.role === 'admin',
         linkedProviders,
         credentialsEnabled: hasPassword,
       }

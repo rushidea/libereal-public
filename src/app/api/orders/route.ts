@@ -400,6 +400,15 @@ async function post(req: NextRequest, dependencies: UnifiedOrderDependencies) {
     if (user.isBlacklisted || user.approvalStatus === 'rejected' || user.creditAccount?.status === 'paused' || user.creditAccount?.status === 'overdue_hold') {
       return NextResponse.json({ error: '账户当前无法提交采购订单。' }, { status: 403 });
     }
+    if (user.role !== 'admin' && user.approvalStatus === 'pending') {
+      return NextResponse.json(
+        {
+          error: '您的账户正在等待管理员审核确认，审核通过后即可直接下单；审核期间可先提交询价或联系客服。',
+          code: 'ACCOUNT_APPROVAL_PENDING',
+        },
+        { status: 403 },
+      );
+    }
 
     let ownership: { organizationId: string | null; ownerScope: 'personal' | 'organization' };
     try {

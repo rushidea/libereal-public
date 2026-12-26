@@ -111,6 +111,20 @@ export default function CartPage() {
   };
   const router = useRouter();
   const { data: session } = useSession();
+  const [approvalPending, setApprovalPending] = useState(false);
+  useEffect(() => {
+    if (!session?.user) return;
+    const controller = new AbortController();
+    fetch('/api/profile', { signal: controller.signal })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (controller.signal.aborted) return;
+        const p = data?.profile;
+        setApprovalPending(Boolean(p && p.approvalStatus === 'pending' && !p.isAdmin));
+      })
+      .catch(() => {});
+    return () => controller.abort();
+  }, [session?.user]);
   const [touchState, setTouchState] = useState<{ id: string; startX: number } | null>(null);
   const [swipedId, setSwipedId] = useState<string | null>(null);
   const [historyDialog, setHistoryDialog] = useState<{ owner: string | null; records: ReturnType<typeof getCartHistory> } | null>(null);
@@ -175,7 +189,7 @@ export default function CartPage() {
         || CART_ADDON_RULES.some((rule) => rule.id === view.ruleId
           && (rule.sharedQuotaMode === 'selection' || Boolean(rule.addonOptions?.length))))))));
   const hasMisbrandedMain = !promotion.qualifications && hasMisbrandedEligibleAddonMain(toCartLines(pricedItems), promotion.evals);
-  const checkoutDisabled = pricingUnavailable || hasInvalidPromotionQualification || hasMisbrandedMain || unknownItems.length > 0;
+  const checkoutDisabled = pricingUnavailable || hasInvalidPromotionQualification || hasMisbrandedMain || unknownItems.length > 0 || approvalPending;
   const estimatedTotal = displayQuote?.total ?? 0;
   const hasStickyCheckoutBar = pricedItems.length > 0;
   useEffect(() => {
@@ -803,6 +817,19 @@ export default function CartPage() {
                     )}
                   </div>
 
+                  {approvalPending && (
+                    <div role="status" className="rounded-[var(--brand-border-radius)] border border-[var(--brand-color-warning-border)] bg-[var(--brand-color-warning-bg)] p-3 text-[length:var(--type-meta)] leading-relaxed text-[var(--brand-color-text)]">
+                      <p className="text-[length:var(--type-body)] font-medium">账户待管理员审核，暂不可直接下单</p>
+                      <p className="mt-1 text-[var(--brand-color-text-secondary)]">您的注册资料已提交审核，审核通过后即可直接下单。审核期间可先提交询价，由顾问为您报价。</p>
+                      <Link
+                        href="/inquiry"
+                        className={`${uiSurfaces.buttonSecondary} mt-2 flex min-h-[44px] w-full items-center justify-center px-3 text-[length:var(--type-button)]`}
+                      >
+                        转为询价
+                      </Link>
+                    </div>
+                  )}
+
                   <div className="border-t border-[var(--brand-color-hairline)] pt-3 max-lg:fixed max-lg:inset-x-3 max-lg:bottom-[calc(4.75rem+env(safe-area-inset-bottom,0px))] max-lg:z-30 max-lg:flex max-lg:items-center max-lg:justify-between max-lg:gap-3.5 max-lg:rounded-[var(--brand-border-radius-lg)] max-lg:border max-lg:border-[var(--brand-color-border)] max-lg:bg-[var(--brand-color-bg-container)] max-lg:px-3.5 max-lg:py-2.5 lg:space-y-3">
                     <div className="min-w-0 flex-1 pr-1 lg:pr-0">
                       <KeyValueList
@@ -829,7 +856,7 @@ export default function CartPage() {
                       onClick={() => {
                         if (!session) {
                           router.push('/login?callbackUrl=/cart');
-                        } else {
+                        } else if (!approvalPending) {
                           router.push('/order');
                         }
                       }}
@@ -838,7 +865,7 @@ export default function CartPage() {
                     >
                       {promotion.loading ? (
                         <><Loader2 aria-hidden="true" className="h-4 w-4 motion-safe:animate-spin" />核价中…</>
-                      ) : '立即下单'}
+                      ) : approvalPending ? '待审核，暂不可下单' : '立即下单'}
                     </button>
                   </div>
                 </div>

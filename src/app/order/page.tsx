@@ -7,6 +7,7 @@ import { useSession } from 'next-auth/react';
 import { useCart, getCartItemKey, ProductCartItem, QuickOrderItem } from '@/context/CartContext';
 import { useRouter } from 'next/navigation';
 import Image from 'next/image';
+import Link from 'next/link';
 
 import SiteFooter from '@/components/SiteFooter';
 import AdaptiveHeader from '@/components/AdaptiveHeader';
@@ -153,6 +154,20 @@ export default function OrderCheckoutPage() {
   const { items, removeItem, syncFromDb, syncToDb, promotionPreference, setPromotionPreference,
     promotionViewerKey, promotionIdentityReady, promotionIdentityError, promotionQuoteGeneration } = useCart();
   const { data: session } = useSession();
+  const [approvalPending, setApprovalPending] = useState(false);
+  useEffect(() => {
+    if (!session?.user) return;
+    const controller = new AbortController();
+    fetch('/api/profile', { signal: controller.signal })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (controller.signal.aborted) return;
+        const p = data?.profile;
+        setApprovalPending(Boolean(p && p.approvalStatus === 'pending' && !p.isAdmin));
+      })
+      .catch(() => {});
+    return () => controller.abort();
+  }, [session?.user]);
   const productItems = items.filter((item): item is ProductCartItem => !item.isQuickOrder);
   const cartPricing = usePromotionPreview(productItems, promotionViewerKey, { promotionPreference,
     viewerReady: promotionIdentityReady, identityError: promotionIdentityError, quoteGeneration: promotionQuoteGeneration });
@@ -556,6 +571,10 @@ export default function OrderCheckoutPage() {
   };
 
   const handleSubmit = async () => {
+    if (approvalPending) {
+      setError('您的账户正在等待管理员审核确认，审核通过后即可直接下单；审核期间可先提交询价或联系客服。');
+      return;
+    }
     if (!pricingConfirmed) { setError('购物车价格尚未确认，请刷新后重试'); return; }
     if (!selectedAddressId && !showNewAddress) {
       setError('请选择或添加收货地址');
@@ -1503,6 +1522,19 @@ export default function OrderCheckoutPage() {
                 )}
               </div>
 
+              {approvalPending && (
+                <div role="status" className="rounded-[var(--brand-border-radius)] border border-[var(--brand-color-warning-border)] bg-[var(--brand-color-warning-bg)] p-3 text-[length:var(--type-meta)] leading-relaxed text-[var(--brand-color-text)]">
+                  <p className="text-[length:var(--type-body)] font-medium">账户待管理员审核，暂不可直接下单</p>
+                  <p className="mt-1 text-[var(--brand-color-text-secondary)]">您的注册资料已提交审核，审核通过后即可直接下单。审核期间可先提交询价，由顾问为您报价。</p>
+                  <Link
+                    href="/inquiry"
+                    className={`${uiSurfaces.buttonSecondary} mt-2 flex min-h-[44px] w-full items-center justify-center px-3 text-[length:var(--type-button)]`}
+                  >
+                    转为询价
+                  </Link>
+                </div>
+              )}
+
               {/* Total + Responsive Mobile Sticky Bar / Desktop Full-Width CTA */}
               <div className="border-t border-[var(--brand-color-hairline)] pt-3 max-lg:fixed max-lg:inset-x-3 max-lg:bottom-[calc(4.75rem+env(safe-area-inset-bottom,0px))] max-lg:z-30 max-lg:flex max-lg:items-center max-lg:justify-between max-lg:gap-3.5 max-lg:rounded-[var(--brand-border-radius-lg)] max-lg:border max-lg:border-[var(--brand-color-border)] max-lg:bg-[var(--brand-color-bg-container)] max-lg:px-3.5 max-lg:py-2.5 lg:space-y-4">
                 <div className="min-w-0 flex-1 pr-1 lg:pr-0">
@@ -1526,12 +1558,12 @@ export default function OrderCheckoutPage() {
                   onClick={handleSubmit}
                   loading={submitting}
                   loadingLabel="正在提交订单"
-                  disabled={!pricingConfirmed || (spotItems.length > 0 && !pricingPreview) || (!selectedAddressId && !showNewAddress) || !paymentMethod}
+                  disabled={approvalPending || !pricingConfirmed || (spotItems.length > 0 && !pricingPreview) || (!selectedAddressId && !showNewAddress) || !paymentMethod}
                   className={`flex min-h-[44px] shrink-0 items-center justify-center gap-2 px-5 text-[length:var(--type-button)] lg:w-full ${uiSurfaces.buttonPrimary} hover:bg-[var(--brand-color-primary-active)]! ${uiSurfaces.focusRing}`}
                 >
                   <span className="inline-flex items-center justify-center gap-2">
                     <CheckCircle aria-hidden="true" className="h-4 w-4" />
-                    <span>确认下单</span>
+                    <span>{approvalPending ? '待审核，暂不可下单' : '确认下单'}</span>
                   </span>
                 </LoadingButton>
               </div>

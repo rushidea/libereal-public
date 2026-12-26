@@ -105,13 +105,22 @@ export async function POST(
 
   const current = await prisma.user.findUnique({
     where: { id: user.id },
-    select: { approvalStatus: true, isNewUser: true, isFrozen: true, isBlacklisted: true, deactivatedAt: true, registrationStage: true },
+    select: { role: true, approvalStatus: true, isNewUser: true, isFrozen: true, isBlacklisted: true, deactivatedAt: true, registrationStage: true },
   });
   if (!current) return NextResponse.json({ error: '用户不存在' }, { status: 404 });
   if (current.deactivatedAt) return NextResponse.json({ error: '账户已停用，暂时无法再次下单。', code: 'ACCOUNT_DEACTIVATED' }, { status: 403 });
   if (current.isFrozen) return NextResponse.json({ error: '账户已冻结，暂时无法再次下单。', code: 'ACCOUNT_FROZEN' }, { status: 403 });
   if (current.isBlacklisted || current.approvalStatus === 'rejected') {
     return NextResponse.json({ error: '账户当前无法再次下单。', code: 'ACCOUNT_BLOCKED' }, { status: 403 });
+  }
+  if (current.role !== 'admin' && current.approvalStatus === 'pending') {
+    return NextResponse.json(
+      {
+        error: '您的账户正在等待管理员审核确认，审核通过后即可再次下单；审核期间可先提交询价或联系客服。',
+        code: 'ACCOUNT_APPROVAL_PENDING',
+      },
+      { status: 403 },
+    );
   }
   if (order.orderItems.length === 0) return NextResponse.json({ error: '订单中没有可再次下单的商品' }, { status: 409 });
 
