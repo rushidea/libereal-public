@@ -1,7 +1,6 @@
 'use client';
 
 import { useMemo, useState, type ReactNode } from 'react';
-import Image from 'next/image';
 import Link from 'next/link';
 import {
   ArrowRight,
@@ -17,6 +16,8 @@ import {
 import HomeSectionHeader from '@/components/home/HomeSectionHeader';
 import QuickOrderModal from '@/components/QuickOrderModal';
 import { EmptyState } from '@/components/ui/EmptyState';
+import LivePhotoSceneCard from '@/components/ui/LivePhotoSceneCard';
+import { getSceneLivePhotoArtwork } from '@/lib/topic-card-media';
 import { uiSurfaces } from '@/lib/ui-surfaces';
 
 export type SceneDirectoryItem = {
@@ -49,25 +50,15 @@ const quickLinks = [
 ] as const;
 
 function SceneCard({ scene }: { scene: SceneDirectoryItem }) {
+  const liveMedia = getSceneLivePhotoArtwork(scene.slug);
   return (
-    <Link
+    <LivePhotoSceneCard
       href={`/scenes/${scene.slug}`}
-      data-light-tier="card"
+      staticSrc={scene.imageSrc}
+      liveSrc={liveMedia.liveSrc}
+      alt={`${scene.title} 场景图`}
       className={`group relative min-h-[12rem] overflow-hidden rounded-brand border border-[var(--surface-border)] bg-[var(--surface-panel)] transition-colors hover:border-[var(--brand-color-primary-border-hover)] ${uiSurfaces.focusRing} ${uiSurfaces.lightCard}`}
     >
-      <div className="absolute inset-0 bg-[var(--surface-muted)]">
-        <Image
-          src={scene.imageSrc}
-          alt={`${scene.title} 场景图`}
-          fill
-          className={`object-cover ${uiSurfaces.lightMedia} motion-safe:transition-transform motion-safe:duration-300 motion-safe:group-hover:scale-[1.03]`}
-          sizes="(min-width: 1024px) 33vw, (min-width: 640px) 50vw, 100vw"
-        />
-      </div>
-      <div
-        className="absolute inset-0 bg-gradient-to-t from-black/78 via-black/32 to-black/10"
-        aria-hidden="true"
-      />
       <div className="relative flex min-h-[12rem] flex-col justify-between p-4 sm:p-5">
         <div className="flex items-start justify-between gap-3">
           <span className="inline-flex items-center rounded-brand-sm border border-white/25 bg-black/35 px-2.5 py-1 text-[length:var(--type-card-meta)] font-medium text-white backdrop-blur-sm">
@@ -88,7 +79,7 @@ function SceneCard({ scene }: { scene: SceneDirectoryItem }) {
           </p>
         </div>
       </div>
-    </Link>
+    </LivePhotoSceneCard>
   );
 }
 

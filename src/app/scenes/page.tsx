@@ -1,6 +1,4 @@
 import type { Metadata } from 'next';
-import Image from 'next/image';
-import Link from 'next/link';
 import { ArrowRight } from 'lucide-react';
 import AdaptiveHeaderWithProductSearch from '@/components/AdaptiveHeaderWithProductSearch';
 import HomeSectionHeader from '@/components/home/HomeSectionHeader';
@@ -15,6 +13,8 @@ import { scenes } from '@/data/scenes';
 import { scenesNavGroups } from '@/data/scenes-navigation';
 import { getSceneTheme } from '@/lib/scene-theme';
 import { buildSeoPageMetadata } from '@/lib/seo/page-metadata';
+import LivePhotoSceneCard from '@/components/ui/LivePhotoSceneCard';
+import { getSceneLivePhotoArtwork } from '@/lib/topic-card-media';
 import { uiSurfaces } from '@/lib/ui-surfaces';
 
 export const metadata: Metadata = buildSeoPageMetadata({
@@ -34,24 +34,17 @@ const sceneGroups: SceneDirectoryGroup[] = scenesNavGroups.map(({ id, title, tab
 const featuredSceneSlugs = ['western-blot', 'elisa', 'flow-cytometry', 'molecular-biology'];
 
 function FeaturedSceneCard({ scene }: { scene: SceneDirectoryItem }) {
+  const liveMedia = getSceneLivePhotoArtwork(scene.slug);
   return (
-    <Link
+    <LivePhotoSceneCard
       href={`/scenes/${scene.slug}`}
-      data-light-tier="card"
+      staticSrc={scene.imageSrc}
+      liveSrc={liveMedia.liveSrc}
+      alt={`${scene.title} 应用场景`}
+      scrimClassName="inset-x-0 bottom-0 h-[76%] bg-gradient-to-t from-black/82 via-black/42 to-transparent"
+      imgClassName={`${uiSurfaces.lightMedia} motion-safe:transition-transform motion-safe:duration-300 motion-safe:group-hover:scale-[1.03]`}
       className={`group relative min-h-[17rem] overflow-hidden rounded-brand-lg border border-[var(--surface-border)] bg-[var(--surface-panel)] transition-colors hover:border-[var(--brand-color-primary-border-hover)] ${uiSurfaces.focusRing} ${uiSurfaces.lightCard}`}
     >
-      <Image
-        src={scene.imageSrc}
-        alt={`${scene.title} 应用场景`}
-        fill
-        className={`object-cover ${uiSurfaces.lightMedia} motion-safe:transition-transform motion-safe:duration-300 motion-safe:group-hover:scale-[1.03]`}
-        sizes="(min-width: 1024px) 50vw, 100vw"
-      />
-      <div
-        data-featured-scene-overlay
-        className="absolute inset-x-0 bottom-0 h-[76%] bg-gradient-to-t from-black/82 via-black/42 to-transparent"
-        aria-hidden="true"
-      />
       <div className="relative flex min-h-[17rem] flex-col justify-between p-5 sm:p-6">
         <div className="flex items-start justify-between gap-3">
           <span className="rounded-brand-sm border border-white/25 bg-black/38 px-2.5 py-1 text-[length:var(--type-card-meta)] font-medium text-white backdrop-blur-sm">
@@ -82,7 +75,7 @@ function FeaturedSceneCard({ scene }: { scene: SceneDirectoryItem }) {
           ) : null}
         </div>
       </div>
-    </Link>
+    </LivePhotoSceneCard>
   );
 }
 

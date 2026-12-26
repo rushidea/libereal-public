@@ -2,6 +2,8 @@ import type { ReactNode } from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
 import type { getRelatedResearchTopics, splitOverviewParagraphs } from '@/lib/research-trends-mini-review';
+import TopicLinkCard from '@/components/ui/TopicLinkCard';
+import { getResearchTrendCardMedia } from '@/lib/topic-card-media';
 import { uiSurfaces } from '@/lib/ui-surfaces';
 import { CitationAnchorLinks, type ResearchReference } from './ResearchCitationControls';
 import type { DeepDiveTocItem } from './ResearchDeepDiveToc';
@@ -354,14 +356,15 @@ export function RelatedTopicsStrip({ topics }: { topics: ReturnType<typeof getRe
       <ul className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
         {topics.map((item) => (
           <li key={item.id} className="min-w-0">
-            <Link
+            <TopicLinkCard
               href={item.href}
-              className={`flex h-full min-h-[44px] flex-col gap-2 p-4 transition-colors hover:bg-[var(--brand-color-bg-hover)] ${miniReviewStyles.card} ${uiSurfaces.focusRing}`}
-            >
-              <span className={`font-mono font-normal tabular-nums ${miniReviewStyles.cardMeta}`}>{item.id} · {item.sectionLabel}</span>
-              <h3 className={`wrap-anywhere ${miniReviewStyles.cardTitle}`}>{item.label}</h3>
-              <span className={`mt-auto text-[length:var(--type-card-button)] font-medium ${uiSurfaces.textInteractive}`}>{item.relationHint} →</span>
-            </Link>
+              variant="standard"
+              showAccentDot
+              media={getResearchTrendCardMedia(item.id)}
+              eyebrow={<span className="font-mono">{item.id} · {item.sectionLabel}</span>}
+              title={<span className="wrap-anywhere">{item.label}</span>}
+              ctaLabel={item.relationHint}
+            />
           </li>
         ))}
       </ul>
