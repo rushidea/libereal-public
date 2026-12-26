@@ -2,11 +2,7 @@ import { KeyValueList } from '@/components/ui/KeyValueList';
 import type { Metadata } from 'next';
 import { HangingList } from '@/components/ui/HangingList';
 import { uiSurfaces } from '@/lib/ui-surfaces';
-import SiteFooter from '@/components/SiteFooter';
-import Link from 'next/link';
-import { ArrowLeft } from 'lucide-react';
-import AdaptiveHeader from '@/components/AdaptiveHeader';
-import MobileBottomNav from '@/components/mobile/MobileBottomNav';
+import LegalDocumentLayout from '@/components/legal/LegalDocumentLayout';
 import { LegalDocumentDownloads } from '@/components/legal/LegalConsentChecklist';
 import { listLegalDocuments } from '@/lib/legal-documents';
 import { buildSeoPageMetadata } from '@/lib/seo/page-metadata';
@@ -23,22 +19,15 @@ export const dynamic = 'force-dynamic';
 export default async function LegalPage() {
   const documents = await listLegalDocuments('legal');
   return (
-    <div className={`${uiSurfaces.servicePage} flex min-h-screen flex-col`}>
-      <AdaptiveHeader />
-      <main id="page-top" tabIndex={-1} className="mx-auto w-full max-w-[736px] flex-1 px-4 pb-16 pt-8 sm:px-8 sm:pt-12">
-        <div className="mb-4">
-          <Link href="/" className={`${uiSurfaces.linkButton} ${uiSurfaces.focusRing} inline-flex min-h-[44px] items-center gap-2`}>
-            <ArrowLeft aria-hidden="true" className="size-4" /> 返回首页
-          </Link>
-        </div>
-        <h1 className="text-[var(--brand-color-text)] mb-2 text-[length:var(--type-display-mobile)] sm:text-[length:var(--type-display)] leading-[var(--type-leading-display)] tracking-[var(--type-tracking-display)] font-medium libereal-heading-balance">法律声明</h1>
-        <p className="mb-8 text-[length:var(--type-meta)] tabular-nums text-[var(--brand-color-text-secondary)]">更新日期：2026年12月21日</p>
-
-        <article className={`${uiSurfaces.panel} space-y-8 p-4 [overflow-wrap:anywhere] [&_p]:leading-[1.75] [&_strong]:font-medium sm:space-y-10 sm:p-8`}>
-
+    <LegalDocumentLayout
+      activeKey="legal"
+      title="法律声明"
+      updatedDate="更新日期：2026年12月21日"
+      breadcrumbs={[{ label: '首页', href: '/' }, { label: '法律声明' }]}
+    >
           <section>
             <h2 className="text-[var(--brand-color-text)] mb-3 text-[length:var(--type-section-mobile)] leading-[var(--type-leading-section)] tracking-[var(--type-tracking-section)] font-medium libereal-heading-balance sm:text-[length:var(--type-section)]">一、公司信息与主体定位</h2>
-            <KeyValueList className="space-y-2 rounded-[var(--brand-border-radius)] bg-[var(--brand-color-bg-subtle)] p-4 sm:p-5" items={[
+            <KeyValueList className="space-y-2 rounded-brand border border-[var(--brand-color-border)] bg-[var(--brand-color-bg-subtle)] p-4 tabular-nums sm:p-5" items={[
               { label: <>公司名称：</>, value: <>南京天放生物科技有限公司</> },
               { label: <>统一社会信用代码：</>, value: <>91320114339293690A</> },
               { label: <>地址：</>, value: <>南京市雨花台区西善桥南路108号</> },
@@ -49,7 +38,7 @@ export default async function LegalPage() {
 
           <section>
             <h2 className="text-[var(--brand-color-text)] mb-3 text-[length:var(--type-section-mobile)] leading-[var(--type-leading-section)] tracking-[var(--type-tracking-section)] font-medium libereal-heading-balance sm:text-[length:var(--type-section)]">二、ICP 备案与公安联网备案信息</h2>
-            <KeyValueList className="space-y-2 rounded-[var(--brand-border-radius)] bg-[var(--brand-color-bg-subtle)] p-4 sm:p-5" items={[
+            <KeyValueList className="space-y-2 rounded-brand border border-[var(--brand-color-border)] bg-[var(--brand-color-bg-subtle)] p-4 tabular-nums sm:p-5" items={[
               {
                 label: <>ICP 备案号：</>,
                 value: (
@@ -84,7 +73,7 @@ export default async function LegalPage() {
 
           <section>
             <h2 className="text-[var(--brand-color-text)] mb-3 text-[length:var(--type-section-mobile)] leading-[var(--type-leading-section)] tracking-[var(--type-tracking-section)] font-medium libereal-heading-balance sm:text-[length:var(--type-section)]">四、知识产权保护</h2>
-            <div className="bg-[var(--brand-color-bg-subtle)] rounded-xl p-5 space-y-3 text-[length:var(--type-body)] text-[var(--brand-color-text-secondary)]">
+            <div className="space-y-3 rounded-brand border border-[var(--brand-color-border)] bg-[var(--brand-color-bg-subtle)] p-5 text-[length:var(--type-body)] text-[var(--brand-color-text-secondary)]">
               <p><strong>商业标识与商标声明：</strong>“LIBEREAL”及相关文字、图形标识为南京天放生物科技有限公司正在申请注册或依法享有在先权益的商业标识，受《中华人民共和国商标法》《中华人民共和国反不正当竞争法》及相关知识产权法律保护。未经本公司书面授权，任何单位和个人不得擅自使用或作引人误解的商业宣传。</p>
               <p><strong>视觉标识著作权声明：</strong>本网站使用的 LIBEREAL 专有绿色几何矢量图形及品牌字标受《中华人民共和国著作权法》及相关知识产权法律保护。未经本公司书面许可，任何人不得复制、修改、传播或以其他方式商用。</p>
               <p><strong>第三方品牌权利与侵权通知：</strong>本站展示的各品牌原厂商标、商品图片、验证图谱与技术说明书等知识产权归各原厂或品牌权利人所有，本站仅作合法经销展示。如权利人认为站内内容涉嫌侵犯合法权益，请发送权属证明与具体链接至 <a href="mailto:legal@libereal.cn" className={`${uiSurfaces.textInteractive} ${uiSurfaces.focusRing} rounded-sm underline underline-offset-2`}>legal@libereal.cn</a>，我们将在核实后依法及时处理。</p>
@@ -101,7 +90,7 @@ export default async function LegalPage() {
 
           <section>
             <h2 className="text-[var(--brand-color-text)] mb-3 text-[length:var(--type-section-mobile)] leading-[var(--type-leading-section)] tracking-[var(--type-tracking-section)] font-medium libereal-heading-balance sm:text-[length:var(--type-section)]">六、联系我们</h2>
-            <KeyValueList className="space-y-2 rounded-[var(--brand-border-radius)] bg-[var(--brand-color-bg-subtle)] p-4 sm:p-5" items={[
+            <KeyValueList className="space-y-2 rounded-brand border border-[var(--brand-color-border)] bg-[var(--brand-color-bg-subtle)] p-4 tabular-nums sm:p-5" items={[
               { label: <>法务合规与隐私投诉：</>, value: <a href="mailto:legal@libereal.cn" className={`${uiSurfaces.textInteractive} ${uiSurfaces.focusRing} rounded-sm underline underline-offset-2`}>legal@libereal.cn</a> },
               { label: <>商务采购与供应商对接：</>, value: <a href="mailto:sales@libereal.cn" className={`${uiSurfaces.textInteractive} ${uiSurfaces.focusRing} rounded-sm underline underline-offset-2`}>sales@libereal.cn</a> },
               { label: <>售后与技术支持：</>, value: <a href="mailto:support@libereal.cn" className={`${uiSurfaces.textInteractive} ${uiSurfaces.focusRing} rounded-sm underline underline-offset-2`}>support@libereal.cn</a> },
@@ -115,15 +104,6 @@ export default async function LegalPage() {
             </p>
             <LegalDocumentDownloads documents={documents} title="站内政策与商事文书" />
           </section>
-
-        </article>
-        <a href="#page-top" className={`${uiSurfaces.linkButton} ${uiSurfaces.focusRing} mt-6 inline-flex min-h-[44px] items-center`}>
-          返回页首
-        </a>
-      </main>
-
-      <SiteFooter />
-      <MobileBottomNav />
-    </div>
+    </LegalDocumentLayout>
   );
 }

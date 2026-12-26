@@ -106,7 +106,7 @@ export default function LegalContentRenderer({
                     {block.cards.map((card, cardIdx) => (
                       <div
                         key={cardIdx}
-                        className="rounded-[var(--brand-border-radius)] border border-[var(--brand-color-border)] bg-[var(--brand-color-bg-subtle)] p-4"
+                        className="rounded-brand border border-[var(--brand-color-border)] bg-[var(--brand-color-bg-subtle)] p-4"
                       >
                         <p className={`text-sm font-medium mb-1 ${uiSurfaces.titleText}`}>{card.title}</p>
                         <p className={`text-xs leading-relaxed ${uiSurfaces.mutedText}`}>{card.description}</p>
@@ -119,9 +119,9 @@ export default function LegalContentRenderer({
                 return (
                   <div
                     key={blockIdx}
-                    className="overflow-x-auto rounded-[var(--brand-border-radius)] border border-[var(--brand-color-border)]"
+                    className="overflow-x-auto rounded-brand border border-[var(--brand-color-border)]"
                   >
-                    <table className="w-full border-collapse text-left text-sm">
+                    <table className="w-full border-collapse text-left text-[length:var(--type-body)] tabular-nums">
                       <thead>
                         <tr className="border-b border-[var(--brand-color-border)] bg-[var(--brand-color-bg-subtle)]">
                           {block.headers.map((header, headerIdx) => (
@@ -152,7 +152,7 @@ export default function LegalContentRenderer({
               return (
                 <div
                   key={blockIdx}
-                  className="rounded-[var(--brand-border-radius)] border border-[var(--brand-color-border)] bg-[var(--brand-color-bg-subtle)] p-4 space-y-2 text-sm"
+                  className="rounded-brand border border-[var(--brand-color-border)] bg-[var(--brand-color-bg-subtle)] p-4 space-y-2 text-[length:var(--type-body)]"
                 >
                   {block.rows.map((row, rowIdx) => (
                     <p key={rowIdx} className={uiSurfaces.textSecondary}>
