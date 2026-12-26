@@ -68,7 +68,7 @@ function ConfirmPanel({
         }}
         className={`w-full max-w-md space-y-4 rounded-[var(--brand-border-radius-lg)] p-5 sm:p-6 ${uiSurfaces.modal}`}
       >
-        <h2 id={`${id}-title`} className={`text-lg font-semibold ${uiSurfaces.titleText}`}>{title}</h2>
+        <h2 id={`${id}-title`} className={`text-lg font-medium ${uiSurfaces.titleText}`}>{title}</h2>
         {description != null && (
           <div id={`${id}-description`} className={`text-sm leading-6 ${uiSurfaces.textSecondary}`}>{description}</div>
         )}

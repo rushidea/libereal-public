@@ -135,7 +135,7 @@ export function AdminFilterBar({
     <div className="space-y-1.5">
       <div role="group" aria-label="筛选工具栏" className={`flex flex-wrap items-center gap-2 rounded-[var(--brand-border-radius-lg)] p-2 ${uiSurfaces.toolbar}`}>
         <div className="relative min-w-0 grow basis-full sm:max-w-xs sm:basis-60 md:max-w-sm">
-          <Search size={16} aria-hidden="true" className={`pointer-events-none absolute start-3 top-1/2 -translate-y-1/2 ${uiSurfaces.textSecondary}`} />
+          <Search size={16} aria-hidden="true" className={`pointer-events-none absolute start-3 top-1/2/2 ${uiSurfaces.textSecondary}`} />
           <input
             ref={inputRef}
             type="search"

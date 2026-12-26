@@ -548,7 +548,7 @@ export function AdminInquiryTimelineWorkspace({
   ];
 
   return (
-    <div className={`min-w-0 rounded-xl p-3 sm:p-5 space-y-4 ${uiSurfaces.panelStrong}`}>
+    <div className={`min-w-0 rounded-brand-lg p-3 sm:p-5 space-y-4 ${uiSurfaces.panelStrong}`}>
       {/* 1. 顶部档案头 */}
       <div className="min-w-0 border-b border-[var(--brand-color-border-secondary)] pb-4 space-y-3">
         <div className="flex min-w-0 flex-wrap items-start justify-between gap-3">
@@ -741,8 +741,8 @@ export function AdminInquiryTimelineWorkspace({
               }`}
             >
               <div className="flex w-full items-center justify-between gap-1">
-                <span className="inline-flex items-center gap-1.5 text-xs font-semibold">
-                  <span className={`inline-flex h-4 w-4 items-center justify-center rounded-full text-[10px] font-bold ${style.badge}`}>
+                <span className="inline-flex items-center gap-1.5 text-xs font-medium">
+                  <span className={`inline-flex h-4 w-4 items-center justify-center rounded-full text-[10px] font-medium ${style.badge}`}>
                     {idx + 1}
                   </span>
                   {step.label}
@@ -765,7 +765,7 @@ export function AdminInquiryTimelineWorkspace({
           onClick={() => setMobileTab('timeline')}
           className={`rounded-md px-3 py-2 text-xs font-medium transition ${
             mobileTab === 'timeline'
-              ? 'bg-[var(--brand-color-bg-container)] text-[var(--brand-color-text)] shadow-xs'
+              ? 'bg-[var(--brand-color-bg-container)] text-[var(--brand-color-text)] '
               : 'text-[var(--brand-color-text-secondary)] hover:text-[var(--brand-color-text)]'
           }`}
         >
@@ -777,7 +777,7 @@ export function AdminInquiryTimelineWorkspace({
           onClick={() => setMobileTab('action')}
           className={`inline-flex items-center justify-center gap-1.5 rounded-md px-3 py-2 text-xs font-medium transition ${
             mobileTab === 'action'
-              ? 'bg-[var(--brand-color-bg-container)] text-[var(--brand-color-text)] shadow-xs'
+              ? 'bg-[var(--brand-color-bg-container)] text-[var(--brand-color-text)] '
               : 'text-[var(--brand-color-text-secondary)] hover:text-[var(--brand-color-text)]'
           }`}
         >
@@ -802,7 +802,7 @@ export function AdminInquiryTimelineWorkspace({
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <MessageSquare className={`w-4 h-4 ${uiSurfaces.textInteractive}`} />
-                <h3 className="text-sm font-semibold text-[var(--brand-color-text)]">
+                <h3 className="text-sm font-medium text-[var(--brand-color-text)]">
                   询价全流程时间线（{visibleEvents.length} 条）
                 </h3>
               </div>
@@ -935,7 +935,7 @@ export function AdminInquiryTimelineWorkspace({
                     key={event.id}
                     data-testid={`timeline-event-${event.id}`}
                     data-event-type={event.type}
-                    className="relative min-w-0 rounded-lg border border-[var(--brand-color-border-secondary)] bg-[var(--brand-color-bg-container)] shadow-2xs"
+                    className="relative min-w-0 rounded-lg border border-[var(--brand-color-border-secondary)] bg-[var(--brand-color-bg-container)]"
                   >
                     <span
                       aria-hidden="true"
@@ -959,7 +959,7 @@ export function AdminInquiryTimelineWorkspace({
                             {event.statusLabel}
                           </span>
                         </div>
-                        <p className="text-sm font-semibold text-[var(--brand-color-text)] break-words break-all">{event.title}</p>
+                        <p className="text-sm font-medium text-[var(--brand-color-text)] break-words break-all">{event.title}</p>
                         <p className="text-xs text-[var(--brand-color-text-secondary)] line-clamp-2 break-all">{event.summary}</p>
                       </div>
                       <span className="mt-1 shrink-0 text-[var(--brand-color-text-quaternary)]">
@@ -999,7 +999,7 @@ export function AdminInquiryTimelineWorkspace({
                   : 'border-[var(--brand-color-info-border)] bg-[var(--brand-color-info-bg)] text-[var(--brand-color-info-text)]'
               }`}
             >
-              <p className="font-semibold text-sm text-[var(--brand-color-text)] break-words">{actionAlert.title}</p>
+              <p className="font-medium text-sm text-[var(--brand-color-text)] break-words">{actionAlert.title}</p>
               <p className="text-[var(--brand-color-text-secondary)] leading-relaxed break-words">{actionAlert.description}</p>
               {actionAlert.target === 'timeline' && (
                 <button
@@ -1071,7 +1071,7 @@ export function AdminInquiryTimelineWorkspace({
 
           {catalogDraft && remaining.length > 0 && (
             <section className="min-w-0 space-y-2 rounded-lg border border-[var(--brand-color-info-border)] bg-[var(--brand-color-info-bg)] p-4">
-              <h3 className="font-semibold text-[var(--brand-color-text)]">
+              <h3 className="font-medium text-[var(--brand-color-text)]">
                 重新核算后的待报价明细 · 第 {catalogDraft.version} 版
               </h3>
               {remaining.map((line, index) => (
@@ -1107,7 +1107,7 @@ export function AdminInquiryTimelineWorkspace({
           {!catalogDraft && (
             <section className="min-w-0 rounded-lg border border-[var(--brand-color-border-secondary)] bg-[var(--brand-color-bg-subtle)] p-3 space-y-3">
               <div>
-                <h3 className="text-sm font-semibold text-[var(--brand-color-text)]">报价明细编辑与发送</h3>
+                <h3 className="text-sm font-medium text-[var(--brand-color-text)]">报价明细编辑与发送</h3>
                 <p className="text-xs text-[var(--brand-color-text-secondary)] mt-0.5">
                   询价产品（可直接编辑价格{canEditQuantity ? '、数量' : ''}和货期）
                 </p>
@@ -1212,7 +1212,7 @@ export function AdminInquiryTimelineWorkspace({
 
               <div className="flex justify-between items-center pt-2 border-t border-[var(--brand-color-border-secondary)]">
                 <span className="text-sm text-[var(--brand-color-text-secondary)] font-medium">询价总计</span>
-                <span className={`text-lg font-bold ${uiSurfaces.textInteractive}`}>
+                <span className={`text-lg font-medium ${uiSurfaces.textInteractive}`}>
                   ¥{inquiryTotal.toLocaleString('zh-CN', { minimumFractionDigits: 2 })}
                 </span>
               </div>
@@ -1426,7 +1426,7 @@ function TimelineEventBody({
                     </div>
                     <div className="shrink-0 text-[var(--brand-color-text)] sm:text-right">
                       <p>¥{price.toFixed(2)} × {qty}</p>
-                      <p className="font-semibold">¥{Number(lineTotal).toFixed(2)}</p>
+                      <p className="font-medium">¥{Number(lineTotal).toFixed(2)}</p>
                     </div>
                   </div>
                 );

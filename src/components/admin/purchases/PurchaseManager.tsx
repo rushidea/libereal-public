@@ -132,7 +132,7 @@ export default function PurchaseManager({initialOrder}:{initialOrder:string}) {
       <section className={`space-y-3 ${workbenchCard}`}>
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-2">
-            <h2 className={`text-lg font-semibold ${uiSurfaces.titleText}`}>客户订单 {workspace.orderId}</h2>
+            <h2 className={`text-lg font-medium ${uiSurfaces.titleText}`}>客户订单 {workspace.orderId}</h2>
             <span className={uiSurfaces.badgeInfo}>{orderStatusLabel(workspace.orderStatus)}</span>
           </div>
         </div>
@@ -150,14 +150,14 @@ export default function PurchaseManager({initialOrder}:{initialOrder:string}) {
         canApprove={permissions.includes('purchases.approve')} busy={busy} request={request} onError={setError}/>
       {(workspace.canPrepare||workspace.continuation?.status==='failed')&&permissions.includes('purchases.write')&&
         <button className={primary} disabled={busy} onClick={()=>void request({action:'prepare',orderId:workspace.orderId})}>从原订单准备采购</button>}
-      {workspace.lines.length>0&&<section className="space-y-3"><h2 className={`text-lg font-semibold ${uiSurfaces.titleText}`}>采购准备</h2>
+      {workspace.lines.length>0&&<section className="space-y-3"><h2 className={`text-lg font-medium ${uiSurfaces.titleText}`}>采购准备</h2>
         {workspace.lines.map(line=>{
           const po=workspace.orders.find(o=>o.id===line.purchaseOrderId);
           const editable=line.availableQuantity>0&&workspace.eligibility.eligible&&permissions.includes('purchases.write')&&(!po||(po.status==='draft'&&!po.orderedBefore&&!po.paidCents));
           return <PurchaseLineForm key={`${line.orderItemId}-${line.revision}`} line={line} enabled={editable} busy={busy}
             save={async (line, terms, checkedEvidence) => { await request({ action: 'save_line', orderId: workspace.orderId, orderItemId: line.orderItemId, revision: line.revision, terms, checkedEvidence }); }}/>;
         })}</section>}
-      {workspace.orders.length>0&&<section className="space-y-3"><h2 className={`text-lg font-semibold ${uiSurfaces.titleText}`}>采购单</h2>
+      {workspace.orders.length>0&&<section className="space-y-3"><h2 className={`text-lg font-medium ${uiSurfaces.titleText}`}>采购单</h2>
         {workspace.orders.map(po=><PurchaseActions key={po.version} orderId={workspace.orderId} orderStatus={workspace.orderStatus} cancellation={workspace.cancellation}
           po={po} orders={workspace.orders} fulfillment={workspace.fulfillment} permissions={permissions} busy={busy} request={request} onError={setError}/>)}</section>}
     </>}

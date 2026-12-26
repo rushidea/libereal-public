@@ -89,7 +89,7 @@ export function BrandDefaultDiscountForm({ brand, canWrite = true }: { brand: st
   const fieldClass = `ml-2 px-3 py-1.5 tabular-nums ${uiSurfaces.input} ${workbenchControl}`;
 
   return <section className={`space-y-3 rounded-[var(--brand-border-radius-lg)] p-5 ${uiSurfaces.panel}`}>
-    <div><h2 className={`font-semibold ${uiSurfaces.titleText}`}>品牌全店默认折扣</h2>
+    <div><h2 className={`font-medium ${uiSurfaces.titleText}`}>品牌全店默认折扣</h2>
       <p className={`mt-1 text-sm ${uiSurfaces.textSecondary}`}>客户专属折扣优先，其次为客户等级折扣；均不适用时，使用该品牌的全店默认折扣。按目录价计算，不叠加、不自动取最低价。</p></div>
     {!canWrite && <p role="status" className={uiSurfaces.statusInfo}>当前账号仅具备查看权限，不能生成或确认品牌折扣变更。</p>}
     {!brand ? <p className={`text-sm ${uiSurfaces.textSecondary}`}>先在上方选择一个品牌，再填写已核实的默认折扣。</p> : <>

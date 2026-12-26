@@ -177,7 +177,7 @@ function TodoBadge({ count, compact = false, testId }: { count: number; compact?
   return (
     <span
       data-testid={testId}
-      className={`inline-flex items-center justify-center rounded-full bg-red-500 font-medium leading-none text-white tabular-nums shadow-sm ${
+      className={`inline-flex items-center justify-center rounded-full bg-red-500 font-medium leading-none text-white tabular-nums ${
         compact ? 'min-w-4 h-4 px-1 text-[10px]' : 'min-w-5 h-5 px-1.5 text-[11px]'
       }`}
     >

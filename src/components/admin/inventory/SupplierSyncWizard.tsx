@@ -365,7 +365,7 @@ export function SupplierSyncWizard({ onClose, onApplied }: SupplierSyncWizardPro
             <div className={`rounded-lg p-3 text-sm ${uiSurfaces.semantic.badge.info}`}>
               预览来源：<span className="font-medium">{snapshot?.source}</span>。执行时会提交与本次预览完全相同的文件或 JSON 数据。
             </div>
-            <div className={`overflow-x-auto rounded-xl ${uiSurfaces.panel}`} role="region" aria-label="厂家同步预览明细" tabIndex={0}>
+            <div className={`overflow-x-auto rounded-brand-lg ${uiSurfaces.panel}`} role="region" aria-label="厂家同步预览明细" tabIndex={0}>
               <table className={`w-full min-w-[52rem] text-start text-sm ${uiSurfaces.text}`}>
                 <thead className={`${uiSurfaces.toolbar} ${uiSurfaces.textSecondary}`}>
                   <tr>
@@ -405,7 +405,7 @@ function Summary({ label, value }: { label: string; value: number }) {
   return (
     <div className={`rounded-lg p-3 ${uiSurfaces.panel}`}>
       <div className={`text-xs ${uiSurfaces.textSecondary}`}>{label}</div>
-      <div className="mt-1 text-xl font-semibold tabular-nums">{value.toLocaleString('zh-CN')}</div>
+      <div className="mt-1 text-xl font-medium tabular-nums">{value.toLocaleString('zh-CN')}</div>
     </div>
   );
 }

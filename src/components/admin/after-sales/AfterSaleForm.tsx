@@ -157,7 +157,7 @@ export default function AfterSaleForm({view,current,action,chosenLoss,busy,onPre
   }
   const approved=Object.fromEntries((linked?.approved??[]).map(a=>[a.id,a.id+' · 已准 '+a.quantity+' 件，已发 '+a.dispatched+' 件']));
   return <form onSubmit={submit} className={`space-y-4 tabular-nums ${workbenchCard}`}>
-    <h3 className={`font-semibold ${uiSurfaces.titleText}`}>{afterSaleActions[action]}</h3>
+    <h3 className={`font-medium ${uiSurfaces.titleText}`}>{afterSaleActions[action]}</h3>
     <div className="grid gap-3 sm:grid-cols-2">
       {action==='open'&&<><Select name="orderItemId" label="原订单商品" initial={lineId} options={Object.fromEntries(view.lines.map(l=>[l.id,l.name+' · '+l.quantity+' 件']))} onChange={v=>{setLine(v);setLoss('');}}/>
         <Select name="channel" label="需求来源" initial={channel} options={{email:afterSaleChannels.email,koncket:afterSaleChannels.koncket,handoff:afterSaleChannels.handoff,fulfillment:afterSaleChannels.fulfillment}} onChange={setChannel}/>

@@ -667,7 +667,7 @@ export default function AdminTasksPage() {
                       className="flex min-h-72 flex-col gap-3 rounded-[var(--brand-border-radius-lg)] border border-[var(--surface-border)] bg-[var(--surface-muted)] p-3"
                     >
                       <header className="flex items-center justify-between gap-2 px-1">
-                        <h2 className={`text-sm font-semibold ${uiSurfaces.titleText}`}>{col.title}</h2>
+                        <h2 className={`text-sm font-medium ${uiSurfaces.titleText}`}>{col.title}</h2>
                         <span className={`${uiSurfaces.semantic.badge[col.tone]} ${workbenchBadgeText} tabular-nums`}>
                           {colTasks.length.toLocaleString('zh-CN')}
                         </span>
@@ -694,7 +694,7 @@ export default function AdminTasksPage() {
                                   </span>
                                 </div>
                                 <div>
-                                  <h3 className={`text-sm font-semibold leading-5 ${uiSurfaces.titleText}`}>
+                                  <h3 className={`text-sm font-medium leading-5 ${uiSurfaces.titleText}`}>
                                     {taskHeadline(task)}
                                   </h3>
                                   <p className={`mt-0.5 break-all font-mono text-xs ${uiSurfaces.mutedText}`}>
@@ -911,7 +911,7 @@ export default function AdminTasksPage() {
 
             {selectedTask.brainReview && (
               <section className="space-y-3 rounded-[var(--brand-border-radius-lg)] border border-[var(--surface-border)] p-4">
-                <h3 className={`text-sm font-semibold ${uiSurfaces.titleText}`}>智能体复核摘要与依据</h3>
+                <h3 className={`text-sm font-medium ${uiSurfaces.titleText}`}>智能体复核摘要与依据</h3>
                 <p className={`text-sm leading-6 ${uiSurfaces.textSecondary}`}>{selectedTask.brainReview.reason}</p>
                 <p className={`rounded-[var(--brand-border-radius)] px-3 py-2 text-xs ${uiSurfaces.statusInfo}`}>
                   下一步：{selectedTask.brainReview.nextStep}
@@ -921,7 +921,7 @@ export default function AdminTasksPage() {
                     {selectedTask.brainReview.facts.map(({ label, value }) => (
                       <div key={label} className="rounded-[var(--brand-border-radius)] border border-[var(--surface-border)] bg-[var(--surface-muted)] p-2.5 text-xs">
                         <dt className={uiSurfaces.mutedText}>{label}</dt>
-                        <dd className={`mt-1 text-sm font-semibold ${uiSurfaces.titleText}`}>
+                        <dd className={`mt-1 text-sm font-medium ${uiSurfaces.titleText}`}>
                           {typeof value === 'boolean' ? (value ? '是' : '否') : value}
                         </dd>
                       </div>
@@ -966,14 +966,14 @@ export default function AdminTasksPage() {
               />
             ) : selectedTask.deliveryScope ? (
               <section className="rounded-[var(--brand-border-radius-lg)] border border-[var(--surface-border)] p-4 text-xs">
-                <h3 className={`mb-2 text-sm font-semibold ${uiSurfaces.titleText}`}>投递范围记录</h3>
+                <h3 className={`mb-2 text-sm font-medium ${uiSurfaces.titleText}`}>投递范围记录</h3>
                 <DeliveryTargets scope={selectedTask.deliveryScope} />
               </section>
             ) : null}
 
             {(selectedTask.orderId || selectedTask.inquiryId || (selectedTask.type === 'inquiry.supplier_mail_headers' && !selectedTask.inquiryId)) && (
               <section className="space-y-2.5 rounded-[var(--brand-border-radius-lg)] border border-[var(--surface-border)] p-4">
-                <h3 className={`text-sm font-semibold ${uiSurfaces.titleText}`}>原业务入口</h3>
+                <h3 className={`text-sm font-medium ${uiSurfaces.titleText}`}>原业务入口</h3>
                 <div className="flex flex-wrap items-center gap-2">
                   {selectedTask.orderId && (
                     <a

@@ -376,7 +376,7 @@ export default function AdminNotificationsManager() {
               <li key={item.id} className="flex flex-col gap-3 py-3 sm:flex-row sm:items-start sm:justify-between">
                 <div className="min-w-0 flex-1 space-y-1">
                   <div className="flex flex-wrap items-center gap-2">
-                    <span className={`text-sm font-semibold ${uiSurfaces.titleText}`}>{item.title}</span>
+                    <span className={`text-sm font-medium ${uiSurfaces.titleText}`}>{item.title}</span>
                     <span className={`${uiSurfaces.semantic.badge.default} ${workbenchBadgeText}`}>
                       {item.scope === 'broadcast' ? '公共' : '私信'}
                     </span>

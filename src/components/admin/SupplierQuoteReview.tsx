@@ -109,7 +109,7 @@ export function SupplierQuoteReview({
     return (
       <section aria-label="供应商书面询价" className="min-w-0 rounded-lg border border-amber-200 bg-amber-50 p-4">
         <details>
-          <summary className="cursor-pointer font-semibold text-gray-900">
+          <summary className="cursor-pointer font-medium text-gray-900">
             供应商书面询价（{entries.length} 项均已核对完成 · 点击展开重新询价）
           </summary>
           <div className="mt-3 space-y-3 min-w-0">
@@ -122,7 +122,7 @@ export function SupplierQuoteReview({
   }
 
   return <section aria-label="供应商书面询价" className="min-w-0 space-y-3 rounded-lg border border-amber-200 bg-amber-50 p-4">
-    <h3 className="font-semibold text-gray-900">供应商书面询价</h3>
+    <h3 className="font-medium text-gray-900">供应商书面询价</h3>
     <p className="text-sm text-gray-700">以下包装符合品牌已确认的询价条件。由负责人通过现有渠道联系供应商，取得书面回复后，在这里核对并接续原询价。</p>
     {entryList}
   </section>;
