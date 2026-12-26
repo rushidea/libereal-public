@@ -26,7 +26,7 @@ export const b10TopicRoutes = [
   { topicId: 'H038', slug: 'multiplex-ultrasensitive-molecular-diagnostics', shortLabel: '多重与超灵敏分子诊断' },
   { topicId: 'H043', slug: 'decentralized-clinical-trials-digital-endpoints', shortLabel: '去中心化临床研究与数字终点' },
   { topicId: 'H044', slug: 'real-world-evidence-target-trial-emulation', shortLabel: '真实世界证据与目标试验模拟' },
-  { topicId: 'H045', slug: 'federated-clinical-data-precision-cohorts', shortLabel: '联邦临床数据、精准队列与实施科学' },
+  { topicId: 'H045', slug: 'multicenter-clinical-data-precision-cohorts', shortLabel: '多中心临床数据协同、精准队列与实施科学' },
 ] as const;
 
 export function getB10TopicBySlug(slug: string) {
