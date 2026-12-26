@@ -10,6 +10,8 @@ import {
   researchTrendNavigation,
   type ResearchTrendNavGroup,
 } from '@/data/research-trends-navigation';
+import LivePhotoMedia from '@/components/ui/LivePhotoMedia';
+import { getResearchTrendCardMedia } from '@/lib/topic-card-media';
 import { uiSurfaces } from '@/lib/ui-surfaces';
 
 type TopicMetrics = { sectionCount: number; methodCount: number; referenceCount: number };
@@ -125,17 +127,38 @@ export default function ResearchTrendsExplorer({
               const sectionLabel = navTopic?.sectionLabel ?? categoryNameById.get(hotspot.categoryId);
               const deepDiveHref = navTopic?.href ?? researchTrendHrefById[hotspot.id];
               const metrics = metricsByTopicId?.[hotspot.id];
+              const cardMedia = getResearchTrendCardMedia(hotspot.id);
 
               return (
-                <article key={hotspot.id} className={`flex min-w-0 flex-col rounded-[var(--brand-border-radius)] border p-4 pb-2 wrap-anywhere sm:p-5 sm:pb-3 ${uiSurfaces.border} ${uiSurfaces.bgContainer}`}>
-                  <p className={`font-mono text-[length:var(--type-card-meta)] font-normal tabular-nums ${uiSurfaces.textSecondary}`}>
-                    {hotspot.id}{sectionLabel ? ` · ${sectionLabel}` : ''}
+                <article key={hotspot.id} className={`libereal-topic-card group relative isolate flex min-w-0 flex-col overflow-hidden rounded-[var(--brand-border-radius)] border p-4 pb-2 wrap-anywhere sm:p-5 sm:pb-3 ${uiSurfaces.border} ${uiSurfaces.bgContainer}`}>
+                  {cardMedia ? (
+                    <div
+                      aria-hidden="true"
+                      className="libereal-live-mask-standard pointer-events-none absolute inset-y-0 right-0 z-0 select-none overflow-hidden"
+                    >
+                      <LivePhotoMedia
+                        staticSrc={cardMedia.staticSrc}
+                        liveSrc={cardMedia.liveSrc}
+                        tone={cardMedia.tone}
+                        className="h-full w-full"
+                      />
+                    </div>
+                  ) : null}
+                  <p className={`relative z-10 flex items-center gap-1.5 font-mono text-[length:var(--type-card-meta)] font-normal tabular-nums ${uiSurfaces.textSecondary}`}>
+                    {cardMedia?.accentColor ? (
+                      <span
+                        className="inline-block h-1.5 w-1.5 shrink-0 rounded-full"
+                        style={{ backgroundColor: cardMedia.accentColor }}
+                        aria-hidden="true"
+                      />
+                    ) : null}
+                    <span>{hotspot.id}{sectionLabel ? ` · ${sectionLabel}` : ''}</span>
                   </p>
-                  <h3 className={`libereal-heading-balance mt-2 text-[length:var(--type-card-title)] leading-[var(--type-leading-card-title)] tracking-[var(--type-tracking-card-title)] font-medium ${uiSurfaces.text}`}>
+                  <h3 className={`relative z-10 libereal-heading-balance mt-2 max-w-[82%] text-[length:var(--type-card-title)] leading-[var(--type-leading-card-title)] tracking-[var(--type-tracking-card-title)] font-medium ${uiSurfaces.text}`}>
                     {hotspot.nameZh}
                   </h3>
-                  <p lang="en" className={`mt-1 text-[length:var(--type-card-meta)] font-normal leading-[1.4] ${uiSurfaces.textSecondary}`}>{hotspot.nameEn}</p>
-                  <div className={`mt-3 mb-4 text-[length:var(--type-card-body)] font-normal leading-[1.55] ${uiSurfaces.textSecondary}`}>
+                  <p lang="en" className={`relative z-10 mt-1 max-w-[82%] text-[length:var(--type-card-meta)] font-normal leading-[1.4] ${uiSurfaces.textSecondary}`}>{hotspot.nameEn}</p>
+                  <div className={`relative z-10 mt-3 mb-4 text-[length:var(--type-card-body)] font-normal leading-[1.55] ${uiSurfaces.textSecondary}`}>
                     <p>{hotspot.summary}</p>
                     <div className="mt-2 border-l-2 border-[var(--brand-color-primary)] pl-3">
                       <p className={`font-medium ${uiSurfaces.text}`}>近年进展</p>
@@ -143,7 +166,7 @@ export default function ResearchTrendsExplorer({
                     </div>
                   </div>
                   {metrics || deepDiveHref ? (
-                    <div className="mt-auto flex flex-wrap items-center justify-between gap-x-3 border-t border-[var(--brand-color-border)] pt-1">
+                    <div className="relative z-10 mt-auto flex flex-wrap items-center justify-between gap-x-3 border-t border-[var(--brand-color-border)] pt-1">
                       {metrics ? (
                         <p className={`py-1 text-[length:var(--type-card-meta)] font-normal tabular-nums ${uiSurfaces.textSecondary}`}>
                           {metrics.sectionCount} 项议题 · {metrics.methodCount} 项技术 · {metrics.referenceCount} 篇文献

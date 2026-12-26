@@ -2,7 +2,9 @@
 
 import Link from 'next/link';
 import { ArrowRight, BookOpen, Compass, FlaskConical, Package } from 'lucide-react';
+import TopicLinkCard from '@/components/ui/TopicLinkCard';
 import type { CrossLinkedScene } from '@/data/knowledge-cross-links';
+import { getResearchTrendCardMedia, getSceneLivePhotoArtwork } from '@/lib/topic-card-media';
 import { uiSurfaces } from '@/lib/ui-surfaces';
 
 export type LinkedBufferItem = {
@@ -52,26 +54,16 @@ export default function ProtocolWorkbenchSidebar({
             />
             <span>所属实验场景工作台</span>
           </h2>
-          <ul className="divide-y divide-[var(--brand-color-hairline)]">
+          <ul className="space-y-2">
             {relatedScenes.map((scene) => (
               <li key={scene.slug}>
-                <Link
+                <TopicLinkCard
                   href={`/scenes/${scene.slug}`}
-                  className={`group flex min-h-[44px] items-center justify-between gap-3 py-2.5 text-[length:var(--type-card-body)] transition-colors hover:text-[var(--brand-color-text-interactive)] ${uiSurfaces.focusRing}`}
-                >
-                  <span className="min-w-0">
-                    <span className={`block truncate font-medium ${uiSurfaces.text} group-hover:text-[var(--brand-color-text-interactive)]`}>
-                      {scene.title}
-                    </span>
-                    <span className={`mt-0.5 block truncate text-[length:var(--type-card-meta)] ${uiSurfaces.textSecondary}`}>
-                      {scene.eyebrow}
-                    </span>
-                  </span>
-                  <ArrowRight
-                    className={`h-4 w-4 shrink-0 transition-transform duration-150 group-hover:translate-x-0.5 motion-reduce:transition-none ${uiSurfaces.textInteractive}`}
-                    aria-hidden="true"
-                  />
-                </Link>
+                  variant="sidebar"
+                  media={getSceneLivePhotoArtwork(scene.slug)}
+                  title={scene.title}
+                  eyebrow={scene.eyebrow}
+                />
               </li>
             ))}
           </ul>
@@ -135,28 +127,17 @@ export default function ProtocolWorkbenchSidebar({
             />
             <span>关联前沿研究专题</span>
           </h2>
-          <ul className="divide-y divide-[var(--brand-color-hairline)]">
+          <ul className="space-y-2">
             {relatedTrends.map((trend) => (
               <li key={trend.id}>
-                <Link
+                <TopicLinkCard
                   href={trend.href}
-                  className={`group flex min-h-[44px] items-center justify-between gap-3 py-2.5 text-[length:var(--type-card-body)] transition-colors ${uiSurfaces.focusRing}`}
-                >
-                  <span className="min-w-0">
-                    <span className={`block font-medium leading-[1.4] ${uiSurfaces.text} group-hover:text-[var(--brand-color-text-interactive)]`}>
-                      {trend.label}
-                    </span>
-                    {trend.sectionLabel ? (
-                      <span className={`mt-0.5 block truncate text-[length:var(--type-card-meta)] ${uiSurfaces.textSecondary}`}>
-                        {trend.sectionLabel}
-                      </span>
-                    ) : null}
-                  </span>
-                  <ArrowRight
-                    className={`h-4 w-4 shrink-0 transition-transform duration-150 group-hover:translate-x-0.5 motion-reduce:transition-none ${uiSurfaces.textInteractive}`}
-                    aria-hidden="true"
-                  />
-                </Link>
+                  variant="sidebar"
+                  showAccentDot
+                  media={getResearchTrendCardMedia(trend.id)}
+                  title={trend.label}
+                  eyebrow={trend.sectionLabel ? `${trend.id} · ${trend.sectionLabel}` : trend.id}
+                />
               </li>
             ))}
           </ul>

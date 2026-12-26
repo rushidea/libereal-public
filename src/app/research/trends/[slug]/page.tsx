@@ -15,6 +15,7 @@ import { researchTrendTopicBySlug, researchTrendTopics } from '@/data/research-t
 import { scenes, type SceneResource } from '@/data/scenes';
 import { getRelatedResearchTopics } from '@/lib/research-trends-mini-review';
 import { buildSeoPageMetadata, enrichSeoDescription } from '@/lib/seo/page-metadata';
+import { getResearchTrendHeroArtworkMap } from '@/lib/topic-card-media';
 import { uiSurfaces } from '@/lib/ui-surfaces';
 
 export const dynamicParams = false;
@@ -73,55 +74,7 @@ const publicToolLabelsByTopic: Readonly<Record<string, readonly string[]>> = {
 
 type RelatedPublicTool = Pick<SceneResource, 'label' | 'href' | 'description'>;
 
-const topicHeroArtwork: Readonly<Record<string, { webp: string; avif: string; alt: string }>> = {
-  H001: { webp: '/images/research/trends/h001-structure-interaction.webp', avif: '/images/research/trends/h001-structure-interaction.avif', alt: '' },
-  H002: { webp: '/images/research/trends/h002-ai-molecular-design.webp', avif: '/images/research/trends/h002-ai-molecular-design.avif', alt: '' },
-  H005: { webp: '/images/research/trends/b02-single-cell-perturbation.webp', avif: '/images/research/trends/b02-single-cell-perturbation.avif', alt: '' },
-  H006: { webp: '/images/research/trends/b02-single-cell-perturbation.webp', avif: '/images/research/trends/b02-single-cell-perturbation.avif', alt: '' },
-  H007: { webp: '/images/research/trends/b02-single-cell-perturbation.webp', avif: '/images/research/trends/b02-single-cell-perturbation.avif', alt: '' },
-  H014: { webp: '/images/research/trends/h014-cryo-em.webp', avif: '/images/research/trends/h014-cryo-em.avif', alt: '' },
-  H015: { webp: '/images/research/trends/h015-de-novo-design.webp', avif: '/images/research/trends/h015-de-novo-design.avif', alt: '' },
-  H016: { webp: '/images/research/trends/b02-single-cell-perturbation.webp', avif: '/images/research/trends/b02-single-cell-perturbation.avif', alt: '' },
-  H017: { webp: '/images/research/trends/b08-aging-neural-atlas.webp', avif: '/images/research/trends/b08-aging-neural-atlas.avif', alt: '' },
-  H018: { webp: '/images/research/trends/b08-aging-neural-atlas.webp', avif: '/images/research/trends/b08-aging-neural-atlas.avif', alt: '' },
-  H019: { webp: '/images/research/trends/b03-organoid-organ-chip.webp', avif: '/images/research/trends/b03-organoid-organ-chip.avif', alt: '' },
-  H020: { webp: '/images/research/trends/b03-organoid-organ-chip.webp', avif: '/images/research/trends/b03-organoid-organ-chip.avif', alt: '' },
-  H021: { webp: '/images/research/trends/b03-organoid-organ-chip.webp', avif: '/images/research/trends/b03-organoid-organ-chip.avif', alt: '' },
-  H023: { webp: '/images/research/trends/b05-tumor-immune-therapy.webp', avif: '/images/research/trends/b05-tumor-immune-therapy.avif', alt: '' },
-  H024: { webp: '/images/research/trends/b05-tumor-immune-therapy.webp', avif: '/images/research/trends/b05-tumor-immune-therapy.avif', alt: '' },
-  H025: { webp: '/images/research/trends/b01-tumor-ecosystem.webp', avif: '/images/research/trends/b01-tumor-ecosystem.avif', alt: '' },
-  H026: { webp: '/images/research/trends/b01-tumor-ecosystem.webp', avif: '/images/research/trends/b01-tumor-ecosystem.avif', alt: '' },
-  H027: { webp: '/images/research/trends/b05-tumor-immune-therapy.webp', avif: '/images/research/trends/b05-tumor-immune-therapy.avif', alt: '' },
-  H028: { webp: '/images/research/trends/b08-aging-neural-atlas.webp', avif: '/images/research/trends/b08-aging-neural-atlas.avif', alt: '' },
-  H029: { webp: '/images/research/trends/b08-aging-neural-atlas.webp', avif: '/images/research/trends/b08-aging-neural-atlas.avif', alt: '' },
-  H030: { webp: '/images/research/trends/b10-neurodiagnostic-clinical-data.webp', avif: '/images/research/trends/b10-neurodiagnostic-clinical-data.avif', alt: '' },
-  H031: { webp: '/images/research/trends/b09-pathogen-vaccine-delivery.webp', avif: '/images/research/trends/b09-pathogen-vaccine-delivery.avif', alt: '' },
-  H032: { webp: '/images/research/trends/b09-pathogen-vaccine-delivery.webp', avif: '/images/research/trends/b09-pathogen-vaccine-delivery.avif', alt: '' },
-  H033: { webp: '/images/research/trends/b09-pathogen-vaccine-delivery.webp', avif: '/images/research/trends/b09-pathogen-vaccine-delivery.avif', alt: '' },
-  H034: { webp: '/images/research/trends/b04-microbiome-metabolism.webp', avif: '/images/research/trends/b04-microbiome-metabolism.avif', alt: '' },
-  H035: { webp: '/images/research/trends/b04-microbiome-metabolism.webp', avif: '/images/research/trends/b04-microbiome-metabolism.avif', alt: '' },
-  H036: { webp: '/images/research/trends/b04-microbiome-metabolism.webp', avif: '/images/research/trends/b04-microbiome-metabolism.avif', alt: '' },
-  H037: { webp: '/images/research/trends/b05-tumor-immune-therapy.webp', avif: '/images/research/trends/b05-tumor-immune-therapy.avif', alt: '' },
-  H038: { webp: '/images/research/trends/b10-neurodiagnostic-clinical-data.webp', avif: '/images/research/trends/b10-neurodiagnostic-clinical-data.avif', alt: '' },
-  H041: { webp: '/images/research/trends/b09-pathogen-vaccine-delivery.webp', avif: '/images/research/trends/b09-pathogen-vaccine-delivery.avif', alt: '' },
-  H042: { webp: '/images/research/trends/b03-organoid-organ-chip.webp', avif: '/images/research/trends/b03-organoid-organ-chip.avif', alt: '' },
-  H043: { webp: '/images/research/trends/b10-neurodiagnostic-clinical-data.webp', avif: '/images/research/trends/b10-neurodiagnostic-clinical-data.avif', alt: '' },
-  H044: { webp: '/images/research/trends/b10-neurodiagnostic-clinical-data.webp', avif: '/images/research/trends/b10-neurodiagnostic-clinical-data.avif', alt: '' },
-  H045: { webp: '/images/research/trends/b10-neurodiagnostic-clinical-data.webp', avif: '/images/research/trends/b10-neurodiagnostic-clinical-data.avif', alt: '' },
-  H046: { webp: '/images/research/trends/h046-ai-virtual-cells.webp', avif: '/images/research/trends/h046-ai-virtual-cells.avif', alt: '' },
-  H047: { webp: '/images/research/trends/h047-rna-epigenetic-editing.webp', avif: '/images/research/trends/h047-rna-epigenetic-editing.avif', alt: '' },
-  H048: { webp: '/images/research/trends/h048-autoimmune-in-vivo-cart.webp', avif: '/images/research/trends/h048-autoimmune-in-vivo-cart.avif', alt: '' },
-  H049: { webp: '/images/research/trends/h049-incretin-metabolic-regulation.webp', avif: '/images/research/trends/h049-incretin-metabolic-regulation.avif', alt: '' },
-  H050: { webp: '/images/research/trends/h050-protein-degradation-molecular-glues.webp', avif: '/images/research/trends/h050-protein-degradation-molecular-glues.avif', alt: '' },
-  H040: { webp: '/images/research/trends/h040-phenotypic-screening.webp', avif: '/images/research/trends/h040-phenotypic-screening.avif', alt: '' },
-  H003: { webp: '/images/research/trends/h003-ai-phenotyping.webp', avif: '/images/research/trends/h003-ai-phenotyping.avif', alt: '' },
-  H004: { webp: '/images/research/trends/h004-long-read-pangenome.webp', avif: '/images/research/trends/h004-long-read-pangenome.avif', alt: '' },
-  H008: { webp: '/images/research/trends/h008-spatial-multiomics.webp', avif: '/images/research/trends/h008-spatial-multiomics.avif', alt: '' },
-  H009: { webp: '/images/research/trends/h009-single-cell-multimodal.webp', avif: '/images/research/trends/h009-single-cell-multimodal.avif', alt: '' },
-  H010: { webp: '/images/research/trends/b07-multiomics-networks.webp', avif: '/images/research/trends/b07-multiomics-networks.avif', alt: '' },
-  H011: { webp: '/images/research/trends/b07-multiomics-networks.webp', avif: '/images/research/trends/b07-multiomics-networks.avif', alt: '' },
-  H012: { webp: '/images/research/trends/b07-multiomics-networks.webp', avif: '/images/research/trends/b07-multiomics-networks.avif', alt: '' },
-};
+const topicHeroArtwork = getResearchTrendHeroArtworkMap();
 
 function getRelatedPublicTools(topicId: string): RelatedPublicTool[] {
   const labels = publicToolLabelsByTopic[topicId] ?? [];

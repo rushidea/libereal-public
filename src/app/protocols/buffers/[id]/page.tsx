@@ -7,7 +7,6 @@ import { useParams, useSearchParams } from 'next/navigation';
 import {
   AlertTriangle,
   ArrowLeft,
-  ArrowRight,
   Check,
   CheckCircle2,
   Compass,
@@ -22,6 +21,8 @@ import Breadcrumb from '@/components/Breadcrumb';
 import SiteFooter from '@/components/SiteFooter';
 import MobileBottomNav from '@/components/mobile/MobileBottomNav';
 import { BufferApplicableProtocolsSection } from '@/components/protocols/CrossModuleLinks';
+import TopicLinkCard from '@/components/ui/TopicLinkCard';
+import { getSceneLivePhotoArtwork } from '@/lib/topic-card-media';
 import { getBufferById } from '@/data/buffers-detail';
 import {
   getApplicableProtocolsForBuffer,
@@ -503,24 +504,14 @@ export default function BufferDetailPage() {
                   </h2>
                   <div className="grid gap-3 sm:grid-cols-2">
                     {relatedScenes.map((scene) => (
-                      <Link
+                      <TopicLinkCard
                         key={scene.slug}
                         href={`/scenes/${scene.slug}`}
-                        className={`group flex min-h-[44px] items-center justify-between gap-3 rounded-[var(--brand-border-radius)] border border-[var(--brand-color-hairline)] bg-[var(--brand-color-bg-subtle)] px-4 py-3 transition-colors hover:border-[var(--brand-color-border-strong)] ${uiSurfaces.focusRing}`}
-                      >
-                        <span className="min-w-0">
-                          <span className={`block truncate text-[length:var(--type-card-body)] font-medium ${uiSurfaces.text} group-hover:text-[var(--brand-color-text-interactive)]`}>
-                            {scene.title}
-                          </span>
-                          <span className={`mt-0.5 block truncate text-[length:var(--type-card-meta)] ${uiSurfaces.textSecondary}`}>
-                            {scene.eyebrow}
-                          </span>
-                        </span>
-                        <ArrowRight
-                          className={`h-4 w-4 shrink-0 transition-transform duration-150 group-hover:translate-x-0.5 motion-reduce:transition-none ${uiSurfaces.textInteractive}`}
-                          aria-hidden="true"
-                        />
-                      </Link>
+                        variant="sidebar"
+                        media={getSceneLivePhotoArtwork(scene.slug)}
+                        title={scene.title}
+                        eyebrow={scene.eyebrow}
+                      />
                     ))}
                   </div>
                 </section>
