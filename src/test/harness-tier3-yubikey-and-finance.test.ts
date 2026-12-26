@@ -2744,4 +2744,221 @@ describe('Harness Stage 1B-4A: Tier-3 YubiKey, Finance, Warehouse & After-Sale',
     expect(isMonthlyCreditTermsText('月结不允许')).toBe(false);
     expect(isMonthlyCreditTermsText('无需预付 月结30天')).toBe(true);
   });
+
+  it('supports Tier-3 purchase.confirm_and_pay and purchase.approve on direct-purchase orders (inquiryId null, supplierQuote null) using signed external quote terms', async () => {
+    await seedV2Order(); // inquiryId = null, unitPrice = 100, qty = 2, bank_transfer, stockQuantity = -1 (unbatched backorder)
+    const orderPending = await readV2Order();
+    const acceptAction = orderPending.data.availableActions.find((a: { action: string }) => a.action === 'order.accept');
+    expect(acceptAction.blockers, JSON.stringify(acceptAction)).toEqual([]);
+    await execV2({
+      action: 'order.accept',
+      orderId: fixture.orderId,
+      idempotencyKey: 'direct-accept-1',
+      expectedVersion: acceptAction.expectedVersion,
+    }, 200);
+
+    const orderAccepted = await readV2Order();
+    const actionMap = new Map<string, { enabled: boolean; expectedVersion?: string }>(
+      orderAccepted.data.availableActions.map((a: { action: string; enabled: boolean; expectedVersion?: string }) => [a.action, a]),
+    );
+    expect(orderAccepted.data.order.inquiryId).toBeNull();
+    expect(orderAccepted.data.lines.rows[0].supplierQuote).toBeNull();
+    expect(orderAccepted.data.lines.rows[0].canCreatePurchase).toBe(false);
+    expect(orderAccepted.data.lines.rows[0].canCreatePurchaseWithAdminApproval).toBe(true);
+    expect(actionMap.get('purchase.create_order')?.enabled).toBe(false);
+    expect(actionMap.get('purchase.approve')?.enabled).toBe(true);
+    expect(actionMap.get('purchase.confirm_and_pay')?.enabled).toBe(true);
+
+    const suppliers = await parseJson(await readSuppliersGET(v2Request('read/suppliers?brandId=' + fixture.brandId)), 200);
+    const supplier = suppliers.data.contacts.rows.find((s: { id: string }) => s.id === fixture.contactId);
+    const purchaseVer = actionMap.get('purchase.confirm_and_pay')!.expectedVersion!;
+    const lineVer = orderAccepted.data.lines.rows[0].expectedVersion as string;
+    const validUntilFuture = new Date(Date.now() + 14 * 86_400_000).toISOString();
+    const quoteHash = sha256Hex('direct-qq-quote-pdf-v1');
+    const bankPayee = 'Synthetic Bank Account Entity Co.';
+    const baseSettlement = {
+      payee: bankPayee,
+      paymentTerms: '先款后货',
+      freightTerms: '供方承担常规运费',
+      settlementReference: '付款回单:slip-4096.pdf',
+      settlementSha256: sha256Hex('bank-slip-4096'),
+      coordinationReference: `order:${fixture.orderId}`,
+      leadTimeAssessment: 'within_agreement' as const,
+      deliveryRoute: 'supplier_to_customer' as const,
+    };
+    const fullExternalTerms = {
+      ...baseSettlement,
+      writtenSupplier: fixture.company,
+      unitPriceCents: 108400,
+      currency: 'CNY' as const,
+      taxBasis: 'included' as const,
+      leadTime: '3-4个工作日',
+      validUntil: validUntilFuture,
+      supplierConditions: '含税报价，银行转账全款',
+      sourceReference: 'QQ群 · 南京天放.pdf',
+      sourceSha256: quoteHash,
+      sourceDocumentKind: 'single_item' as const,
+    };
+    // Wait 1ms so bank payment timestamp is strictly >= order acceptance timestamp
+    await new Promise(resolve => setTimeout(resolve, 10));
+    const paymentPayload = {
+      amountCents: 216800,
+      payee: bankPayee,
+      bankTrace: 'TRACE-DIRECT-4096',
+      occurredAt: new Date().toISOString(),
+      reference: '付款回单:slip-4096.pdf',
+      referenceSha256: sha256Hex('bank-slip-4096'),
+      accountTail4: '4096',
+    };
+
+    // 1) L2 purchase.create_order remains blocked when site supplierQuote is null
+    const l2Denied = await execV2({
+      action: 'purchase.create_order',
+      orderId: fixture.orderId,
+      orderItemId: fixture.orderItemId,
+      supplierContactId: fixture.contactId,
+      supplierExpectedVersion: supplier.expectedVersion,
+      channel: 'wechat',
+      terms: baseSettlement,
+      idempotencyKey: 'direct-l2-denied',
+      expectedVersion: lineVer,
+    }, 409);
+    expect(l2Denied.code).toBe('BRAIN_V2_PURCHASE_QUOTE_REQUIRED');
+
+    // 2) Tier-3 confirm_and_pay missing external written quote fields rejects with 409 BRAIN_V2_PURCHASE_QUOTE_REQUIRED
+    const missingQuoteErr = await tier3WithYubiKey({
+      action: 'purchase.confirm_and_pay',
+      orderId: fixture.orderId,
+      lines: [{
+        orderItemId: fixture.orderItemId,
+        deliveryRoute: 'supplier_to_customer',
+        supplierContactId: fixture.contactId,
+        supplierExpectedVersion: supplier.expectedVersion,
+        channel: 'wechat',
+        terms: baseSettlement,
+      }],
+      payment: paymentPayload,
+      idempotencyKey: 'direct-missing-quote',
+      expectedVersion: purchaseVer,
+    }, 409);
+    expect(missingQuoteErr.code).toBe('BRAIN_V2_PURCHASE_QUOTE_REQUIRED');
+
+    // 3) Tier-3 confirm_and_pay with expired validUntil rejects with 409 BRAIN_V2_PURCHASE_QUOTE_CHANGED
+    const expiredQuoteErr = await tier3WithYubiKey({
+      action: 'purchase.confirm_and_pay',
+      orderId: fixture.orderId,
+      lines: [{
+        orderItemId: fixture.orderItemId,
+        deliveryRoute: 'supplier_to_customer',
+        supplierContactId: fixture.contactId,
+        supplierExpectedVersion: supplier.expectedVersion,
+        channel: 'wechat',
+        terms: { ...fullExternalTerms, validUntil: new Date(Date.now() - 86_400_000).toISOString() },
+      }],
+      payment: paymentPayload,
+      idempotencyKey: 'direct-expired-quote',
+      expectedVersion: purchaseVer,
+    }, 409);
+    expect(expiredQuoteErr.code).toBe('BRAIN_V2_PURCHASE_QUOTE_CHANGED');
+
+    // 4) Tier-3 confirm_and_pay with complete external written quote succeeds atomically (PO created + approved + paid)
+    const okConfirm = await tier3WithYubiKey({
+      action: 'purchase.confirm_and_pay',
+      orderId: fixture.orderId,
+      lines: [{
+        orderItemId: fixture.orderItemId,
+        deliveryRoute: 'supplier_to_customer',
+        supplierContactId: fixture.contactId,
+        supplierExpectedVersion: supplier.expectedVersion,
+        channel: 'wechat',
+        terms: fullExternalTerms,
+      }],
+      payment: paymentPayload,
+      idempotencyKey: 'direct-confirm-ok',
+      expectedVersion: purchaseVer,
+    }, 200);
+    expect(okConfirm.data.status).toBe('approved');
+    expect(okConfirm.data.paidCents).toBe(216800);
+    expect(okConfirm.data.totalCents).toBe(216800);
+    expect(okConfirm.data.purchaseOrderId).toBeTruthy();
+
+    // 5) Separate direct-purchase order: monthly-credit purchase.approve shows amountCents in challenge humanSummary and succeeds
+    const monthlyOrderId = 'ORD-SYNTH-DIRECT-M1';
+    const monthlyItemId = 'ITEM-SYNTH-DIRECT-M1';
+    configureTier3V2({ targets: [fixture.orderId, monthlyOrderId] });
+    await prisma.order.create({
+      data: {
+        id: monthlyOrderId,
+        customerId: fixture.customer.id,
+        email: fixture.customer.email,
+        status: 'pending',
+        paymentMethod: 'bank_transfer',
+        subtotal: 200,
+        total: 200,
+        pointsGroupId: fixture.groupId,
+        inquiryId: null,
+        organizationId: fixture.organizationId,
+        ownerScope: 'organization',
+        addressSnapshot: { create: { name: fixture.customer.name, phone: '010-5550123', address: 'Synthetic building', institution: fixture.institution } },
+        orderItems: {
+          create: {
+            id: monthlyItemId,
+            position: 0,
+            productId: fixture.productId,
+            catalogNumber: fixture.catalogNumber,
+            name: fixture.product,
+            brand: fixture.brand,
+            unitPrice: 100,
+            quantity: 2,
+          },
+        },
+      },
+    });
+    const mPending = await parseJson(await readOrderGET(v2Request(`read/orders/${monthlyOrderId}`), { params: Promise.resolve({ id: monthlyOrderId }) }), 200);
+    await execV2({
+      action: 'order.accept',
+      orderId: monthlyOrderId,
+      idempotencyKey: 'direct-m-accept',
+      expectedVersion: mPending.data.availableActions.find((a: { action: string }) => a.action === 'order.accept').expectedVersion,
+    }, 200);
+    const mAccepted = await parseJson(await readOrderGET(v2Request(`read/orders/${monthlyOrderId}`), { params: Promise.resolve({ id: monthlyOrderId }) }), 200);
+    const approveBody = {
+      action: 'purchase.approve',
+      orderId: monthlyOrderId,
+      lines: [{
+        orderItemId: monthlyItemId,
+        deliveryRoute: 'supplier_to_libereal',
+        supplierContactId: fixture.contactId,
+        supplierExpectedVersion: supplier.expectedVersion,
+        channel: 'wechat',
+        terms: {
+          ...fullExternalTerms,
+          payee: fixture.company,
+          paymentTerms: '月结30天',
+          settlementReference: 'rfq:monthly-1',
+          settlementSha256: sha256Hex('monthly-quote-1'),
+          coordinationReference: `order:${monthlyOrderId}`,
+          sourceSha256: sha256Hex('monthly-quote-1'),
+          unitPriceCents: 9500,
+        },
+      }],
+      idempotencyKey: 'direct-m-approve',
+      expectedVersion: mAccepted.data.availableActions.find((a: { action: string }) => a.action === 'purchase.approve').expectedVersion,
+    };
+    const mChallenge = await parseJson(
+      await approveChallengePOST(v2Request('approve-challenge', { credential: 'execute', body: approveBody })),
+      200,
+    );
+    expect(mChallenge.data.humanSummary.amountCents).toBe(19000);
+    authenticatorCounter += 1;
+    const mAssertion = buildWebAuthnAssertion({
+      challengeId: mChallenge.data.challengeId,
+      challenge: mChallenge.data.challenge,
+      counter: authenticatorCounter,
+    });
+    const mApproved = await execV2({ ...approveBody, yubikeyAssertion: mAssertion }, 200);
+    expect(mApproved.data.status).toBe('approved');
+    expect(mApproved.data.totalCents).toBe(19000);
+    expect(mApproved.data.paidCents).toBe(0);
+  });
 });

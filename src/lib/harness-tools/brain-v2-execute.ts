@@ -77,13 +77,28 @@ const purchaseTerms = z.strictObject({
   deliveryRoute: deliveryRouteEnum.optional(),
 });
 
+const tier3PurchaseTerms = z.strictObject({
+  ...purchaseTerms.shape,
+  writtenSupplier: note.optional(),
+  unitPriceCents: positiveMoneyCents.optional(),
+  currency: z.literal('CNY').optional(),
+  taxBasis: z.literal('included').optional(),
+  leadTime: note.optional(),
+  validUntil: z.string().trim().min(1).max(64).optional(),
+  supplierConditions: note.optional(),
+  sourceReference: note.optional(),
+  sourceSha256: brainV2Version.optional(),
+  sourceDocumentKind: z.enum(['single_item', 'multiple_items']).optional(),
+  sourceDocumentRow: z.number().int().positive().max(10_000).optional(),
+});
+
 const purchaseLineOverrideSchema = z.strictObject({
   orderItemId: brainV2Id,
   deliveryRoute: deliveryRouteEnum.optional(),
   supplierContactId: brainV2Id.optional(),
   supplierExpectedVersion: brainV2Version.optional(),
   channel: channel.optional(),
-  terms: purchaseTerms.optional(),
+  terms: tier3PurchaseTerms.optional(),
 });
 
 const purchasePaymentSchema = z.strictObject({
@@ -610,11 +625,31 @@ async function buildTier3HumanSummary(
     const partyName = po
       ? (po.lines[0]?.terms.writtenSupplier || po.lines[0]?.terms.supplier)
       : input.lines?.[0]?.terms?.payee;
+    let amountCents: number | undefined = po ? po.totalCents : undefined;
+    if (!po && input.lines?.length && input.lines.every(l => typeof l.terms?.unitPriceCents === 'number' && l.terms.unitPriceCents > 0)) {
+      const purchaseCtx = await brainV2PurchaseContext(tx, input.orderId).catch(() => null);
+      if (purchaseCtx) {
+        let total = 0;
+        let allResolved = true;
+        for (const l of input.lines) {
+          const lineCtx = purchaseCtx.lines.find(c => c.item.id === l.orderItemId);
+          const qty = lineCtx
+            ? (lineCtx.shortageQuantity > 0 ? lineCtx.shortageQuantity : Number(lineCtx.item.quantity ?? 0))
+            : 0;
+          if (!qty || !l.terms?.unitPriceCents) {
+            allResolved = false;
+            break;
+          }
+          total += l.terms.unitPriceCents * qty;
+        }
+        if (allResolved && Number.isSafeInteger(total) && total > 0) amountCents = total;
+      }
+    }
     return {
       ...base,
       orderId: input.orderId,
       ...(po?.id || input.purchaseOrderId ? { purchaseOrderId: po?.id ?? input.purchaseOrderId } : {}),
-      ...(po ? { amountCents: po.totalCents } : {}),
+      ...(amountCents !== undefined ? { amountCents } : {}),
       ...(partyName ? { partyName } : {}),
     };
   }
@@ -799,10 +834,8 @@ async function buildMachineVerifiedTerms(
   line: Awaited<ReturnType<typeof brainV2PurchaseContext>>['lines'][number],
   supplierContactId: string,
   channelValue: z.infer<typeof channel>,
-  rawTerms: z.infer<typeof purchaseTerms>,
+  rawTerms: z.infer<typeof tier3PurchaseTerms>,
 ) {
-  if (!line.supplierQuote) throw new BrainV2Error(409, 'BRAIN_V2_PURCHASE_QUOTE_REQUIRED');
-  if (!line.canCreatePurchase) throw new BrainV2Error(409, 'BRAIN_V2_PURCHASE_LINE_BLOCKED');
   const contact = await readContact(tx, supplierContactId);
   const brand = line.brandId ?? (line.brandName ? (await tx.brand.findUnique({ where: { name: line.brandName },
     select: { id: true } }))?.id : null);
@@ -810,27 +843,77 @@ async function buildMachineVerifiedTerms(
     || (channelValue === 'email' && !contact.email) || (channelValue === 'phone' && !contact.phone)) {
     throw new BrainV2Error(409, 'BRAIN_V2_SUPPLIER_NOT_MATCHED');
   }
-  const written = line.supplierQuote;
-  if (written.taxBasis !== 'included') throw new BrainV2Error(409, 'BRAIN_V2_PURCHASE_TAX_REVIEW_REQUIRED');
-  const linePayableCents = written.unitPriceCents * line.shortageQuantity;
+
+  if (line.supplierQuote) {
+    if (!line.canCreatePurchase) throw new BrainV2Error(409, 'BRAIN_V2_PURCHASE_LINE_BLOCKED');
+    const written = line.supplierQuote;
+    if (written.taxBasis !== 'included') throw new BrainV2Error(409, 'BRAIN_V2_PURCHASE_TAX_REVIEW_REQUIRED');
+    const linePayableCents = written.unitPriceCents * line.shortageQuantity;
+    if (!Number.isSafeInteger(linePayableCents)) throw new BrainV2Error(400, 'INVALID_BRAIN_V2_PURCHASE_TERMS');
+    const terms = normalizePurchaseTerms({
+      ...rawTerms,
+      supplier: contact.companyName,
+      linePayableCents,
+      deliveryRoute: rawTerms.deliveryRoute ?? 'supplier_to_libereal',
+      sourceDocumentKind: 'single_item',
+      sourceDocumentRow: undefined,
+      writtenSupplier: written.supplier,
+      unitPriceCents: written.unitPriceCents,
+      currency: written.currency,
+      taxBasis: written.taxBasis,
+      leadTime: written.leadTime,
+      validUntil: written.validUntil,
+      supplierConditions: written.conditions,
+      sourceReference: written.reference,
+      sourceSha256: written.replyHash,
+    });
+    return { contact, written, linePayableCents, terms };
+  }
+
+  if (!line.canCreatePurchaseWithAdminApproval) throw new BrainV2Error(409, 'BRAIN_V2_PURCHASE_LINE_BLOCKED');
+  if (rawTerms.taxBasis && rawTerms.taxBasis !== 'included') {
+    throw new BrainV2Error(409, 'BRAIN_V2_PURCHASE_TAX_REVIEW_REQUIRED');
+  }
+  if (
+    !rawTerms.writtenSupplier
+    || !rawTerms.unitPriceCents
+    || rawTerms.currency !== 'CNY'
+    || rawTerms.taxBasis !== 'included'
+    || !rawTerms.leadTime
+    || !rawTerms.validUntil
+    || !rawTerms.supplierConditions
+    || !rawTerms.sourceReference
+    || !rawTerms.sourceSha256
+  ) {
+    throw new BrainV2Error(409, 'BRAIN_V2_PURCHASE_QUOTE_REQUIRED');
+  }
+  if (rawTerms.sourceDocumentKind === 'multiple_items' && !rawTerms.sourceDocumentRow) {
+    throw new BrainV2Error(400, 'INVALID_BRAIN_V2_PURCHASE_TERMS');
+  }
+  const linePayableCents = rawTerms.unitPriceCents * line.shortageQuantity;
   if (!Number.isSafeInteger(linePayableCents)) throw new BrainV2Error(400, 'INVALID_BRAIN_V2_PURCHASE_TERMS');
+  const sourceDocumentKind = rawTerms.sourceDocumentKind ?? 'single_item';
   const terms = normalizePurchaseTerms({
     ...rawTerms,
     supplier: contact.companyName,
     linePayableCents,
     deliveryRoute: rawTerms.deliveryRoute ?? 'supplier_to_libereal',
-    sourceDocumentKind: 'single_item',
-    writtenSupplier: written.supplier,
-    unitPriceCents: written.unitPriceCents,
-    currency: written.currency,
-    taxBasis: written.taxBasis,
-    leadTime: written.leadTime,
-    validUntil: written.validUntil,
-    supplierConditions: written.conditions,
-    sourceReference: written.reference,
-    sourceSha256: written.replyHash,
+    sourceDocumentKind,
+    ...(sourceDocumentKind === 'multiple_items' ? { sourceDocumentRow: rawTerms.sourceDocumentRow } : { sourceDocumentRow: undefined }),
+    writtenSupplier: rawTerms.writtenSupplier,
+    unitPriceCents: rawTerms.unitPriceCents,
+    currency: 'CNY',
+    taxBasis: 'included',
+    leadTime: rawTerms.leadTime,
+    validUntil: rawTerms.validUntil,
+    supplierConditions: rawTerms.supplierConditions,
+    sourceReference: rawTerms.sourceReference,
+    sourceSha256: rawTerms.sourceSha256,
   });
-  return { contact, written, linePayableCents, terms };
+  if (!terms.validUntil || Date.parse(terms.validUntil) <= Date.now()) {
+    throw new BrainV2Error(409, 'BRAIN_V2_PURCHASE_QUOTE_CHANGED');
+  }
+  return { contact, written: null, linePayableCents, terms };
 }
 
 async function createPurchase(tx: Db, input: Extract<Input, { action: 'purchase.create_order' }>, actor: PurchaseActor,
@@ -1057,7 +1140,10 @@ async function prepareAndApproveDraftPo(
       if (override.supplierExpectedVersion) {
         version(brainV2ContactVersion(contact), override.supplierExpectedVersion);
       }
-      const workspace = lineCtx.requirement ? await purchaseWorkspace(tx, input.orderId) : await prepareOrderPurchases(tx, input.orderId, actor);
+      let workspace = await purchaseWorkspace(tx, input.orderId);
+      if (!workspace.lines.some(l => l.orderItemId === override.orderItemId)) {
+        workspace = await prepareOrderPurchases(tx, input.orderId, actor);
+      }
       const reqLine = workspace.lines.find(l => l.orderItemId === override.orderItemId);
       if (!reqLine || reqLine.purchaseOrderId) throw new BrainV2Error(409, 'BRAIN_V2_PURCHASE_LINE_BLOCKED');
       const saved = await savePurchaseLine(tx, {
