@@ -124,7 +124,7 @@ function DrawerPanel({
         >
           <div className={`flex flex-wrap items-start gap-3 border-b px-4 py-4 sm:px-6 ${uiSurfaces.border}`}>
             <div className="min-w-0 flex-1">
-              <h2 id={`${id}-title`} className={`break-words text-lg font-semibold ${uiSurfaces.titleText}`}>{title}</h2>
+              <h2 id={`${id}-title`} className={`break-words text-lg font-medium ${uiSurfaces.titleText}`}>{title}</h2>
               {subtitle != null && (
                 <div id={`${id}-subtitle`} className={`mt-1 text-sm leading-6 ${uiSurfaces.textSecondary}`}>{subtitle}</div>
               )}

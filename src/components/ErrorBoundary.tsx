@@ -37,8 +37,8 @@ export default class ErrorBoundary extends Component<Props, State> {
       }
       return (
         <div className="min-h-[200px] flex items-center justify-center p-6">
-          <div className="max-w-md w-full bg-red-50 border border-red-200 rounded-2xl p-6 text-center">
-            <h2 className="text-lg font-semibold text-red-800 mb-2">出现了一些问题</h2>
+          <div className="max-w-md w-full bg-red-50 border border-red-200 rounded-brand-lg p-6 text-center">
+            <h2 className="text-lg font-medium text-red-800 mb-2">出现了一些问题</h2>
             <p className="text-sm text-red-600 mb-4">
               页面渲染时遇到错误。请刷新页面重试。
             </p>

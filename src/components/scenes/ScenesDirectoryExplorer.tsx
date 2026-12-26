@@ -1,7 +1,6 @@
 'use client';
 
 import { useMemo, useState, type ReactNode } from 'react';
-import Image from 'next/image';
 import Link from 'next/link';
 import {
   ArrowRight,
@@ -17,6 +16,8 @@ import {
 import HomeSectionHeader from '@/components/home/HomeSectionHeader';
 import QuickOrderModal from '@/components/QuickOrderModal';
 import { EmptyState } from '@/components/ui/EmptyState';
+import LivePhotoMedia from '@/components/ui/LivePhotoMedia';
+import { getSceneLivePhotoArtwork } from '@/lib/topic-card-media';
 import { uiSurfaces } from '@/lib/ui-surfaces';
 
 export type SceneDirectoryItem = {
@@ -43,47 +44,51 @@ type ScenesDirectoryExplorerProps = {
 };
 
 const quickLinks = [
-  { label: '实验支持', href: '/support', icon: BookOpen },
+  { label: '研究工具', href: '/research-tools', icon: BookOpen },
   { label: '实验方案', href: '/protocols', icon: Library },
   { label: '产品目录', href: '/products/catalog', icon: Search },
 ] as const;
 
 function SceneCard({ scene }: { scene: SceneDirectoryItem }) {
+  const [active, setActive] = useState(false);
+  const liveMedia = getSceneLivePhotoArtwork(scene.slug);
   return (
     <Link
       href={`/scenes/${scene.slug}`}
       data-light-tier="card"
-      className={`group relative min-h-[12rem] overflow-hidden rounded-brand border border-[var(--surface-border)] bg-[var(--surface-panel)] transition-colors hover:border-[var(--brand-color-primary-border-hover)] ${uiSurfaces.focusRing} ${uiSurfaces.lightCard}`}
+      onMouseEnter={() => setActive(true)}
+      onMouseLeave={() => setActive(false)}
+      onFocus={() => setActive(true)}
+      onBlur={() => setActive(false)}
+      className={`group flex flex-col overflow-hidden rounded-brand-lg border border-[var(--surface-border)] bg-[var(--surface-panel)] transition-colors hover:border-[var(--brand-color-primary-border-hover)] ${uiSurfaces.focusRing} ${uiSurfaces.lightCard}`}
     >
-      <div className="absolute inset-0 bg-[var(--surface-muted)]">
-        <Image
-          src={scene.imageSrc}
+      <div className="relative aspect-[16/9] w-full overflow-hidden border-b border-[var(--surface-border)] bg-[var(--surface-muted)]">
+        <LivePhotoMedia
+          staticSrc={scene.imageSrc}
+          liveSrc={liveMedia.liveSrc}
           alt={`${scene.title} 场景图`}
-          fill
-          className={`object-cover ${uiSurfaces.lightMedia} motion-safe:transition-transform motion-safe:duration-300 motion-safe:group-hover:scale-[1.03]`}
-          sizes="(min-width: 1024px) 33vw, (min-width: 640px) 50vw, 100vw"
+          active={active}
+          playOnceOnView={false}
+          className="h-full w-full"
+          imgClassName={`object-cover ${uiSurfaces.lightMedia}`}
         />
       </div>
-      <div
-        className="absolute inset-0 bg-gradient-to-t from-black/78 via-black/32 to-black/10"
-        aria-hidden="true"
-      />
-      <div className="relative flex min-h-[12rem] flex-col justify-between p-4 sm:p-5">
-        <div className="flex items-start justify-between gap-3">
-          <span className="inline-flex items-center rounded-brand-sm border border-white/25 bg-black/35 px-2.5 py-1 text-[length:var(--type-card-meta)] font-medium text-white backdrop-blur-sm">
-            {scene.eyebrow}
-          </span>
-          <ArrowRight
-            className="h-4 w-4 shrink-0 text-white/80 motion-safe:transition-transform motion-safe:group-hover:translate-x-0.5 group-hover:text-white"
-            aria-hidden="true"
-          />
-        </div>
-
+      <div className="flex flex-1 flex-col justify-between p-4 sm:p-5">
         <div>
-          <h3 className="text-[length:var(--type-card-title)] font-medium leading-[var(--type-leading-card-title)] tracking-[var(--type-tracking-card-title)] text-white libereal-heading-balance">
+          <div className="flex items-start justify-between gap-3">
+            <span className={`inline-flex items-center rounded-brand-sm border border-[var(--brand-color-border)] bg-[var(--brand-color-bg-subtle)] px-2.5 py-1 text-[length:var(--type-card-meta)] font-medium ${uiSurfaces.textInteractive}`}>
+              {scene.eyebrow}
+            </span>
+            <ArrowRight
+              className="mt-1 h-4 w-4 shrink-0 text-[var(--brand-color-text-secondary)] motion-safe:transition-transform motion-safe:group-hover:translate-x-0.5 group-hover:text-[var(--brand-color-text-interactive)]"
+              aria-hidden="true"
+            />
+          </div>
+
+          <h3 className={`mt-3 text-[length:var(--type-card-title)] font-medium leading-[var(--type-leading-card-title)] tracking-[var(--type-tracking-card-title)] libereal-heading-balance ${uiSurfaces.titleText}`}>
             {scene.title}
           </h3>
-          <p className="mt-1.5 line-clamp-2 text-[length:var(--type-card-body)] leading-[1.55] text-white/85">
+          <p className={`mt-1.5 line-clamp-2 text-[length:var(--type-card-body)] leading-[1.55] ${uiSurfaces.textSecondary}`}>
             {scene.summary}
           </p>
         </div>
@@ -155,8 +160,8 @@ export default function ScenesDirectoryExplorer({
               </span>
             </a>
 
-            <a
-              href="#public-tools"
+            <Link
+              href="/public-tools"
               className={`group flex min-h-[48px] items-center gap-2.5 rounded-brand border border-[var(--surface-border)] bg-[var(--surface-muted)] px-3.5 py-2.5 transition-colors hover:border-[var(--brand-color-primary-border-hover)] hover:bg-[var(--surface-hover)] ${uiSurfaces.focusRing}`}
             >
               <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-brand-sm bg-[var(--surface-panel)] text-[var(--brand-color-text-interactive)]">
@@ -165,7 +170,7 @@ export default function ScenesDirectoryExplorer({
               <span className={`min-w-0 text-[length:var(--type-card-button)] font-medium ${uiSurfaces.titleText}`}>
                 公共工具
               </span>
-            </a>
+            </Link>
 
             <button
               type="button"

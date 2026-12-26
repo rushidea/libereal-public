@@ -185,7 +185,7 @@ function ApplicationTooltip({ id, tooltip }: { id: string; tooltip: TooltipState
       id={id}
       role="tooltip"
       style={{ top, left }}
-      className={`pointer-events-none fixed z-site-overlay w-64 max-w-[calc(100vw-24px)] rounded-[var(--brand-border-radius)] border p-2.5 shadow-lg ${uiSurfaces.panelStrong} ${uiSurfaces.border} ${uiSurfaces.popoverEnter}`}
+      className={`pointer-events-none fixed z-site-overlay w-64 max-w-[calc(100vw-24px)] rounded-[var(--brand-border-radius)] border p-2.5 ${uiSurfaces.panelStrong} ${uiSurfaces.border} ${uiSurfaces.popoverEnter}`}
     >
       <div className="flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5">
         <span className={`font-[family-name:var(--brand-font-family-code)] text-[length:var(--type-meta)] font-medium ${uiSurfaces.titleText}`}>

@@ -1,7 +1,7 @@
 'use client';
 
 import { useId, useState, type KeyboardEvent } from 'react';
-import { AlertTriangle, CheckCircle2, Sparkles } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, Lightbulb } from 'lucide-react';
 import { uiSurfaces } from '@/lib/ui-surfaces';
 
 export interface ProtocolNotesTabsProps {
@@ -109,7 +109,7 @@ export default function ProtocolNotesTabs({
                   : 'border-transparent text-[var(--brand-color-text-secondary)] hover:text-[var(--brand-color-text)]'
               }`}
             >
-              <Sparkles
+              <Lightbulb
                 className={`h-4 w-4 shrink-0 ${
                   currentTab === 'community'
                     ? 'text-[var(--brand-color-text-interactive)]'
@@ -134,7 +134,7 @@ export default function ProtocolNotesTabs({
               </>
             ) : (
               <>
-                <Sparkles
+                <Lightbulb
                   className="h-4 w-4 shrink-0 text-[var(--brand-color-text-interactive)]"
                   aria-hidden="true"
                 />

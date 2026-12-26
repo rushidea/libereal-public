@@ -183,7 +183,7 @@ export default function AfterSalesManager({initialOrder,initialLoss=''}:{initial
     {message&&<p role="status" className={workbenchSuccessBox}>{message}</p>}
     {!view&&!busy&&<div className="space-y-4">
       <AdminStatCards cards={statCards} label="售后队列统计" onSelect={next=>setQueueFilter((next as QueueFilter|null)??'all')}/>
-      {queueFilter!=='unassigned'&&<section className="space-y-2"><h2 className={`font-semibold ${uiSurfaces.titleText}`}>售后记录</h2>
+      {queueFilter!=='unassigned'&&<section className="space-y-2"><h2 className={`font-medium ${uiSurfaces.titleText}`}>售后记录</h2>
         {filteredRows.length===0?<p className={`text-sm ${uiSurfaces.textSecondary}`}>没有符合条件的售后记录。</p>:
           <div className={`overflow-hidden rounded-[var(--brand-border-radius-lg)] ${uiSurfaces.panel}`}>
             <div className="dv-admin-scroll" role="region" aria-label="售后记录表格，可横向滚动" tabIndex={0}>
@@ -212,25 +212,25 @@ export default function AfterSalesManager({initialOrder,initialLoss=''}:{initial
               </table>
             </div>
           </div>}</section>}
-      {sources.length>0&&<section className={`space-y-3 ${workbenchCard}`}><h2 className={`font-semibold ${uiSurfaces.titleText}`}>尚待接手的履约异常</h2>
+      {sources.length>0&&<section className={`space-y-3 ${workbenchCard}`}><h2 className={`font-medium ${uiSurfaces.titleText}`}>尚待接手的履约异常</h2>
         <div className="space-y-2">{sources.map(row=><div key={row.id} className={`flex flex-wrap items-center gap-3 ${workbenchWarningBox}`}>
           <button type="button" className={`min-h-11 font-medium underline ${uiSurfaces.textInteractive} ${uiSurfaces.focusRing}`} onClick={()=>void load(row.orderId,'',row.id)}>{row.orderId} · {row.name}</button>
           <span className="tabular-nums">{row.remaining} 件 · {row.reference}</span>
         </div>)}</div></section>}
     </div>}
-    {view&&<><section className={`space-y-2 tabular-nums ${workbenchCard}`}><h2 className={`font-semibold ${uiSurfaces.titleText}`}>原订单 {view.order.id}</h2>
+    {view&&<><section className={`space-y-2 tabular-nums ${workbenchCard}`}><h2 className={`font-medium ${uiSurfaces.titleText}`}>原订单 {view.order.id}</h2>
       <p className="text-sm">{view.order.acceptedAt?'Libereal 接单于 '+date(view.order.acceptedAt):'原接单记录待核对'}</p>
       {view.lines.map(line=><p key={line.id} className="text-sm">{line.name} · {line.catalogNumber||line.id} · {line.quantity} 件 · 原行单价 {money(Math.round(line.unitPrice*100))}</p>)}
       <div className="flex flex-wrap items-center gap-3 pt-1">{rights.includes('orders.write')&&<button className={button} disabled={busy} onClick={()=>choose({action:'open'})}>登记本单售后</button>}
         {rights.includes('purchases.read')&&<Link className={`text-sm underline ${uiSurfaces.textInteractive}`} href={'/admin/purchases?orderId='+encodeURIComponent(view.order.id)}>本单采购</Link>}
         {rights.includes('finance.read')&&<Link className={`text-sm underline ${uiSurfaces.textInteractive}`} href={'/admin/finance?orderId='+encodeURIComponent(view.order.id)}>本单票款</Link>}</div></section>
-      {view.shortfalls.length>0&&<section className="space-y-2"><h2 className={`font-semibold ${uiSurfaces.titleText}`}>原履约记录</h2>{view.shortfalls.map(loss=>
+      {view.shortfalls.length>0&&<section className="space-y-2"><h2 className={`font-medium ${uiSurfaces.titleText}`}>原履约记录</h2>{view.shortfalls.map(loss=>
         <div key={loss.resolutionId} className={`space-y-2 tabular-nums ${workbenchSubtleBox}`}><p>{loss.reference} · {loss.quantity} 件 · 已关联售后 {loss.claimed} 件</p>
           {loss.approved.map(right=><p key={right.id}>原补发批准 {right.id} · 可发 {right.available} 件 · 已发 {right.dispatched} 件 · {right.ambiguous?'待核对本包裹归属':'客户已签收 '+right.customerReceived+' 件'}</p>)}
           {rights.includes('orders.write')&&loss.claimed<loss.quantity&&<button className={button} onClick={()=>choose({action:'open',chosenLoss:loss.resolutionId})}>接续这条履约记录</button>}</div>)}</section>}
       {view.cases.map(row=><section key={row.id} className={`space-y-2 tabular-nums ${workbenchCard}`}>
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className={`font-semibold ${uiSurfaces.titleText}`}>{issueName(row.issue)} · {view.lines.find(l=>l.id===row.orderItemId)?.name} × {row.quantity}</h2>
+          <h2 className={`font-medium ${uiSurfaces.titleText}`}>{issueName(row.issue)} · {view.lines.find(l=>l.id===row.orderItemId)?.name} × {row.quantity}</h2>
           <div className="flex flex-wrap gap-1.5 text-xs">
             <span className={row.customerState==='closed'?uiSurfaces.badgeSuccess:uiSurfaces.badgeInfo}>客户侧 {afterSaleLabel(row.customerState)}</span>
             <span className={uiSurfaces.badgeWarning}>供应商侧 {afterSaleLabel(row.supplierState)}</span>
@@ -262,7 +262,7 @@ export default function AfterSalesManager({initialOrder,initialLoss=''}:{initial
         <div className="flex flex-wrap gap-2">{permitted(row,rights,view).map(action=><button key={action} className={button} disabled={busy} onClick={()=>choose({action,caseId:row.id})}>{afterSaleActions[action]}</button>)}</div></section>)}
       {form&&<div hidden={!!pending}><AfterSaleForm key={[form.action,form.caseId,form.chosenLoss].join('/')} view={view} current={selected} action={form.action} chosenLoss={form.chosenLoss}
         busy={busy} onPreview={preview} onCancel={()=>choose(null)}/></div>}
-      {pending&&<section aria-label="售后办理预览" className={`space-y-3 tabular-nums ${workbenchPreviewBox}`}><h2 className={`font-semibold ${uiSurfaces.titleText}`}>{afterSaleActions[pending.input.action]} · 确认预览</h2>
+      {pending&&<section aria-label="售后办理预览" className={`space-y-3 tabular-nums ${workbenchPreviewBox}`}><h2 className={`font-medium ${uiSurfaces.titleText}`}>{afterSaleActions[pending.input.action]} · 确认预览</h2>
         <p>订单 {pending.input.orderId} · {String((pending.snapshot.item as {name?:string})?.name??'')} × {String(pending.snapshot.scopeQuantity)}</p>
         <p className="text-sm">客户侧 {afterSaleLabel(String(pending.snapshot.nextState))} · 供应商侧 {afterSaleLabel(String(pending.snapshot.nextSupplierState))}</p>
         <Details value={pending.snapshot.operation as Record<string,unknown>|null}/><p className="text-sm">凭据 {String((pending.snapshot.proof as {reference?:string})?.reference??'')}</p>

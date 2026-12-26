@@ -65,7 +65,7 @@ export default function PricingBreakdown({ snapshot, quantity = 1, compact = fal
             <span className={`min-w-0 font-medium ${uiSurfaces.textSecondary}`}>
               {PRICING_STAGE_LABELS[step.stage]}
             </span>
-            <span className={`shrink-0 font-semibold tabular-nums ${uiSurfaces.titleText}`}>
+            <span className={`shrink-0 font-medium tabular-nums ${uiSurfaces.titleText}`}>
               {step.stage === 'tier_discount'
                 ? `-${formatPrice(Math.max(step.before - step.after, 0))}`
                 : step.stage === 'variant'
@@ -79,15 +79,15 @@ export default function PricingBreakdown({ snapshot, quantity = 1, compact = fal
       </div>
       <div className={`mt-3 space-y-1.5 border-t pt-3 text-sm leading-5 ${uiSurfaces.border}`}>
         <div className="flex items-center justify-end gap-4">
-          <span className={`font-semibold tabular-nums ${uiSurfaces.textInteractive}`}>{formatPrice(pricing.finalPrice)}</span>
+          <span className={`font-medium tabular-nums ${uiSurfaces.textInteractive}`}>{formatPrice(pricing.finalPrice)}</span>
         </div>
         <div className={`flex items-center justify-between gap-4 ${uiSurfaces.textSecondary}`}>
           <span className="font-medium">数量</span>
-          <span className={`font-semibold tabular-nums ${uiSurfaces.titleText}`}>×{normalizedQuantity}</span>
+          <span className={`font-medium tabular-nums ${uiSurfaces.titleText}`}>×{normalizedQuantity}</span>
         </div>
         <div className={`flex items-center justify-between gap-4 font-medium ${uiSurfaces.textSecondary}`}>
           <span>小计</span>
-          <span className={`font-semibold tabular-nums ${uiSurfaces.titleText}`}>{formatPrice(subtotal)}</span>
+          <span className={`font-medium tabular-nums ${uiSurfaces.titleText}`}>{formatPrice(subtotal)}</span>
         </div>
       </div>
     </div>

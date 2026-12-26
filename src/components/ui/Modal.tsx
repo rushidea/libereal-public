@@ -143,7 +143,7 @@ function ModalSurface({
         aria-describedby={description ? descriptionId : undefined}
         tabIndex={-1}
         className={`${uiSurfaces.modal} ${uiSurfaces.focusRing} min-w-0 w-full overflow-auto overscroll-contain p-4 text-[length:var(--type-body)] sm:p-6 ${
-          drawer ? 'max-h-[90dvh] rounded-t-xl sm:h-full sm:max-h-none sm:max-w-lg sm:rounded-none' : 'max-h-[calc(100dvh-32px)] max-w-lg rounded-xl'
+          drawer ? 'max-h-[90dvh] rounded-t-brand-lg sm:h-full sm:max-h-none sm:max-w-lg sm:rounded-none' : 'max-h-[calc(100dvh-32px)] max-w-lg rounded-brand-lg'
         } ${className}`}
       >
         {title && <h2 id={titleId} className={`${uiSurfaces.headingBalance} ${uiSurfaces.titleText} break-words text-[length:var(--type-section)] font-medium`}>{title}</h2>}

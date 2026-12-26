@@ -19,7 +19,7 @@ type PromotionHubFlagshipProps = {
 
 export function PromotionHubFlagship({ hub, categoryCards = [] }: PromotionHubFlagshipProps) {
   return (
-    <section data-light-tier="promo" className={`mb-6 space-y-5 rounded-xl p-4 sm:p-6 ${uiSurfaces.panelStrong} ${uiSurfaces.lightHero}`} aria-labelledby="promotion-hub-flagship">
+    <section data-light-tier="promo" className={`mb-6 space-y-5 rounded-brand-lg p-4 sm:p-6 ${uiSurfaces.panelStrong} ${uiSurfaces.lightHero}`} aria-labelledby="promotion-hub-flagship">
       <div className="flex flex-wrap items-start justify-between gap-x-8 gap-y-4">
         <div className="min-w-0 max-w-2xl flex-1 basis-80">
           <h2 id="promotion-hub-flagship" className={`text-[length:var(--type-section-mobile)] font-medium leading-[var(--type-leading-section)] tracking-[var(--type-tracking-section)] sm:text-[length:var(--type-section)] ${uiSurfaces.titleText}`}>
@@ -65,7 +65,7 @@ export function PromotionHubFlagship({ hub, categoryCards = [] }: PromotionHubFl
               key={card.href}
               href={card.href}
               data-light-tier="card"
-              className={`group flex min-h-24 overflow-hidden rounded-xl border bg-[var(--brand-color-bg-subtle)] motion-safe:transition-transform motion-safe:hover:-translate-y-0.5 focus-visible:ring-inset ${uiSurfaces.border} ${uiSurfaces.lightCard} ${uiSurfaces.focusRing}`}
+              className={`group flex min-h-24 overflow-hidden rounded-brand-lg border bg-[var(--brand-color-bg-subtle)] motion-safe:transition-transform focus-visible:ring-inset ${uiSurfaces.border} ${uiSurfaces.lightCard} ${uiSurfaces.focusRing}`}
             >
               <span className={`relative w-28 shrink-0 overflow-hidden xl:w-32 ${uiSurfaces.bgContainer}`}>
                 <Image src={card.image} alt={card.imageAlt} fill sizes="128px" className={`object-cover ${uiSurfaces.lightMedia}`} />

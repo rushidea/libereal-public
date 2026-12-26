@@ -170,7 +170,7 @@ export function SupplierStockTab({ search, onSearchChange, canWrite, revision, o
       )}
       {list && (
         <>
-          <div className={`overflow-x-auto rounded-xl ${uiSurfaces.panel}`} role="region" aria-label="厂家库存列表" tabIndex={0}>
+          <div className={`overflow-x-auto rounded-brand-lg ${uiSurfaces.panel}`} role="region" aria-label="厂家库存列表" tabIndex={0}>
             <table className={`w-full min-w-[76rem] text-start text-sm ${uiSurfaces.text}`}>
               <thead className={`${uiSurfaces.toolbar} ${uiSurfaces.textSecondary}`}>
                 <tr>

@@ -69,6 +69,11 @@ export function getFinanceWorkspace(orderId: string, context: Context) {
   });
 }
 
+export async function getFinanceSnapshotForBrainV2(tx: Prisma.TransactionClient, orderId: string, observedAt = new Date()) {
+  const { view, objectVersion } = await readFinance(tx, orderId, { pilotOrderIds: [orderId] }, observedAt);
+  return { view, objectVersion };
+}
+
 export async function readMonitorFinanceSummary(tx: Prisma.TransactionClient, orderId: string, observedAt = new Date(), collectVersion?: (value: string) => void) {
   const { view, objectVersion } = await readFinance(tx, orderId, { pilotOrderIds: [orderId] }, observedAt);
   collectVersion?.(objectVersion);

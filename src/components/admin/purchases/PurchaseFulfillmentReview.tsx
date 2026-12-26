@@ -39,7 +39,7 @@ export default function PurchaseFulfillmentReview({ orderId, review, canApprove,
 
   const operation = pending?.preview.snapshot.operation;
   return <section className={`space-y-3 tabular-nums ${workbenchCard}`} aria-label="采购发货归属">
-    <h3 className={`font-semibold ${uiSurfaces.titleText}`}>采购发货归属</h3>
+    <h3 className={`font-medium ${uiSurfaces.titleText}`}>采购发货归属</h3>
     {review.inconsistent.length > 0 && <p className={workbenchWarningBox}>客户订单发货数量与发货明细有差异，请先核对发货档案。</p>}
     {review.targets.length > 0 && <ul className="space-y-2 text-sm">{review.targets.map(row => <li key={row.id} className="flex flex-wrap items-center gap-2">
       <span>{row.name} · {row.shipmentId ? `发货单 ${row.reference ?? row.shipmentId}` : '历史发货差额'} · 待核对 {row.quantity}</span>

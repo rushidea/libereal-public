@@ -75,7 +75,7 @@ export default function ProtocolsMobileFilterSheet({
   return createPortal(
     <div className="fixed inset-0 z-site-overlay flex items-end justify-center">
       <div
-        className="absolute inset-0 bg-black/45 backdrop-blur-[2px] transition-opacity duration-200 motion-reduce:transition-none"
+        className="absolute inset-0 bg-black/45-[2px] transition-opacity duration-200 motion-reduce:transition-none"
         aria-hidden="true"
         onClick={onClose}
       />
@@ -86,7 +86,7 @@ export default function ProtocolsMobileFilterSheet({
         aria-modal="true"
         aria-labelledby={titleId}
         tabIndex={-1}
-        className={`relative z-10 flex max-h-[82dvh] w-full max-w-lg flex-col rounded-t-[var(--brand-border-radius-lg)] border-x border-t border-[var(--brand-color-border)] bg-[var(--brand-color-bg-container)] shadow-[0_-12px_32px_rgba(0,0,0,0.18)] ${uiSurfaces.popoverEnter} motion-reduce:animate-none`}
+        className={`relative z-10 flex max-h-[82dvh] w-full max-w-lg flex-col rounded-t-[var(--brand-border-radius-lg)] border-x border-t border-[var(--brand-color-border)] bg-[var(--brand-color-bg-container)] ${uiSurfaces.popoverEnter} motion-reduce:animate-none`}
       >
         <div className="flex justify-center pt-2.5" aria-hidden="true">
           <span className="h-1 w-10 rounded-full bg-[var(--brand-color-border-strong)]" />

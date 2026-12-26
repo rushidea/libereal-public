@@ -157,7 +157,7 @@ export function RuleAdjustmentPanel({ meta, canEditCostPrice, disabled, onPrevie
     <section className={`${pricingPanel} space-y-5 p-4 sm:p-5`} aria-busy={previewing}>
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h2 className={`text-lg font-semibold ${uiSurfaces.titleText}`}>规则调价</h2>
+          <h2 className={`text-lg font-medium ${uiSurfaces.titleText}`}>规则调价</h2>
           <p className={`mt-1 text-sm ${uiSurfaces.textSecondary}`}>选定范围后，预览价格变动及受影响的促销。</p>
         </div>
         {activeMeta && (
@@ -173,7 +173,7 @@ export function RuleAdjustmentPanel({ meta, canEditCostPrice, disabled, onPrevie
           <div className="space-y-2 lg:col-span-2">
             <label htmlFor="pricing-brand-search" className={`block text-sm font-medium ${uiSurfaces.titleText}`}>搜索品牌</label>
             <div className="relative">
-              <Search size={16} aria-hidden="true" className={`pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 ${uiSurfaces.textQuaternary}`} />
+              <Search size={16} aria-hidden="true" className={`pointer-events-none absolute left-3 top-1/2/2 ${uiSurfaces.textQuaternary}`} />
               <input
                 id="pricing-brand-search"
                 type="search"

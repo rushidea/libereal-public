@@ -52,9 +52,9 @@ export function DualAxisLineChart({
   const labelEvery = Math.max(1, Math.ceil(data.length / 10));
 
   return (
-    <div className={`rounded-xl p-4 sm:rounded-2xl ${uiSurfaces.panel} ${className ?? ''}`}>
+    <div className={`rounded-brand-lg p-4 sm:rounded-brand-lg ${uiSurfaces.panel} ${className ?? ''}`}>
       <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-        <h3 className={`text-sm font-semibold ${uiSurfaces.titleText}`}>近 30 天营业额 / 订单数</h3>
+        <h3 className={`text-sm font-medium ${uiSurfaces.titleText}`}>近 30 天营业额 / 订单数</h3>
         <div className={`flex items-center gap-3 text-[11px] ${uiSurfaces.textSecondary}`}>
           <span className="inline-flex items-center gap-1">
             <span className="h-0.5 w-2.5 rounded bg-teal-600" /> 营业额（净额）
@@ -128,8 +128,8 @@ export function PaymentMethodDonut({
   });
 
   return (
-    <div className={`rounded-xl p-4 sm:rounded-2xl ${uiSurfaces.panel} ${className ?? ''}`}>
-      <h3 className={`mb-2 text-sm font-semibold ${uiSurfaces.titleText}`}>支付方式分布（近 90 天）</h3>
+    <div className={`rounded-brand-lg p-4 sm:rounded-brand-lg ${uiSurfaces.panel} ${className ?? ''}`}>
+      <h3 className={`mb-2 text-sm font-medium ${uiSurfaces.titleText}`}>支付方式分布（近 90 天）</h3>
       <div className="flex items-center gap-4">
         <div className="relative flex-shrink-0">
           <svg viewBox="0 0 120 120" className="h-28 w-28" role="img" aria-label="支付方式分布环形图">
@@ -151,7 +151,7 @@ export function PaymentMethodDonut({
             ))}
           </svg>
           <div className="absolute inset-0 flex flex-col items-center justify-center">
-            <b className={`text-sm font-semibold leading-none tabular-nums ${uiSurfaces.titleText}`}>
+            <b className={`text-sm font-medium leading-none tabular-nums ${uiSurfaces.titleText}`}>
               {formatCompactYuan(total)}
             </b>
             <span className={`mt-1 text-[10px] ${uiSurfaces.mutedText}`}>近 90 天</span>
@@ -203,9 +203,9 @@ export function InquiryFunnel({
   ];
 
   return (
-    <div className={`rounded-xl p-4 sm:rounded-2xl ${uiSurfaces.panel} ${className ?? ''}`}>
+    <div className={`rounded-brand-lg p-4 sm:rounded-brand-lg ${uiSurfaces.panel} ${className ?? ''}`}>
       <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-        <h3 className={`text-sm font-semibold ${uiSurfaces.titleText}`}>询价转化漏斗（近 30 天）</h3>
+        <h3 className={`text-sm font-medium ${uiSurfaces.titleText}`}>询价转化漏斗（近 30 天）</h3>
         <div className={`flex items-center gap-3 text-[11px] tabular-nums ${uiSurfaces.textSecondary}`}>
           {rates.map((r) => (
             <span key={r.label}>
@@ -282,9 +282,9 @@ export function ReceivableAgingBar({
   const barColor = (key: string) => (isOverdue(key) ? '#e24b4a' : '#0d9488');
 
   return (
-    <div className={`rounded-xl p-4 sm:rounded-2xl ${uiSurfaces.panel} ${className ?? ''}`}>
+    <div className={`rounded-brand-lg p-4 sm:rounded-brand-lg ${uiSurfaces.panel} ${className ?? ''}`}>
       <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-        <h3 className={`text-sm font-semibold ${uiSurfaces.titleText}`}>待收款账期分布</h3>
+        <h3 className={`text-sm font-medium ${uiSurfaces.titleText}`}>待收款账期分布</h3>
         <span className={`text-xs tabular-nums ${uiSurfaces.textSecondary}`}>
           待回款 <b className={uiSurfaces.titleText}>¥{total.toLocaleString('zh-CN')}</b>
         </span>

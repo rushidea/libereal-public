@@ -139,8 +139,8 @@ export default function DeliveryReview({ id, version, scope, reload, inline = fa
 
   if (inline) {
     return (
-      <section aria-label="登记投递核查" className="rounded-xl border border-[var(--surface-border)] bg-[var(--surface-muted)] p-4 text-xs">
-        <h4 className={`text-sm font-semibold ${uiSurfaces.titleText}`}>登记投递核查</h4>
+      <section aria-label="登记投递核查" className="rounded-brand border border-[var(--surface-border)] bg-[var(--surface-muted)] p-4 text-xs">
+        <h4 className={`text-sm font-medium ${uiSurfaces.titleText}`}>登记投递核查</h4>
         {form}
       </section>
     );

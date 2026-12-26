@@ -3,6 +3,8 @@
 import { useState } from 'react';
 import Link from 'next/link';
 import { ArrowRight, ChevronDown, ChevronUp } from 'lucide-react';
+import TopicLinkCard from '@/components/ui/TopicLinkCard';
+import { resolveProtocolCardMediaList } from '@/lib/topic-card-media';
 import { uiSurfaces } from '@/lib/ui-surfaces';
 
 export interface ResearchTrendWetLabLinksProps {
@@ -132,31 +134,20 @@ export function BufferApplicableProtocolsSection({
       </h2>
 
       <ul className="mt-4 grid gap-2.5 sm:grid-cols-2">
-        {visibleProtocols.map((protocol) => (
-          <li key={protocol.id} className="min-w-0">
-            <Link
-              href={`/protocols/${protocol.id}`}
-              className={`group flex min-h-[44px] h-full items-center justify-between gap-3 rounded-[var(--brand-border-radius)] border border-[var(--brand-color-border)] bg-[var(--brand-color-bg-subtle)] px-3.5 py-2.5 transition-colors hover:border-[var(--brand-color-primary-border-hover)] hover:bg-[var(--brand-color-bg-hover)] ${uiSurfaces.focusRing}`}
-            >
-              <span className="min-w-0">
-                <span
-                  className={`block wrap-anywhere text-[length:var(--type-card-body)] font-medium leading-[1.4] ${uiSurfaces.text} group-hover:text-[var(--brand-color-text-interactive)]`}
-                >
-                  {protocol.title}
-                </span>
-                <span
-                  className={`mt-0.5 block text-[length:var(--type-card-meta)] ${uiSurfaces.textSecondary}`}
-                >
-                  {protocol.category}
-                </span>
-              </span>
-              <ArrowRight
-                className={`h-4 w-4 shrink-0 transition-transform duration-150 group-hover:translate-x-0.5 motion-reduce:transition-none ${uiSurfaces.textInteractive}`}
-                aria-hidden="true"
+        {(() => {
+          const protocolMediaList = resolveProtocolCardMediaList(visibleProtocols);
+          return visibleProtocols.map((protocol, index) => (
+            <li key={protocol.id} className="min-w-0">
+              <TopicLinkCard
+                href={`/protocols/${protocol.id}`}
+                variant="sidebar"
+                media={protocolMediaList[index]}
+                title={protocol.title}
+                eyebrow={protocol.category}
               />
-            </Link>
-          </li>
-        ))}
+            </li>
+          ));
+        })()}
       </ul>
 
       {canCollapse ? (

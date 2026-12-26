@@ -65,7 +65,7 @@ export default function DilutionCalculator({ onSave }: DilutionCalculatorProps) 
     if (result.v1 !== null && !isNaN(result.v1 as number)) parts.push(`V₁ = ${(result.v1 as number).toFixed(4)} mL`);
     if (result.c2 !== null && !isNaN(result.c2 as number)) parts.push(`C₂ = ${(result.c2 as number).toFixed(4)} M`);
     if (result.v2 !== null && !isNaN(result.v2 as number)) parts.push(`V₂ = ${(result.v2 as number).toFixed(4)} mL`);
-    return parts.join('  |  ');
+    return parts.join(' | ');
   };
 
   const copyResult = () => {
@@ -90,7 +90,7 @@ export default function DilutionCalculator({ onSave }: DilutionCalculatorProps) 
   return (
     <div className="space-y-4">
       <div className={`${calculatorPanelClass} p-4`}>
-        <h3 className="text-sm font-semibold text-gray-700 mb-3">溶液稀释计算器 (C₁V₁ = C₂V₂)</h3>
+        <h3 className="text-sm font-medium text-gray-700 mb-3">溶液稀释计算器 (C₁V₁ = C₂V₂)</h3>
 
         <div className="grid grid-cols-2 gap-3">
           {inputs.map((input) => (
@@ -113,14 +113,14 @@ export default function DilutionCalculator({ onSave }: DilutionCalculatorProps) 
       {hasResult && (
         <div className={`${calculatorResultClass} p-4`}>
           <div className="flex items-center justify-between mb-2">
-            <h4 className="text-sm font-semibold text-emerald-700">计算结果</h4>
+            <h4 className="text-sm font-medium text-emerald-700">计算结果</h4>
             <div className="flex gap-2">
               <button
                 onClick={copyResult}
                 className="p-1.5 rounded-lg hover:bg-emerald-100 transition-colors"
                 title="复制结果"
               >
-                {copied ? <Check size={16} className="text-emerald-600" /> : <Copy size={16} className="text-gray-400" />}
+                {copied ? <Check size={16} className="text-emerald-600" /> : <Copy size={16} className="text-[var(--brand-color-text-secondary)]" />}
               </button>
               {session && (
                 <button
@@ -128,7 +128,7 @@ export default function DilutionCalculator({ onSave }: DilutionCalculatorProps) 
                   className="p-1.5 rounded-lg hover:bg-emerald-100 transition-colors"
                   title="保存配方"
                 >
-                  <Save size={16} className="text-gray-400" />
+                  <Save size={16} className="text-[var(--brand-color-text-secondary)]" />
                 </button>
               )}
             </div>

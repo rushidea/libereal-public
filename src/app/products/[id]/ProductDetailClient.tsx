@@ -973,7 +973,7 @@ export default function ProductDetailClient({
           {sectionLinks.length >= 2 && (
             <nav
               aria-label="详情跳转"
-              className="sticky top-[var(--site-header-visible-height,0px)] z-20 -mx-4 overflow-x-auto border-y border-[var(--brand-color-hairline)] bg-[var(--brand-color-bg-container)]/95 px-4 backdrop-blur-sm md:mx-0 md:rounded-brand-lg md:border lg:top-[var(--site-header-visible-height,6.25rem)]"
+              className="sticky top-[var(--site-header-visible-height,0px)] z-20 -mx-4 overflow-x-auto border-y border-[var(--brand-color-hairline)] bg-[var(--brand-color-bg-container)]/95 px-4 md:mx-0 md:rounded-brand-lg md:border lg:top-[var(--site-header-visible-height,6.25rem)]"
             >
               <div className="flex min-w-max items-center gap-1 py-1">
                 {sectionLinks.map(({ href, label }) => (
@@ -1058,7 +1058,7 @@ export default function ProductDetailClient({
             <div className="grid gap-4 [grid-template-columns:repeat(auto-fit,minmax(260px,1fr))]">
               {related.map((p: Product) => (
                 <Link key={p.id} href={`/products/${encodeURIComponent(p.catalogNumber)}?brand=${encodeURIComponent(p.brand)}`} className="group">
-                  <div className={`rounded-[var(--brand-border-radius-lg)] p-4 transition-all hover:-translate-y-0.5 hover:shadow-[var(--shadow-panel)] ${uiSurfaces.panel}`}>
+                  <div className={`rounded-[var(--brand-border-radius-lg)] p-4 transition-all ${uiSurfaces.panel}`}>
                     <div className="relative mb-3 flex h-20 w-full items-center justify-center overflow-hidden rounded-brand border border-[var(--brand-color-hairline)] bg-[var(--brand-color-bg-subtle)]">
                       <ProductImage
                         product={p}

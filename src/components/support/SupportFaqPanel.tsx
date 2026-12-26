@@ -54,10 +54,10 @@ export default function SupportFaqPanel({
               onClick={() => onToggleFaq(openFaq === faq.category ? null : faq.category)}
               className={`flex w-full items-center gap-4 p-5 text-left transition-colors hover:bg-[var(--surface-hover)] ${uiSurfaces.focusRing}`}
             >
-              <div className={`p-2.5 rounded-xl ${faq.color} backdrop-blur-sm`}>
+              <div className={`p-2.5 rounded-brand ${faq.color}`}>
                 <Icon className={`w-5 h-5 ${faq.iconColor}`} />
               </div>
-              <span className={`flex-1 text-lg font-semibold ${uiSurfaces.titleText}`}>{faq.category}</span>
+              <span className={`flex-1 text-lg font-medium ${uiSurfaces.titleText}`}>{faq.category}</span>
               {openFaq === faq.category ? (
                 <ChevronUp className={`h-5 w-5 ${uiSurfaces.textSecondary}`} />
               ) : (
@@ -71,7 +71,7 @@ export default function SupportFaqPanel({
                     key={idx}
                     className={`border-b border-[var(--surface-border)] p-5 last:border-b-0 ${idx !== 0 ? 'border-t' : ''}`}
                   >
-                    <p className={`mb-2 font-semibold ${uiSurfaces.textInteractive}`}>{item.q}</p>
+                    <p className={`mb-2 font-medium ${uiSurfaces.textInteractive}`}>{item.q}</p>
                     <p className={`leading-relaxed ${uiSurfaces.mutedText}`}>{item.a}</p>
                   </div>
                 ))}
@@ -82,7 +82,7 @@ export default function SupportFaqPanel({
       })}
 
       <div className={`mt-8 rounded-brand-lg p-6 ${uiSurfaces.panel}`}>
-        <h3 className={`mb-4 flex items-center gap-2 text-lg font-bold ${uiSurfaces.titleText}`}>
+        <h3 className={`mb-4 flex items-center gap-2 text-lg font-medium ${uiSurfaces.titleText}`}>
           <Headphones className={`h-5 w-5 ${uiSurfaces.textInteractive}`} />
           联系我们
         </h3>

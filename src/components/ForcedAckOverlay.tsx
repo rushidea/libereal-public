@@ -93,7 +93,7 @@ export default function ForcedAckOverlay() {
             <p className={`text-xs font-medium ${uiSurfaces.mutedText}`}>
               重要通知{remaining > 1 ? `（剩余 ${remaining} 条）` : ''}
             </p>
-            <h2 id="forced-ack-title" className={`mt-1 text-lg font-semibold ${uiSurfaces.titleText}`}>
+            <h2 id="forced-ack-title" className={`mt-1 text-lg font-medium ${uiSurfaces.titleText}`}>
               {current.title}
             </h2>
           </div>

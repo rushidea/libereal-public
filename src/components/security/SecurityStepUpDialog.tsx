@@ -167,7 +167,7 @@ function SecurityStepUpChallenge({ action, title, description, onCancel, onVerif
               <p id="security-step-up-method" className={`text-[length:var(--type-body)] font-medium ${uiSurfaces.titleText}`}>验证方式</p>
               <div role="group" aria-labelledby="security-step-up-method" className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-3">
                 {safeMethods.map((item) => (
-                  <button key={item} type="button" aria-pressed={method === item} disabled={working} onClick={() => { setMethod(item); setChallengeId(''); setCode(''); setError(''); }} className={`inline-flex min-h-[44px] items-center justify-center gap-1 rounded-xl border px-2 py-2 text-[length:var(--type-button)] font-medium ${uiSurfaces.focusRing} ${method === item ? `${uiSurfaces.buttonSecondary} border-[var(--brand-color-primary-border-hover)]` : `${uiSurfaces.button} ${uiSurfaces.textSecondary}`}`}>
+                  <button key={item} type="button" aria-pressed={method === item} disabled={working} onClick={() => { setMethod(item); setChallengeId(''); setCode(''); setError(''); }} className={`inline-flex min-h-[44px] items-center justify-center gap-1 rounded-brand border px-2 py-2 text-[length:var(--type-button)] font-medium ${uiSurfaces.focusRing} ${method === item ? `${uiSurfaces.buttonSecondary} border-[var(--brand-color-primary-border-hover)]` : `${uiSurfaces.button} ${uiSurfaces.textSecondary}`}`}>
                     {item === 'totp' || item === 'staging_test' ? <ShieldCheck size={15} /> : item === 'sms' ? <MessageSquare size={15} /> : <Mail size={15} />}{item === 'staging_test' ? '测试口令' : item === 'totp' ? '验证器应用' : item === 'sms' ? '手机短信' : '邮箱验证码'}
                   </button>
                 ))}

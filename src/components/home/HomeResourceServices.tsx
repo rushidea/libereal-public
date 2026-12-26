@@ -24,7 +24,7 @@ import {
   FlaskConical,
   Pause,
   Play,
-  Sparkles,
+  Waves,
   Wrench,
 } from 'lucide-react';
 import HomeSectionHeader from '@/components/home/HomeSectionHeader';
@@ -74,25 +74,25 @@ const SUPPORT_ITEMS: SupportItem[] = [
     label: '计算工具',
     desc: '摩尔浓度、稀释倍数与离心换算',
     icon: Calculator,
-    href: '/support?tab=calculators',
+    href: '/research-tools/calculators',
   },
   {
     label: '荧光光谱',
     desc: '激发发射波长与多色通道查看',
-    icon: Sparkles,
-    href: '/support?tab=spectra',
+    icon: Waves,
+    href: '/research-tools/spectra',
   },
   {
     label: '缓冲液配制',
     desc: '常用实验缓冲液配方与 pH 速查',
     icon: FlaskConical,
-    href: '/support?tab=buffers',
+    href: '/protocols?tab=buffers',
   },
   {
     label: 'CD 分子（HLDA）查询',
     desc: '人类白细胞分化抗原表位检索',
     icon: Dna,
-    href: '/support?tab=cd-markers',
+    href: '/research-tools/cd-markers',
   },
 ];
 
@@ -369,7 +369,7 @@ function DualLightingBanner({
       />
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute inset-x-0 bottom-0 h-6 bg-gradient-to-t from-[var(--brand-color-bg-container)]/35 to-transparent"
+        className="pointer-events-none absolute inset-x-0 bottom-0 h-6 from-[var(--brand-color-bg-container)]/35"
       />
     </div>
   );
@@ -511,7 +511,7 @@ function PaginatedResourceCard({
       onFocusCapture={onFocusCapture}
       onBlurCapture={onBlurCapture}
       onTouchStart={onTouchStart}
-      className={`flex h-full flex-col overflow-hidden rounded-xl ${uiSurfaces.panel}`}
+      className={`flex h-full flex-col overflow-hidden rounded-brand-lg ${uiSurfaces.panel}`}
       data-nosnippet={preventSnippet ? '' : undefined}
     >
       <DualLightingBanner
@@ -633,7 +633,7 @@ function PublicToolRow({ tool }: { tool: PublicToolItem }) {
 
   const content = (
     <>
-      <div className="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-lg border border-[var(--brand-color-hairline)] bg-white/95 text-[var(--brand-color-text-interactive)] shadow-sm dark:bg-white/92 dark:ring-1 dark:ring-inset dark:ring-white/15">
+      <div className="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-lg border border-[var(--brand-color-hairline)] bg-white/95 text-[var(--brand-color-text-interactive)] dark:bg-white/92 dark:ring-1 dark:ring-inset dark:ring-white/15">
         <PublicToolIcon tool={tool} />
       </div>
       <div className="min-w-0 flex-1">
@@ -658,7 +658,7 @@ function PublicToolRow({ tool }: { tool: PublicToolItem }) {
         <ExternalLink
           size={14}
           aria-hidden="true"
-          className={`flex-shrink-0 opacity-75 motion-safe:transition-transform motion-safe:group-hover:-translate-y-0.5 motion-safe:group-hover:translate-x-0.5 ${interactiveText}`}
+          className={`flex-shrink-0 opacity-75 motion-safe:transition-transform motion-safe:group-hover:translate-x-0.5 ${interactiveText}`}
         />
       ) : (
         <ChevronRight
@@ -816,7 +816,7 @@ export default function HomeResourceServices() {
               onPageChange={protocolTimer.setManualPage}
               prevLabel="上一组实验方法"
               nextLabel="下一组实验方法"
-              viewAllHref="/support?tab=protocols"
+              viewAllHref="/protocols"
               viewAllLabel="浏览全部方案"
               intervalMs={PROTOCOL_AUTO_ADVANCE_MS}
               progressCycleKey={protocolTimer.cycleKey}
@@ -858,7 +858,7 @@ export default function HomeResourceServices() {
               onPageChange={toolTimer.setManualPage}
               prevLabel="上一组公共工具"
               nextLabel="下一组公共工具"
-              viewAllHref="/scenes#public-tools"
+              viewAllHref="/public-tools"
               viewAllLabel="查看全部工具"
               preventSnippet
               intervalMs={TOOL_AUTO_ADVANCE_MS}
@@ -883,7 +883,7 @@ export default function HomeResourceServices() {
             </PaginatedResourceCard>
           </div>
 
-          <div className={`overflow-hidden rounded-xl ${uiSurfaces.panel}`}>
+          <div className={`overflow-hidden rounded-brand-lg ${uiSurfaces.panel}`}>
             <div className="grid grid-cols-1 items-stretch border-b border-[var(--brand-color-hairline)] sm:grid-cols-[248px_1fr]">
               <DualLightingBanner
                 daySrc={BANNER_IMAGES.support.day}

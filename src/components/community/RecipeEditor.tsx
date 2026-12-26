@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { X, Plus, Trash2, Save, Send, Sparkles, Beaker } from 'lucide-react';
+import { X, Plus, Trash2, Save, Send, Beaker } from 'lucide-react';
 import { RecipeContent, RECIPE_CATEGORIES } from './types';
 import { bufferSummaries } from '@/data/buffers-summary';
 import { buffers as bufferDetails } from '@/data/buffers-detail';
@@ -95,7 +95,7 @@ export default function RecipeEditor({
   return (
     <div className={`${editorPanelClass} max-h-[85vh] overflow-y-auto p-6`}>
       <div className={`sticky top-0 mb-4 flex items-center justify-between border-b border-[var(--surface-border)] ${uiSurfaces.modal} pb-2`}>
-        <h3 className={`text-lg font-bold ${uiSurfaces.titleText}`}>
+        <h3 className={`text-lg font-medium ${uiSurfaces.titleText}`}>
           {recipeId ? '编辑配方' : '新建配方'}
         </h3>
         <button onClick={onCancel} className={`${uiSurfaces.mutedText} ${uiSurfaces.textInteractiveHover} ${uiSurfaces.focusRing}`}>
@@ -113,7 +113,7 @@ export default function RecipeEditor({
               onClick={loadBlankTemplate}
               className={`rounded-brand border-2 ${uiSurfaces.panel} ${uiSurfaces.text} p-4 text-left transition-colors hover:border-[var(--brand-color-primary)] ${uiSurfaces.focusRing}`}
             >
-              <Sparkles className="w-5 h-5 text-brand-500 mb-2" />
+              <Plus className="w-5 h-5 text-brand-500 mb-2" />
               <p className="font-medium text-gray-800 dark:text-slate-900 text-sm">从零创建</p>
               <p className="text-xs text-gray-500 dark:text-gray-500 mt-1">空白模板，逐步填写</p>
             </button>
@@ -276,7 +276,7 @@ export default function RecipeEditor({
                 <button
                   type="button"
                   onClick={() => setContent(content => ({ ...content, components: content.components.filter((_, idx) => idx !== i) }))}
-                  className="col-span-1 text-gray-400 dark:text-gray-500 hover:text-red-500 dark:hover:text-red-500"
+                  className="col-span-1 text-[var(--brand-color-text-secondary)] dark:text-gray-500 hover:text-red-500 dark:hover:text-red-500"
                 >
                   <Trash2 size={14} />
                 </button>
@@ -314,7 +314,7 @@ export default function RecipeEditor({
                 <button
                   type="button"
                   onClick={() => setContent(content => ({ ...content, preparation: content.preparation.filter((_, idx) => idx !== i) }))}
-                  className="text-gray-400 dark:text-gray-500 hover:text-red-500 dark:hover:text-red-500 mt-2"
+                  className="text-[var(--brand-color-text-secondary)] dark:text-gray-500 hover:text-red-500 dark:hover:text-red-500 mt-2"
                 >
                   <Trash2 size={14} />
                 </button>

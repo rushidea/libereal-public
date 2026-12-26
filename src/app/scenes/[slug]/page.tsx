@@ -4,7 +4,6 @@ import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import {
   Activity,
-  ArrowRight,
   BookOpen,
   CheckCircle2,
   ChevronDown,
@@ -18,7 +17,6 @@ import {
   ListChecks,
   Microscope,
   Package,
-  Sparkles,
   Wrench,
 } from 'lucide-react';
 import AdaptiveHeaderWithProductSearch from '@/components/AdaptiveHeaderWithProductSearch';
@@ -47,6 +45,11 @@ import { getSceneTheme } from '@/lib/scene-theme';
 import { getSceneUiCopy } from '@/lib/scene-ui-copy';
 import { buildBreadcrumbListJsonLd } from '@/lib/seo/json-ld';
 import { buildSeoPageMetadata, enrichSeoDescription } from '@/lib/seo/page-metadata';
+import TopicLinkCard from '@/components/ui/TopicLinkCard';
+import {
+  getResearchTrendCardMedia,
+  resolveProtocolCardMediaList,
+} from '@/lib/topic-card-media';
 import { uiSurfaces } from '@/lib/ui-surfaces';
 import { getAllWechatArticleMetas } from '@/lib/wechat-articles';
 
@@ -248,6 +251,7 @@ export default async function ScenePage({ params }: ScenePageProps) {
       <JsonLd
         data={buildBreadcrumbListJsonLd([
           { name: '首页', path: '/' },
+          { name: '资源中心', path: '/resources' },
           { name: '应用与场景', path: '/scenes' },
           { name: scene.title },
         ])}
@@ -263,6 +267,15 @@ export default async function ScenePage({ params }: ScenePageProps) {
                 className={`inline-flex min-h-[44px] items-center px-1 transition-colors hover:text-[var(--brand-color-text-interactive)] sm:min-h-[32px] ${uiSurfaces.focusRing}`}
               >
                 首页
+              </Link>
+            </li>
+            <li aria-hidden="true">/</li>
+            <li>
+              <Link
+                href="/resources"
+                className={`inline-flex min-h-[44px] items-center px-1 transition-colors hover:text-[var(--brand-color-text-interactive)] sm:min-h-[32px] ${uiSurfaces.focusRing}`}
+              >
+                资源中心
               </Link>
             </li>
             <li aria-hidden="true">/</li>
@@ -453,26 +466,19 @@ export default async function ScenePage({ params }: ScenePageProps) {
                   </h2>
                 </div>
                 <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
-                  {workbench.protocols.map((protocol) => (
-                    <Link
-                      key={protocol.id}
-                      href={`/protocols/${protocol.id}`}
-                      className={`group flex min-h-[44px] flex-col justify-between gap-2 rounded-brand border border-[var(--surface-border)] bg-[var(--surface-muted)] p-3.5 transition-colors hover:border-[var(--brand-color-primary-border-hover)] hover:bg-[var(--surface-hover)] ${uiSurfaces.focusRing}`}
-                    >
-                      <span className={`text-[length:var(--type-card-title-compact)] font-medium leading-[var(--type-leading-card-title)] ${uiSurfaces.titleText}`}>
-                        {protocol.title}
-                      </span>
-                      <span className="flex items-center justify-between gap-2">
-                        <span className={`text-[length:var(--type-card-meta)] ${uiSurfaces.textSecondary}`}>
-                          {protocol.category} · {protocol.difficulty}
-                        </span>
-                        <ArrowRight
-                          className="h-3.5 w-3.5 shrink-0 text-[var(--brand-color-text-secondary)] motion-safe:transition-transform motion-safe:group-hover:translate-x-0.5 group-hover:text-[var(--brand-color-text-interactive)]"
-                          aria-hidden="true"
-                        />
-                      </span>
-                    </Link>
-                  ))}
+                  {(() => {
+                    const protocolMediaList = resolveProtocolCardMediaList(workbench.protocols);
+                    return workbench.protocols.map((protocol, index) => (
+                      <TopicLinkCard
+                        key={protocol.id}
+                        href={`/protocols/${protocol.id}`}
+                        variant="compact"
+                        media={protocolMediaList[index]}
+                        eyebrow={`${protocol.category} · ${protocol.difficulty}`}
+                        title={protocol.title}
+                      />
+                    ));
+                  })()}
                 </div>
               </div>
             ) : null}
@@ -552,27 +558,19 @@ export default async function ScenePage({ params }: ScenePageProps) {
             </div>
             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
               {matchedArticles.map((article) => (
-                <Link
+                <TopicLinkCard
                   key={article.slug}
                   href={`/discoveries/${article.slug}`}
-                  className={`group flex min-h-[44px] flex-col justify-between gap-2 rounded-brand border border-[var(--surface-border)] bg-[var(--surface-muted)] p-3.5 transition-colors hover:border-[var(--brand-color-primary-border-hover)] hover:bg-[var(--surface-hover)] ${uiSurfaces.focusRing}`}
-                >
-                  <div>
-                    <h3 className={`text-[length:var(--type-card-title-compact)] font-medium leading-[var(--type-leading-card-title)] ${uiSurfaces.titleText}`}>
-                      {article.title}
-                    </h3>
-                    <p className={`mt-1.5 line-clamp-2 text-[length:var(--type-card-meta)] leading-relaxed ${uiSurfaces.textSecondary}`}>
-                      {article.summary}
-                    </p>
-                  </div>
-                  <span className={`inline-flex items-center gap-1 text-[length:var(--type-card-button)] font-medium ${uiSurfaces.textInteractive}`}>
-                    <span>阅读全文</span>
-                    <ArrowRight
-                      className="h-3.5 w-3.5 motion-safe:transition-transform motion-safe:group-hover:translate-x-0.5"
-                      aria-hidden="true"
-                    />
-                  </span>
-                </Link>
+                  variant="standard"
+                  media={
+                    article.cover
+                      ? { staticSrc: article.cover, tone: 'photo' }
+                      : undefined
+                  }
+                  title={article.title}
+                  description={article.summary}
+                  ctaLabel="阅读全文"
+                />
               ))}
             </div>
           </section>
@@ -592,11 +590,7 @@ export default async function ScenePage({ params }: ScenePageProps) {
 
         {workbench.trends.length > 0 ? (
           <section className={`mb-8 rounded-brand-lg p-4 sm:p-5 ${uiSurfaces.panel}`}>
-            <div className="mb-3 flex items-center gap-2">
-              <Sparkles
-                className="h-4 w-4 shrink-0 text-[var(--brand-color-text-interactive)]"
-                aria-hidden="true"
-              />
+            <div className="mb-3">
               <h2
                 className={`text-[length:var(--type-card-title)] font-medium leading-[var(--type-leading-card-title)] ${uiSurfaces.titleText}`}
               >
@@ -605,27 +599,16 @@ export default async function ScenePage({ params }: ScenePageProps) {
             </div>
             <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
               {workbench.trends.map((trend) => (
-                <Link
+                <TopicLinkCard
                   key={trend.id}
                   href={trend.href}
-                  className={`group flex min-h-[44px] flex-col justify-between gap-2 rounded-brand border border-[var(--surface-border)] bg-[var(--surface-muted)] p-3.5 transition-colors hover:border-[var(--brand-color-primary-border-hover)] hover:bg-[var(--surface-hover)] ${uiSurfaces.focusRing}`}
-                >
-                  <div>
-                    <p className={`text-[length:var(--type-card-meta)] ${uiSurfaces.textSecondary}`}>
-                      {trend.sectionLabel}
-                    </p>
-                    <h3 className={`mt-1 text-[length:var(--type-card-title-compact)] font-medium leading-[var(--type-leading-card-title)] ${uiSurfaces.titleText}`}>
-                      {trend.label}
-                    </h3>
-                  </div>
-                  <span className={`inline-flex items-center gap-1 text-[length:var(--type-card-button)] font-medium ${uiSurfaces.textInteractive}`}>
-                    <span>查看专题</span>
-                    <ArrowRight
-                      className="h-3.5 w-3.5 motion-safe:transition-transform motion-safe:group-hover:translate-x-0.5"
-                      aria-hidden="true"
-                    />
-                  </span>
-                </Link>
+                  variant="compact"
+                  showAccentDot
+                  media={getResearchTrendCardMedia(trend.id)}
+                  eyebrow={<span className="font-mono">{trend.id} · {trend.sectionLabel}</span>}
+                  title={trend.label}
+                  ctaLabel="查看专题"
+                />
               ))}
             </div>
           </section>

@@ -371,7 +371,7 @@ function ProductsContent() {
     }),
   })) ?? [];
 
-  const catalogTitle = query ? `搜索 "${query}"` : filters.promotion ? '促销产品' : sub ? `${sub} - 产品目录` : cat ? `${cat} - 产品目录` : '产品目录';
+  const catalogTitle = query ? `搜索"${query}"` : filters.promotion ? '促销产品' : sub ? `${sub} - 产品目录` : cat ? `${cat} - 产品目录` : '产品目录';
   const listGroups = useMemo(() => groupProductsForListView(pageProducts, sub || cat || '产品列表'), [pageProducts, sub, cat]);
   const addToCart = (product: Product) => { addItem(product); };
   const isInCart = (id: string) => contextIsInCart(id);
@@ -426,7 +426,7 @@ function ProductsContent() {
                   event.currentTarget.focus({ preventScroll: true });
                   setSidebarOpen(true);
                 }}
-                className={`relative inline-flex h-[34px] shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-[var(--brand-border-radius)] border border-[var(--surface-border)] bg-[var(--surface-muted)] px-2.5 text-[length:var(--type-meta)] font-medium text-[var(--text-muted)] shadow-[var(--shadow-toolbar)] transition-colors hover:border-[var(--brand-color-primary-border-hover)] hover:bg-[var(--surface-hover)] hover:text-[var(--text-interactive-hover)] after:absolute after:-inset-y-[5px] after:inset-x-0 after:content-[''] ${uiSurfaces.focusRing}`}
+                className={`relative inline-flex h-[34px] shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-[var(--brand-border-radius)] border border-[var(--surface-border)] bg-[var(--surface-muted)] px-2.5 text-[length:var(--type-meta)] font-medium text-[var(--text-muted)] transition-colors hover:border-[var(--brand-color-primary-border-hover)] hover:bg-[var(--surface-hover)] hover:text-[var(--text-interactive-hover)] after:absolute after:-inset-y-[5px] after:inset-x-0 after:content-[''] ${uiSurfaces.focusRing}`}
               >
                 <SlidersHorizontal size={14} aria-hidden="true" />
                 <span>筛选</span>
@@ -438,7 +438,7 @@ function ProductsContent() {
               <button
                 type="button"
                 onClick={() => router.push('/compare')}
-                className={`relative inline-flex h-[34px] shrink-0 items-center gap-1 whitespace-nowrap rounded-full bg-[var(--brand-color-primary)] px-2.5 text-[length:var(--type-meta)] font-medium text-[var(--brand-color-primary-text)] tabular-nums shadow-sm transition-colors hover:bg-[var(--brand-color-primary-hover)] after:absolute after:-inset-y-[5px] after:inset-x-0 after:content-[''] lg:h-9 lg:px-3 lg:after:hidden ${uiSurfaces.focusRing}`}
+                className={`relative inline-flex h-[34px] shrink-0 items-center gap-1 whitespace-nowrap rounded-full bg-[var(--brand-color-primary)] px-2.5 text-[length:var(--type-meta)] font-medium text-[var(--brand-color-primary-text)] tabular-nums transition-colors hover:bg-[var(--brand-color-primary-hover)] after:absolute after:-inset-y-[5px] after:inset-x-0 after:content-[''] lg:h-9 lg:px-3 lg:after:hidden ${uiSurfaces.focusRing}`}
               >
                 <GitCompare size={12} aria-hidden="true" />
                 对比 ({compareList.length})
@@ -462,7 +462,7 @@ function ProductsContent() {
                   aria-label="排序方式"
                   value={sortBy}
                   onChange={(e) => setSortBy(e.target.value as SortOption)}
-                  className={`h-[34px] rounded-[var(--brand-border-radius)] border border-[var(--input-border)] bg-[var(--surface-input)] px-2 py-0 text-[length:var(--type-meta)] leading-none text-[var(--text-title)] shadow-[0_1px_2px_rgba(100,116,139,0.12)] transition-colors lg:h-9 lg:px-2.5 ${uiSurfaces.focusRing}`}
+                  className={`h-[34px] rounded-[var(--brand-border-radius)] border border-[var(--input-border)] bg-[var(--surface-input)] px-2 py-0 text-[length:var(--type-meta)] leading-none text-[var(--text-title)] transition-colors lg:h-9 lg:px-2.5 ${uiSurfaces.focusRing}`}
                 >
                   <option value="relevance">相关</option>
                   <option value="price-low">价格 ↑</option>

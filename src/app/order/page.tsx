@@ -832,7 +832,7 @@ export default function OrderCheckoutPage() {
           <div className="min-w-0 space-y-6 lg:col-span-2">
             <section
               aria-labelledby="checkout-address-heading"
-              className="rounded-[var(--brand-border-radius-lg)] border border-[var(--brand-color-border)] bg-[var(--brand-color-bg-container)] p-5 shadow-[var(--shadow-panel)]"
+              className="rounded-[var(--brand-border-radius-lg)] border border-[var(--brand-color-border)] bg-[var(--brand-color-bg-container)] p-5"
             >
               <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
                 <h2 id="checkout-address-heading" className="text-[length:var(--type-card-title)] font-medium leading-[var(--type-leading-card-title)] tracking-[var(--type-tracking-card-title)] text-[var(--brand-color-text)]">
@@ -978,7 +978,7 @@ export default function OrderCheckoutPage() {
 
             <section
               aria-labelledby="checkout-payment-heading"
-              className="rounded-[var(--brand-border-radius-lg)] border border-[var(--brand-color-border)] bg-[var(--brand-color-bg-container)] p-5 shadow-[var(--shadow-panel)]"
+              className="rounded-[var(--brand-border-radius-lg)] border border-[var(--brand-color-border)] bg-[var(--brand-color-bg-container)] p-5"
             >
               <h2 id="checkout-payment-heading" className="mb-4 text-[length:var(--type-card-title)] font-medium leading-[var(--type-leading-card-title)] tracking-[var(--type-tracking-card-title)] text-[var(--brand-color-text)]">
                 付款方式
@@ -1110,7 +1110,7 @@ export default function OrderCheckoutPage() {
             {/* Consolidated Single-Pass Items, Fulfillment & Promotion Review Section */}
             <section
               aria-label="活动与履约复核"
-              className="overflow-hidden rounded-[var(--brand-border-radius-lg)] border border-[var(--brand-color-border)] bg-[var(--brand-color-bg-container)] tabular-nums shadow-[var(--shadow-panel)]"
+              className="overflow-hidden rounded-[var(--brand-border-radius-lg)] border border-[var(--brand-color-border)] bg-[var(--brand-color-bg-container)] tabular-nums"
             >
               <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--brand-color-hairline)] bg-[var(--brand-color-bg-subtle)] px-5 py-3.5">
                 <h2 className="flex flex-wrap items-baseline gap-2 text-[length:var(--type-card-title)] font-medium leading-[var(--type-leading-card-title)] tracking-[var(--type-tracking-card-title)] text-[var(--brand-color-text)]">
@@ -1181,7 +1181,7 @@ export default function OrderCheckoutPage() {
                               <span className="rounded-[var(--brand-border-radius-xs)] border border-[var(--brand-color-hairline)] bg-[var(--brand-color-bg-subtle)] px-1.5 py-0.5 font-mono text-[length:var(--type-card-meta)] text-[var(--brand-color-text-secondary)]">
                                 {product.brand} · {product.catalogNumber}
                                 {product.spec && <span> · {product.spec}</span>}
-                                <PriceTraceCode itemKey={`order:${product.catalogNumber || product.id}`} separator=" · " />
+                                <PriceTraceCode itemKey={`order:${product.catalogNumber || product.id}`} separator=" ·" />
                               </span>
                               <span className={`inline-flex flex-wrap items-center gap-1.5 text-[length:var(--type-card-meta)] ${fulfillment.className}`}>
                                 <span aria-hidden="true" className={`h-1.5 w-1.5 shrink-0 rounded-full ${fulfillment.dotClass}`} />
@@ -1322,7 +1322,7 @@ export default function OrderCheckoutPage() {
           {/* Right Column (1fr, Sticky Summary Card): Coupons + Points/Wallet + Price Breakdown + Primary CTA */}
           <aside
             aria-label="结算明细"
-            className="rounded-[var(--brand-border-radius-lg)] border border-[var(--brand-color-border)] bg-[var(--brand-color-bg-container)] p-5 tabular-nums shadow-[var(--shadow-panel)] lg:col-span-1 lg:sticky lg:top-20"
+            className="rounded-[var(--brand-border-radius-lg)] border border-[var(--brand-color-border)] bg-[var(--brand-color-bg-container)] p-5 tabular-nums lg:col-span-1 lg:sticky lg:top-20"
           >
             <h2 className="mb-4 text-[length:var(--type-section-mobile)] font-medium leading-[var(--type-leading-section)] tracking-[var(--type-tracking-section)] text-[var(--brand-color-text)] sm:text-[length:var(--type-section)]">
               结算明细
@@ -1504,12 +1504,12 @@ export default function OrderCheckoutPage() {
               </div>
 
               {/* Total + Responsive Mobile Sticky Bar / Desktop Full-Width CTA */}
-              <div className="border-t border-[var(--brand-color-hairline)] pt-3 max-lg:fixed max-lg:inset-x-3 max-lg:bottom-[calc(4.75rem+env(safe-area-inset-bottom,0px))] max-lg:z-30 max-lg:flex max-lg:items-center max-lg:justify-between max-lg:gap-3.5 max-lg:rounded-[var(--brand-border-radius-lg)] max-lg:border max-lg:border-[var(--brand-color-border)] max-lg:bg-[var(--brand-color-bg-container)] max-lg:px-3.5 max-lg:py-2.5 max-lg:shadow-[var(--shadow-panel-strong)] lg:space-y-4">
+              <div className="border-t border-[var(--brand-color-hairline)] pt-3 max-lg:fixed max-lg:inset-x-3 max-lg:bottom-[calc(4.75rem+env(safe-area-inset-bottom,0px))] max-lg:z-30 max-lg:flex max-lg:items-center max-lg:justify-between max-lg:gap-3.5 max-lg:rounded-[var(--brand-border-radius-lg)] max-lg:border max-lg:border-[var(--brand-color-border)] max-lg:bg-[var(--brand-color-bg-container)] max-lg:px-3.5 max-lg:py-2.5 lg:space-y-4">
                 <div className="min-w-0 flex-1 pr-1 lg:pr-0">
                   <KeyValueList
                     className="tabular-nums max-lg:[&_.dv-kv-row]:flex! max-lg:[&_.dv-kv-row]:flex-col! max-lg:[&_.dv-kv-row]:items-start! max-lg:[&_.dv-kv-row]:gap-0!"
                     items={[{
-                      label: <>应付总额<PriceTraceCode itemKey="order:summary" separator=" · " /></>,
+                      label: <>应付总额<PriceTraceCode itemKey="order:summary" separator=" ·" /></>,
                       value: (
                         <span className={`relative isolate inline-block overflow-hidden rounded px-1.5 py-0.5 text-[length:var(--type-section-mobile)] font-medium ${uiSurfaces.textInteractive}`}>
                           <PriceTraceSurface itemKey="order:summary" guardTamper />

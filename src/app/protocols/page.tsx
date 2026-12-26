@@ -443,7 +443,8 @@ function ProtocolsContent() {
           <Breadcrumb
             items={[
               { label: '首页', href: '/' },
-              { label: '实验方案库' },
+              { label: '资源中心', href: '/resources' },
+              { label: '标准实验方法' },
             ]}
           />
 
@@ -493,7 +494,7 @@ function ProtocolsContent() {
                   <Search
                     size={17}
                     aria-hidden="true"
-                    className={`pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 ${uiSurfaces.textInteractive}`}
+                    className={`pointer-events-none absolute left-3.5 top-1/2/2 ${uiSurfaces.textInteractive}`}
                   />
                   <input
                     type="text"
@@ -516,7 +517,7 @@ function ProtocolsContent() {
                       type="button"
                       onClick={handleClearSearch}
                       aria-label="清空搜索内容"
-                      className={`absolute right-1 top-1/2 inline-flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-[var(--brand-border-radius-sm)] ${uiSurfaces.textSecondary} ${uiSurfaces.textInteractiveHover} ${uiSurfaces.focusRing}`}
+                      className={`absolute right-1 top-1/2 inline-flex h-10 w-10/2 items-center justify-center rounded-[var(--brand-border-radius-sm)] ${uiSurfaces.textSecondary} ${uiSurfaces.textInteractiveHover} ${uiSurfaces.focusRing}`}
                     >
                       <X size={16} aria-hidden="true" />
                     </button>
@@ -870,7 +871,7 @@ function ProtocolsContent() {
                       <Link
                         key={recipe.id}
                         href={link}
-                        className={`group flex h-full flex-col rounded-[var(--brand-border-radius-lg)] p-5 transition-[transform,border-color,box-shadow] duration-200 ease-[var(--brand-motion-ease-out)] hover:-translate-y-0.5 hover:border-[var(--brand-color-primary-border-hover)] hover:shadow-[var(--shadow-panel-strong)] motion-reduce:transform-none ${uiSurfaces.panel} ${uiSurfaces.focusRing}`}
+                        className={`group flex h-full flex-col rounded-[var(--brand-border-radius-lg)] p-5 transition-[transform,border-color,box-shadow] duration-200 ease-[var(--brand-motion-ease-out)] hover:border-[var(--brand-color-primary-border-hover)] motion-reduce:transform-none ${uiSurfaces.panel} ${uiSurfaces.focusRing}`}
                       >
                         <div className="mb-2.5 flex items-center justify-between gap-2 text-[length:var(--type-meta)]">
                           <span className={`inline-flex items-center gap-1.5 font-medium ${uiSurfaces.textInteractive}`}>

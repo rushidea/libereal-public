@@ -1,12 +1,14 @@
 import type { Prisma } from '@prisma/client';
 import { z } from 'zod';
-import { normalizeOrderPaymentMethod } from '@/data/payment-methods';
+import { formatOrderPaymentMethod, isPostDeliveryPaymentMethod, normalizeOrderPaymentMethod } from '@/data/payment-methods';
 import { listLetterContacts, type LetterContact } from '@/lib/business-letter-contacts';
 import { brandMatchKey, formatBrandDiscountKey } from '@/lib/discount-brand-catalog';
 import { orderItemView } from '@/lib/commerce-records';
 import { isAdminEmail } from '@/lib/auth-helpers';
 import { userSearch } from '@/lib/admin-user-query';
 import { creditLimitForAccount, evaluatePostDeliveryCredit, retentionProgress, spend24mByUser } from '@/lib/customer-credit';
+import { type FinanceWorkspace, invoiceStatus } from '@/lib/finance-workspace';
+import { hasEncryptedInvoiceFile } from '@/lib/invoice-storage';
 import { ORDER_APPROVAL_INCLUDE, merchantOrderApprovalPreview } from '@/lib/order-approval';
 import { jsonObject } from '@/lib/order-catalog-repricing';
 import { resolveTaxInclusiveUnitCostCents } from '@/lib/points-tier-engine';
@@ -16,11 +18,50 @@ import { previewPurchaseDraftRequirements, purchaseWorkspace } from '@/lib/purch
 import { loadPurchaseLines, loadPurchaseOrderSource } from '@/lib/purchase-source';
 import { positiveCents } from '@/lib/purchase-terms';
 import { recordedSupplierOffers, supplierQuoteReviewView } from '@/lib/supplier-quote-review';
-import { readMonitorFinanceSummary } from './business-finance';
+import { getFinanceSnapshotForBrainV2, readMonitorFinanceSummary } from './business-finance';
 import { previewMerchantApprovalForHarness } from './business-order-pricing';
 import { previewInquiryQuoteForHarness } from './inquiry-tools-service';
 import { brainV2BrandId, brainV2Id, brainV2PageNumber, brainV2Pagination, brainV2QueryText, BrainV2Error } from './brain-v2-route';
 import { brainV2Privacy } from './brain-v2-redaction';
+
+export function computeCustomerInvoiceEligibility(financeView: FinanceWorkspace, asOfMs = Date.now()) {
+  const eligibleExistingPlans = Number.isFinite(asOfMs)
+    ? financeView.invoicePlans.filter(p =>
+        p.side === 'customer'
+        && !p.closed
+        && p.readyAt !== null
+        && Number.isFinite(Date.parse(p.readyAt))
+        && Date.parse(p.readyAt) <= asOfMs
+        && (p.issuableCents ?? 0) > 0)
+    : [];
+  const maxExistingPlanIssuableCents = eligibleExistingPlans.reduce((max, p) => Math.max(max, p.issuableCents ?? 0), 0);
+  const newPlanScopeId = financeView.customerInvoiceScopes.length === 1 && financeView.principalCents === 0
+    ? financeView.customerInvoiceScopes[0].id
+    : null;
+  const plannedUnscoped = financeView.invoicePlans
+    .filter(p => p.side === 'customer' && p.invoiceScopeId === null)
+    .reduce((sum, p) => sum + p.usedCents + p.scheduledRemainingCents, 0);
+  const newPlanRoomCents = newPlanScopeId !== null
+    ? Math.max(0, financeView.customerInvoiceScopes[0]?.roomCents ?? 0)
+    : Math.max(0, financeView.principalCents - plannedUnscoped);
+  const remainingInvoiceableCents = Math.max(maxExistingPlanIssuableCents, newPlanRoomCents);
+  return {
+    eligibleExistingPlans,
+    maxExistingPlanIssuableCents,
+    newPlanScopeId,
+    newPlanRoomCents,
+    remainingInvoiceableCents,
+  };
+}
+
+const NEGATIVE_CREDIT_TERMS_RE = /(?:(?:不|非|无|未|拒|拒绝|禁止|不可|不能|不予|不提供|不支持|不允许|不接受|不适用|暂停|取消|停止|终止)[\s0-9天日个月季度A-Za-z\u4e00-\u9fa5]{0,12}(?:月结|账期|挂账|货到付款|签收后付款))|(?:(?:月结|账期|挂账|货到付款|签收后付款)[\s0-9天日个月季度A-Za-z\u4e00-\u9fa5]{0,12}(?:(?:已|被|已被)?\s*(?:取消|暂停|停止|终止|关闭|失效|禁用|驳回|拒绝|不适用|不支持|不允许|不可用?)|(?:未|未获|未经|不|不予)\s*(?:批准|通过|允许|支持|同意)))|预付|款到发货|先款后货|现结|现款|全款发货|款清发货/u;
+const POSITIVE_CREDIT_TERMS_RE = /月结|账期|挂账|货到付款|签收后付款/u;
+
+export function isMonthlyCreditTermsText(value: string | null | undefined): boolean {
+  const text = (value ?? '').trim().replace(/(?:无需|无须|不用|不需|免|非)\s*预付(?:款)?/gu, ' ').trim();
+  if (!text || NEGATIVE_CREDIT_TERMS_RE.test(text)) return false;
+  return POSITIVE_CREDIT_TERMS_RE.test(text);
+}
 
 type Db = Prisma.TransactionClient;
 type Page = { page: number; limit: number };
@@ -491,6 +532,7 @@ export async function brainV2OrderBounds(tx: Db, id: string) {
     tx.purchaseActivity.count({ where: { orderId: id } }), tx.purchaseReplacementLine.count({ where: { orderId: id } }),
     tx.orderStatusHistory.count({ where: { orderId: id } }), tx.shipmentItem.count({ where: { shipment: { orderId: id } } }),
     tx.fulfillmentParcelLine.count({ where: { parcel: { orderId: id } } }),
+    tx.fulfillmentReceipt.count({ where: { parcelLine: { parcel: { orderId: id } } } }),
     tx.creditTransaction.count({ where: { orderId: id } }), tx.financeInvoicePlan.count({ where: { orderId: id } }),
     tx.financeInvoiceAllocation.count({ where: { plan: { orderId: id } } }), tx.financeEvent.count({ where: { orderId: id } }),
     tx.afterSaleEvent.count({ where: { case: { orderId: id } } }), tx.customerCashPosting.count({ where: { orderId: id } }),
@@ -615,6 +657,10 @@ export async function brainV2PurchaseContext(tx: Db, id: string) {
       && ['confirmed', 'partially_shipped'].includes(order.status) && shortageQuantity > 0
       && shortageQuantity === remainingQuantity && Boolean(requirement || unprepared.has(item.id))
       && !requirement?.purchaseOrderId && !purchase && supplierQuote?.taxBasis === 'included' && Date.parse(supplierQuote.validUntil) > Date.now();
+    const canCreatePurchaseWithAdminApproval = workspace.eligibility.eligible && !order.archivedAt
+      && ['confirmed', 'partially_shipped'].includes(order.status) && shortageQuantity > 0
+      && shortageQuantity === remainingQuantity && Boolean(requirement || unprepared.has(item.id))
+      && !requirement?.purchaseOrderId && !purchase;
     const expectedVersion = pricingContentHash({ subject: 'purchase_line', ...base, item, inventory,
       remainingQuantity, heldQuantity, requirement, supplierQuote, currentPurchase: purchase?.version ?? null });
     return {
@@ -634,11 +680,77 @@ export async function brainV2PurchaseContext(tx: Db, id: string) {
       purchaseCoveredQty,
       expectedVersion,
       canCreatePurchase,
+      canCreatePurchaseWithAdminApproval,
     };
   });
   const expectedVersion = pricingContentHash({ subject: 'manual_purchase', ...base, lines: lines.map(line => line.expectedVersion),
     purchases: workspace.orders.map(row => row.version) });
   return { workspace, order, lines, expectedVersion };
+}
+
+export async function brainV2FulfillmentWarehouseVersion(tx: Db, orderId: string) {
+  const [order, orderItems, parcels, receipts] = await Promise.all([
+    tx.order.findUniqueOrThrow({ where: { id: orderId }, select: { status: true, archivedAt: true } }),
+    tx.orderItem.findMany({
+      where: { orderId },
+      orderBy: { position: 'asc' },
+      select: {
+        id: true, quantity: true, shippedQty: true,
+        inventoryReservation: {
+          select: {
+            quantity: true, fulfilledQuantity: true, releasedQuantity: true, supplierBackorderQty: true,
+            account: { select: { actualQuantity: true } },
+          },
+        },
+      },
+    }),
+    tx.fulfillmentParcel.findMany({
+      where: { orderId },
+      orderBy: { id: 'asc' },
+      select: {
+        id: true, route: true, status: true,
+        lines: { orderBy: { id: 'asc' }, select: { id: true, orderItemId: true, quantity: true, receivedQuantity: true } },
+      },
+    }),
+    tx.fulfillmentReceipt.findMany({
+      where: { parcelLine: { parcel: { orderId } } },
+      orderBy: { id: 'asc' },
+      select: { id: true, quantity: true, forwardedQuantity: true, releasedQuantity: true },
+    }),
+  ]);
+  return pricingContentHash({
+    subject: 'fulfillment_warehouse',
+    orderStatus: order.status,
+    archivedAt: order.archivedAt?.toISOString() ?? null,
+    orderItems,
+    parcels,
+    receipts,
+  });
+}
+
+export async function brainV2AfterSaleVersion(tx: Db, caseId: string) {
+  const row = await tx.afterSaleCase.findUnique({
+    where: { id: caseId },
+    select: {
+      id: true, orderId: true, orderItemId: true, quantity: true,
+      customerState: true, supplierState: true, ownerId: true, revision: true, shortfallId: true,
+      events: { orderBy: [{ createdAt: 'asc' }, { id: 'asc' }], select: { id: true } },
+    },
+  });
+  if (!row) throw new BrainV2Error(404, 'AFTER_SALE_CASE_NOT_FOUND');
+  return pricingContentHash({
+    subject: 'after_sale_case',
+    id: row.id,
+    orderId: row.orderId,
+    orderItemId: row.orderItemId,
+    quantity: row.quantity,
+    customerState: row.customerState,
+    supplierState: row.supplierState,
+    ownerId: row.ownerId,
+    revision: row.revision,
+    shortfallId: row.shortfallId,
+    eventIds: row.events.map(e => e.id),
+  });
 }
 
 export function readBrainV2Order(id: string, page: Page) {
@@ -650,8 +762,9 @@ export function readBrainV2Order(id: string, page: Page) {
     } });
     if (!order) throw new BrainV2Error(404, 'ORDER_NOT_FOUND');
     await brainV2OrderBounds(tx, id);
-    const [purchase, acceptance, credit, payments, creditEntries, adjustments, statusHistory, shipments, parcels, parcelLines,
-      afterSales, saleEvents, finance, financialEvents, cashPostings, invoicePlans, invoiceAllocations] = await Promise.all([
+    let financeExpectedVersion = '';
+    const [purchase, acceptance, credit, payments, creditEntries, adjustments, statusHistory, shipments, parcels, parcelLines, receipts,
+      allReceipts, allInboundLines, allParcelIds, fulfillmentWarehouseVersion, afterSales, saleEvents, finance, financeSnapshot, financialEvents, cashPostings, invoicePlans, invoiceAllocations] = await Promise.all([
       brainV2PurchaseContext(tx, id),
       brainV2OrderAcceptance(tx, id),
       evaluatePostDeliveryCredit(tx, { userId: order.customerId, email: order.email, total: order.total, paymentMethod: order.paymentMethod }),
@@ -662,14 +775,41 @@ export function readBrainV2Order(id: string, page: Page) {
       tx.shipment.findMany({ ...take(page), where: { orderId: id }, orderBy: [...recent], include: { items: { orderBy: { id: 'asc' } } } }),
       tx.fulfillmentParcel.findMany({ ...take(page), where: { orderId: id }, orderBy: [...recent] }),
       tx.fulfillmentParcelLine.findMany({ ...take(page), where: { parcel: { orderId: id } }, orderBy: [{ parcel: { createdAt: 'desc' } }, { id: 'asc' }] }),
-      tx.afterSaleCase.findMany({ ...take(page), where: { orderId: id }, orderBy: [...recent] }),
+      tx.fulfillmentReceipt.findMany({
+        ...take(page),
+        where: { parcelLine: { parcel: { orderId: id } } },
+        orderBy: [{ event: { occurredAt: 'desc' } }, { id: 'asc' }],
+        include: {
+          parcelLine: { select: { purchaseOrderId: true, orderItemId: true, parcelId: true, productId: true, variantId: true, catalogNumber: true } },
+          inventoryBatch: { select: { batchNumber: true, inventoryAccountId: true } },
+          event: { select: { occurredAt: true } },
+        },
+      }),
+      tx.fulfillmentReceipt.findMany({
+        where: { parcelLine: { parcel: { orderId: id } } },
+        select: { id: true, quantity: true, forwardedQuantity: true, releasedQuantity: true },
+      }),
+      tx.fulfillmentParcelLine.findMany({
+        where: { parcel: { orderId: id, route: 'supplier_to_libereal', status: { not: 'exception' } } },
+        select: { id: true, quantity: true, receivedQuantity: true },
+      }),
+      tx.fulfillmentParcel.findMany({
+        where: { orderId: id },
+        orderBy: { id: 'asc' },
+        select: { id: true },
+      }),
+      brainV2FulfillmentWarehouseVersion(tx, id),
+      tx.afterSaleCase.findMany({ ...take(page), where: { orderId: id }, orderBy: [...recent],
+        include: { events: { orderBy: [{ createdAt: 'asc' }, { id: 'asc' }], select: { id: true } } } }),
       tx.afterSaleEvent.findMany({ ...take(page), where: { case: { orderId: id } }, orderBy: [...recent] }),
-      readMonitorFinanceSummary(tx, id),
+      readMonitorFinanceSummary(tx, id, new Date(), version => { financeExpectedVersion = version; }),
+      getFinanceSnapshotForBrainV2(tx, id),
       tx.financeEvent.findMany({ ...take(page), where: { orderId: id }, orderBy: [...recent] }),
       tx.customerCashPosting.findMany({ ...take(page), where: { orderId: id }, orderBy: [...recent] }),
       tx.financeInvoicePlan.findMany({ ...take(page), where: { orderId: id }, orderBy: [...recent] }),
       tx.financeInvoiceAllocation.findMany({ ...take(page), where: { plan: { orderId: id } },
-        orderBy: [{ invoice: { createdAt: 'desc' } }, { id: 'asc' }], include: { invoice: true } }),
+        orderBy: [{ invoice: { createdAt: 'desc' } }, { id: 'asc' }],
+        include: { invoice: { include: { events: { orderBy: [{ createdAt: 'asc' }, { id: 'asc' }], select: { action: true, detail: true } } } } } }),
     ]);
     const brandNames = [...new Set(purchase.lines.flatMap(line => line.brandName ? [line.brandName] : []))];
     const brands = await tx.brand.findMany({ where: { OR: [{ name: { in: brandNames } },
@@ -682,29 +822,206 @@ export function readBrainV2Order(id: string, page: Page) {
     const { inquiry, ...base } = order;
     const recipient = order.addressSnapshot ?? (inquiry?.ownerScope === order.ownerScope &&
       inquiry.organizationId === order.organizationId ? inquiry : null);
+    const receiptRows = receipts.map(row => ({
+      id: row.id,
+      parcelId: row.parcelLine.parcelId,
+      parcelLineId: row.parcelLineId,
+      eventId: row.eventId,
+      purchaseOrderId: row.parcelLine.purchaseOrderId,
+      orderItemId: row.parcelLine.orderItemId,
+      productId: row.parcelLine.productId,
+      variantId: row.parcelLine.variantId,
+      catalogNumber: row.parcelLine.catalogNumber,
+      inventoryBatchId: row.inventoryBatchId,
+      inventoryAccountId: row.inventoryBatch.inventoryAccountId,
+      batchNumber: row.inventoryBatch.batchNumber,
+      quantity: row.quantity,
+      forwardedQuantity: row.forwardedQuantity,
+      releasedQuantity: row.releasedQuantity,
+      availableQuantity: Math.max(0, row.quantity - row.forwardedQuantity - row.releasedQuantity),
+      receivedAt: row.event.occurredAt.toISOString(),
+    }));
+    const afterSaleCaseRows = afterSales.map(({ events, ...row }) => ({
+      ...row,
+      expectedVersion: pricingContentHash({
+        subject: 'after_sale_case',
+        id: row.id,
+        orderId: row.orderId,
+        orderItemId: row.orderItemId,
+        quantity: row.quantity,
+        customerState: row.customerState,
+        supplierState: row.supplierState,
+        ownerId: row.ownerId,
+        revision: row.revision,
+        shortfallId: row.shortfallId,
+        eventIds: events.map(e => e.id),
+      }),
+    }));
+    const canInboundReceipt = !order.archivedAt && allInboundLines.some(line => line.receivedQuantity < line.quantity);
+    const canWarehouseDispatch = !order.archivedAt && ['confirmed', 'partially_shipped'].includes(order.status) && (
+      allReceipts.some(row => row.quantity - row.forwardedQuantity - row.releasedQuantity > 0)
+      || purchase.lines.some(line => line.heldQuantity > 0 && line.remainingQuantity > 0)
+    );
+    const financeView = financeSnapshot.view;
+    const flatSupplierContacts = [...suppliers.byBrand.values()].flat();
+    const serializedPurchaseOrders = purchase.workspace.orders.map(({ ledger, ...row }) => {
+      const names = [...new Set(
+        row.lines.map(l => (l.terms.writtenSupplier || l.terms.supplier || '').trim()).filter(Boolean),
+      )];
+      const supplierName = names.length === 1 ? names[0] : null;
+      const matchingContacts = supplierName
+        ? flatSupplierContacts.filter(c => c.companyName.trim() === supplierName)
+        : [];
+      const uniqueContacts = [...new Map(matchingContacts.map(c => [c.id, c])).values()];
+      const matchedContact = uniqueContacts.length === 1 ? uniqueContacts[0] : null;
+      const paymentTerms = row.lines.map(l => (l.terms.paymentTerms ?? '').trim()).find(Boolean) ?? null;
+      const isMonthlyCredit = row.lines.length > 0 && row.lines.every(l => isMonthlyCreditTermsText(l.terms.paymentTerms));
+      return {
+        ...row,
+        supplierId: matchedContact?.supplyMeta?.supplierId || matchedContact?.id || null,
+        supplierContactId: matchedContact?.id ?? null,
+        supplierName,
+        paymentTerms,
+        isMonthlyCredit,
+        activityCount: ledger.length,
+      };
+    });
+    const planViewById = new Map(financeView.invoicePlans.map(p => [p.id, p]));
+    const serializedInvoicePlans = invoicePlans.map(plan => {
+      const pv = planViewById.get(plan.id);
+      return {
+        ...plan,
+        usedCents: pv?.usedCents ?? 0,
+        scheduledRemainingCents: pv?.scheduledRemainingCents ?? 0,
+        remainingCents: pv?.remainingCents ?? 0,
+        issuableCents: pv?.issuableCents ?? null,
+        readyAt: pv?.readyAt ?? null,
+      };
+    });
+    const customerInvoiceIds = [...new Set(
+      invoiceAllocations.filter(a => a.invoice.side === 'customer').map(a => a.invoice.id),
+    )];
+    const uploadedInvoiceLogs = customerInvoiceIds.length
+      ? await tx.auditLog.findMany({
+          where: {
+            action: 'harness.brain.v2.invoice_uploaded',
+            targetType: 'FinanceInvoice',
+            targetId: { in: customerInvoiceIds },
+          },
+          select: { targetId: true },
+        })
+      : [];
+    const uploadedInvoiceIds = new Set(uploadedInvoiceLogs.map(r => r.targetId));
+    const serializedAllocations = invoiceAllocations.map(alloc => {
+      const invStatus = invoiceStatus(alloc.invoice.events);
+      const invSummary = {
+        id: alloc.invoice.id,
+        side: alloc.invoice.side,
+        number: alloc.invoice.number,
+        issuer: alloc.invoice.issuer,
+        recipient: alloc.invoice.recipient,
+        grossCents: alloc.invoice.grossCents,
+        issuedAt: alloc.invoice.issuedAt,
+        sha256: alloc.invoice.sha256,
+        createdAt: alloc.invoice.createdAt,
+      };
+      return {
+        ...alloc,
+        side: alloc.invoice.side,
+        status: invStatus,
+        number: alloc.invoice.number,
+        issuer: alloc.invoice.issuer,
+        recipient: alloc.invoice.recipient,
+        downloadable: alloc.invoice.side === 'customer' && invStatus === 'recorded'
+          && uploadedInvoiceIds.has(alloc.invoice.id)
+          && hasEncryptedInvoiceFile(alloc.invoice.sha256).exists,
+        invoice: invSummary,
+      };
+    });
+    const customerInvoicedCents = financeView.invoicePlans
+      .filter(p => p.side === 'customer')
+      .reduce((sum, p) => sum + p.usedCents, 0);
+    const customerRemainingInvoiceableCents = computeCustomerInvoiceEligibility(financeView).remainingInvoiceableCents;
+    const financePurchases = financeView.purchases.map(po => ({
+      id: po.id,
+      status: po.agreedCents === null ? 'review' : po.pendingInvoiceCents === 0 && po.reconciled ? 'reconciled' : 'open',
+      agreedCents: po.agreedCents,
+      paidCents: po.paidCents,
+      dueCents: po.dueCents,
+      invoicedCents: po.invoicedCents,
+      pendingInvoiceCents: po.pendingInvoiceCents,
+      reconciled: po.reconciled,
+    }));
+    const hasCreatablePurchaseLine = purchase.workspace.eligibility.eligible
+      && purchase.lines.some(line => line.canCreatePurchase);
+    const hasTier3CreatablePurchaseLine = purchase.workspace.eligibility.eligible
+      && !order.archivedAt
+      && ['confirmed', 'partially_shipped'].includes(order.status)
+      && purchase.lines.some(line => line.canCreatePurchaseWithAdminApproval);
     return {
       ...brainV2Privacy('business_sensitive', 'customer_contact', 'customer_institution', 'commercial_pricing', 'inventory',
         'order_payment', 'procurement', 'supplier_contact', 'supplier_quote', 'fulfillment', 'finance', 'after_sales'),
       order: base, recipient, expectedVersion: acceptance.expectedVersion,
+      fulfillmentWarehouseVersion,
+      financeExpectedVersion,
       lines: resultPage(purchase.lines, page, false),
-      payment: { method: order.paymentMethod, paidAt: order.paidAt, attempts: resultPage(payments, page),
-        credit, creditTransactions: resultPage(creditEntries, page) },
+      payment: {
+        method: order.paymentMethod,
+        methodLabel: order.paymentMethod ? formatOrderPaymentMethod(order.paymentMethod) : null,
+        isPostDelivery: isPostDeliveryPaymentMethod(order.paymentMethod),
+        paidAt: order.paidAt,
+        attempts: resultPage(payments, page),
+        credit,
+        creditTransactions: resultPage(creditEntries, page),
+      },
       adjustments: resultPage(adjustments, page), statusHistory: resultPage(statusHistory, page),
       procurement: {
         eligibility: purchase.workspace.eligibility, continuation: purchase.workspace.continuation,
         requirements: resultPage(purchase.workspace.lines, page, false),
-        purchaseOrders: resultPage(purchase.workspace.orders.map(({ ledger, ...row }) => ({ ...row, activityCount: ledger.length })), page, false),
+        purchaseOrders: resultPage(serializedPurchaseOrders, page, false),
         activities: resultPage([...purchase.workspace.activities].reverse(), page, false),
         matchedSuppliers: brands.map(brand => ({ brand, contacts: suppliers.byBrand.get(brand.id) ?? [] })),
         matchedSuppliersHasMore: suppliers.hasMore,
       },
-      fulfillment: { shipments: resultPage(shipments, page), parcels: resultPage(parcels, page), parcelLines: resultPage(parcelLines, page) },
-      finance: { ...finance, events: resultPage(financialEvents, page), cashPostings: resultPage(cashPostings, page),
-        invoicePlans: resultPage(invoicePlans, page), invoiceAllocations: resultPage(invoiceAllocations, page) },
-      afterSales: { cases: resultPage(afterSales, page), events: resultPage(saleEvents, page) },
+      fulfillment: {
+        shipments: resultPage(shipments, page),
+        parcels: resultPage(parcels, page),
+        parcelLines: resultPage(parcelLines, page),
+        receipts: resultPage(receiptRows, page),
+      },
+      finance: {
+        ...finance,
+        principalCents: financeView.principalCents,
+        postingOutstandingCents: financeView.postingOutstandingCents,
+        customerInvoicedCents,
+        customerRemainingInvoiceableCents,
+        purchases: financePurchases,
+        events: resultPage(financialEvents, page),
+        cashPostings: resultPage(cashPostings, page),
+        invoicePlans: resultPage(serializedInvoicePlans, page),
+        invoiceAllocations: resultPage(serializedAllocations, page),
+      },
+      afterSales: { cases: resultPage(afterSaleCaseRows, page), events: resultPage(saleEvents, page) },
       availableActions: [
         { action: 'order.accept', enabled: acceptance.allowed, blockers: acceptance.blockers, expectedVersion: acceptance.expectedVersion },
-        { action: 'purchase.create_order', enabled: purchase.lines.some(line => line.canCreatePurchase) },
+        { action: 'purchase.create_order', enabled: hasCreatablePurchaseLine },
+        { action: 'purchase.set_delivery_route', enabled: !order.archivedAt && ['confirmed', 'partially_shipped'].includes(order.status)
+          && purchase.lines.some(line => !line.requirement?.purchaseOrderId
+            || purchase.workspace.orders.some(po => po.id === line.requirement?.purchaseOrderId && po.status === 'draft')),
+        expectedVersion: purchase.expectedVersion },
+        { action: 'purchase.approve', riskTier: 3, enabled: !order.archivedAt && ['confirmed', 'partially_shipped'].includes(order.status)
+          && (purchase.workspace.orders.some(po => po.status === 'draft' && !po.orderedBefore && po.paidCents === 0)
+            || hasCreatablePurchaseLine
+            || hasTier3CreatablePurchaseLine),
+        expectedVersion: purchase.expectedVersion },
+        { action: 'purchase.confirm_and_pay', riskTier: 3, enabled: !order.archivedAt && ['confirmed', 'partially_shipped'].includes(order.status)
+          && (purchase.workspace.orders.some(po => po.status === 'draft' && !po.orderedBefore && po.paidCents === 0)
+            || hasCreatablePurchaseLine
+            || hasTier3CreatablePurchaseLine),
+        expectedVersion: purchase.expectedVersion },
+        { action: 'purchase.record_payment', riskTier: 3, enabled: !order.archivedAt && !['cancelled', 'closed'].includes(order.status)
+          && purchase.workspace.orders.some(po => ['approved', 'ordered'].includes(po.status) && (po.dueCents ?? 0) > 0),
+        expectedVersion: purchase.expectedVersion },
         { action: 'purchase.record_offline_or_manual', enabled: purchase.workspace.eligibility.eligible && !order.archivedAt
           && ['confirmed', 'partially_shipped'].includes(order.status), expectedVersion: purchase.expectedVersion },
         {
@@ -723,8 +1040,43 @@ export function readBrainV2Order(id: string, page: Page) {
             subject: 'fulfillment_dispatch',
             orderStatus: order.status,
             purchaseVersions: purchase.workspace.orders.map(po => [po.id, po.version]),
-            parcelIds: parcels.map(parcel => parcel.id),
+            parcelIds: allParcelIds.map(parcel => parcel.id),
           }),
+        },
+        {
+          action: 'fulfillment.confirm_inbound_receipt',
+          enabled: canInboundReceipt,
+          expectedVersion: fulfillmentWarehouseVersion,
+        },
+        {
+          action: 'fulfillment.dispatch_from_warehouse',
+          enabled: canWarehouseDispatch,
+          expectedVersion: fulfillmentWarehouseVersion,
+        },
+        {
+          action: 'finance.record_cash_posting',
+          riskTier: 3,
+          enabled: !order.archivedAt && !['cancelled', 'closed'].includes(order.status)
+            && (financeView.postingOutstandingCents ?? 0) > 0 && !financeView.authorityConflict && !financeView.nativePaymentId,
+          expectedVersion: financeExpectedVersion,
+        },
+        {
+          action: 'finance.record_supplier_invoice',
+          enabled: !order.archivedAt && financeView.purchases.some(po => (po.pendingInvoiceCents ?? 0) > 0),
+          expectedVersion: financeExpectedVersion,
+        },
+        {
+          action: 'finance.record_customer_invoice',
+          riskTier: 3,
+          enabled: !order.archivedAt && !['cancelled', 'closed'].includes(order.status)
+            && customerRemainingInvoiceableCents > 0,
+          expectedVersion: financeExpectedVersion,
+        },
+        {
+          action: 'order.adjust_amount',
+          riskTier: 3,
+          enabled: !order.archivedAt && order.status === 'pending',
+          expectedVersion: acceptance.expectedVersion,
         },
       ],
     };

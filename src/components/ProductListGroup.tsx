@@ -39,7 +39,7 @@ export default function ProductListGroup({
   const compactPromotionList = density === 'promotion';
 
   return (
-    <section className={`overflow-hidden rounded-xl ${compactPromotionList ? `border ${uiSurfaces.border} ${uiSurfaces.bgContainer}` : uiSurfaces.panelStrong}`}>
+    <section className={`overflow-hidden rounded-brand-lg ${compactPromotionList ? `border ${uiSurfaces.border} ${uiSurfaces.bgContainer}` : uiSurfaces.panelStrong}`}>
       {showHeader ? (
         <header className={`flex flex-wrap items-baseline justify-between gap-2 border-b ${uiSurfaces.border} bg-[var(--brand-color-bg-subtle)] ${compactPromotionList ? 'px-4 py-2.5 sm:px-5' : 'px-5 py-3 sm:px-6'}`}>
           <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5">

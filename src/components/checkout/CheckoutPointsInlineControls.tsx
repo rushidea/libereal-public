@@ -210,10 +210,10 @@ export default function CheckoutPointsInlineControls({
           {useRebatePoints && (
             <div
               data-testid="green-points-calculator-box"
-              className={`space-y-2.5 rounded-xl p-3.5 text-xs ${uiSurfaces.panel}`}
+              className={`space-y-2.5 rounded-brand p-3.5 text-xs ${uiSurfaces.panel}`}
             >
               <div className="flex flex-wrap items-center justify-between gap-2 text-[var(--brand-color-text)]">
-                <span>
+                <span className="tabular-nums">
                   {pricingPreviewLoading && maxOrderCap == null
                     ? '核算可用绿分中…'
                     : maxOrderCap != null
@@ -345,7 +345,7 @@ export default function CheckoutPointsInlineControls({
           {useCashWallet && !isThirdParty && (
             <div
               data-testid="blue-points-calculator-box"
-              className={`space-y-2.5 rounded-xl p-3.5 text-xs ${uiSurfaces.panel}`}
+              className={`space-y-2.5 rounded-brand p-3.5 text-xs ${uiSurfaces.panel}`}
             >
               <div className="flex flex-wrap items-center justify-between gap-2 tabular-nums text-[var(--brand-color-text-secondary)]">
                 <span>
@@ -406,11 +406,11 @@ export default function CheckoutPointsInlineControls({
       data-testid="checkout-inline-legacy-points"
       className={`mt-3 space-y-3 border-t pt-3 ${uiSurfaces.border}`}
     >
-      <p className="text-xs text-[var(--brand-color-text-secondary)]">
+      <p className="text-xs tabular-nums text-[var(--brand-color-text-secondary)]">
         积分抵扣 1 积分 = ¥1.00，可自行填写个人积分或课题组积分。
       </p>
       <div className="grid gap-3 sm:grid-cols-2">
-        <div className={`rounded-xl p-3 ${uiSurfaces.panel}`}>
+        <div className={`rounded-brand-lg p-3 ${uiSurfaces.panel}`}>
           <div className="mb-1.5 flex items-center justify-between text-xs">
             <span className="font-medium text-[var(--brand-color-text)]">个人积分</span>
             <span className="tabular-nums text-[var(--brand-color-text-secondary)]">
@@ -431,7 +431,7 @@ export default function CheckoutPointsInlineControls({
             placeholder="输入抵扣积分"
           />
         </div>
-        <div className={`rounded-xl p-3 ${uiSurfaces.panel}`}>
+        <div className={`rounded-brand-lg p-3 ${uiSurfaces.panel}`}>
           <div className="mb-1.5 flex items-center justify-between text-xs">
             <span className="font-medium text-[var(--brand-color-text)]">
               课题组积分{pointsBalance.group ? ` · ${pointsBalance.group.name}` : ''}

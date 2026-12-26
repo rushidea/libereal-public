@@ -126,7 +126,7 @@ export default function UnitConverter({ onSave }: UnitConverterProps) {
   return (
     <div className="space-y-4">
       <div className={`${calculatorPanelClass} p-4`}>
-        <h3 className="text-sm font-semibold text-gray-700 mb-1">单位换算器</h3>
+        <h3 className="text-sm font-medium text-gray-700 mb-1">单位换算器</h3>
         <p className="mb-3 text-xs text-gray-500">
           浓度模式支持「摩尔量 / 体积」组合单位，例如 mM/dL、M/mL、μM/μL。
         </p>
@@ -192,7 +192,7 @@ export default function UnitConverter({ onSave }: UnitConverterProps) {
               </div>
             </div>
 
-            <div className="text-center text-gray-400 text-sm">↓</div>
+            <div className="text-center text-[var(--brand-color-text-secondary)] text-sm">↓</div>
 
             <div className="flex flex-wrap items-end gap-2">
               <div className="min-w-[5rem] flex-1">
@@ -242,7 +242,7 @@ export default function UnitConverter({ onSave }: UnitConverterProps) {
                 ))}
               </select>
             </div>
-            <div className="pt-5 text-gray-400">→</div>
+            <div className="pt-5 text-[var(--brand-color-text-secondary)]">→</div>
             <div className="flex-1">
               <label className="block text-xs text-gray-500 mb-1">到</label>
               <select
@@ -264,14 +264,14 @@ export default function UnitConverter({ onSave }: UnitConverterProps) {
       {hasResult && (
         <div className={`${calculatorResultClass} p-4`}>
           <div className="flex items-center justify-between mb-2">
-            <h4 className="text-sm font-semibold text-emerald-700">换算结果</h4>
+            <h4 className="text-sm font-medium text-emerald-700">换算结果</h4>
             <div className="flex gap-2">
               <button
                 onClick={copyResult}
                 className="p-1.5 rounded-lg hover:bg-emerald-100 transition-colors"
                 title="复制结果"
               >
-                {copied ? <Check size={16} className="text-emerald-600" /> : <Copy size={16} className="text-gray-400" />}
+                {copied ? <Check size={16} className="text-emerald-600" /> : <Copy size={16} className="text-[var(--brand-color-text-secondary)]" />}
               </button>
               {session && (
                 <button
@@ -279,12 +279,12 @@ export default function UnitConverter({ onSave }: UnitConverterProps) {
                   className="p-1.5 rounded-lg hover:bg-emerald-100 transition-colors"
                   title="保存配方"
                 >
-                  <Save size={16} className="text-gray-400" />
+                  <Save size={16} className="text-[var(--brand-color-text-secondary)]" />
                 </button>
               )}
             </div>
           </div>
-          <p className="text-lg font-bold text-emerald-800 font-mono break-all">{getResultText()}</p>
+          <p className="text-lg font-medium text-emerald-800 font-mono break-all">{getResultText()}</p>
 
           {showSave && session && (
             <div className="mt-3 pt-3 border-t border-emerald-200">

@@ -65,27 +65,33 @@ function AlipayReturnContent() {
   return (
     <div className={`flex min-h-screen flex-col ${uiSurfaces.servicePage}`}>
       <AdaptiveHeader />
-      <main className="mx-auto flex w-full max-w-xl flex-1 items-center px-4 py-16">
-        <section className={`w-full rounded-lg p-6 text-center ${uiSurfaces.panelStrong}`}>
-          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-[var(--brand-color-primary-bg)] text-[var(--brand-color-text-interactive)]">
-            {paid ? <CheckCircle2 className="h-6 w-6" /> : <LoaderCircle className={`h-6 w-6 ${checking || payment?.status === 'processing' || payment?.status === 'pending' ? 'motion-safe:animate-spin' : ''}`} />}
+      <main className="mx-auto flex w-full max-w-[520px] flex-1 items-center px-4 py-16">
+        <section className={`w-full rounded-brand-lg p-6 text-center tabular-nums sm:p-8 ${uiSurfaces.panelStrong}`}>
+          <div
+            className={`mx-auto flex h-12 w-12 items-center justify-center rounded-brand border ${
+              paid
+                ? 'border-[var(--brand-color-success-border)] bg-[var(--brand-color-success-bg)] text-[var(--brand-color-success-text)]'
+                : 'border-[var(--brand-color-border)] bg-[var(--brand-color-primary-bg)] text-[var(--brand-color-text-interactive)]'
+            }`}
+          >
+            {paid ? <CheckCircle2 className="h-6 w-6" aria-hidden="true" /> : <LoaderCircle className={`h-6 w-6 ${checking || payment?.status === 'processing' || payment?.status === 'pending' ? 'motion-safe:animate-spin' : ''}`} aria-hidden="true" />}
           </div>
-          <h1 className="mt-4 text-[length:var(--type-section-mobile)] font-medium text-[var(--brand-color-text)]">{paid ? '付款成功' : '支付结果确认中'}</h1>
-          <p className="mt-2 text-[length:var(--type-body)] leading-6 text-[var(--brand-color-text-secondary)]">付款状态以支付宝异步通知为准，本页会自动更新。</p>
+          <h1 className={`mt-4 libereal-heading-balance text-[length:var(--type-section-mobile)] font-medium tracking-[var(--type-tracking-section)] sm:text-[length:var(--type-section)] ${uiSurfaces.titleText}`}>{paid ? '付款成功' : '支付结果确认中'}</h1>
+          <p className={`mt-2 text-[length:var(--type-body)] leading-6 ${uiSurfaces.textSecondary}`}>付款状态以支付宝异步通知为准，本页会自动更新。</p>
           {payment && <div className="mt-5"><AlipayPaymentStatusView payment={payment} /></div>}
-          {error && <p role="alert" className="mt-4 text-[length:var(--type-body)] text-[var(--brand-color-error-text)] dark:text-red-200">{error}</p>}
-          <div className="mt-6 flex flex-col justify-center gap-2 sm:flex-row">
+          {error && <p role="alert" className="mt-4 rounded-brand border border-[var(--brand-color-error-border)] bg-[var(--brand-color-error-bg)] px-3.5 py-2.5 text-[length:var(--type-body)] text-[var(--brand-color-error-text)]">{error}</p>}
+          <div className="mt-6 flex flex-col justify-center gap-2 border-t border-[var(--brand-color-border)] pt-5 sm:flex-row">
             {!paid && (
               <LoadingButton
                 onClick={() => { setChecking(true); void checkPayment(); }}
                 loading={checking}
                 loadingLabel="正在查询支付状态"
-                className={uiSurfaces.buttonSecondary}
+                className={`min-h-[44px] rounded-brand px-5 ${uiSurfaces.buttonSecondary}`}
               >
                 <span className="inline-flex items-center gap-2"><RefreshCw aria-hidden="true" className="h-4 w-4" /> 刷新状态</span>
               </LoadingButton>
             )}
-            <Link href={orderId ? `/account/orders/${encodeURIComponent(orderId)}` : '/account/orders'} className={`min-h-[44px] px-5 ${uiSurfaces.buttonPrimary} hover:bg-[var(--brand-color-primary-active)]! ${uiSurfaces.focusRing}`}>
+            <Link href={orderId ? `/account/orders/${encodeURIComponent(orderId)}` : '/account/orders'} className={`inline-flex min-h-[44px] items-center justify-center rounded-brand px-5 ${uiSurfaces.buttonPrimary} hover:bg-[var(--brand-color-primary-active)]! ${uiSurfaces.focusRing}`}>
               查看订单
             </Link>
           </div>

@@ -3,7 +3,7 @@
 import { EmptyState } from '@/components/ui/EmptyState';
 import Link from 'next/link';
 import { useState, useMemo } from 'react';
-import { Sparkles } from 'lucide-react';
+import { HelpCircle } from 'lucide-react';
 import SiteFooter from '@/components/SiteFooter';
 import ProductCard from '@/components/ProductCard';
 
@@ -111,7 +111,7 @@ export default function HomeClient() {
               <EmptyState
                 title="未找到产品"
                 body="试试输入抗体名称、货号或靶点，或调整筛选条件"
-                icon={<Sparkles size={20} />}
+                icon={<HelpCircle size={20} />}
                 className={uiSurfaces.panel}
                 primaryAction={{ label: '清除搜索', onClick: () => {
                   setHasSearched(false);

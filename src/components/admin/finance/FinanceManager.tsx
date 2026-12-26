@@ -21,7 +21,7 @@ type FinanceFilter = 'all' | 'open' | 'overdue' | 'supplier';
 const arLabel: Record<string, string> = { open: '待回款', overdue: '逾期未结', paid: '已结清', cancelled: '已取消' };
 const arBadge = (status: string | null) => status === 'overdue' ? uiSurfaces.badgeError : status === 'paid' ? uiSurfaces.badgeSuccess : status === 'open' ? uiSurfaces.badgeInfo : uiSurfaces.badge;
 const orderLabel = (status: string) => isOrderStatus(status) ? ORDER_STATUS_LABELS[status] : status;
-const heading = `text-base font-semibold ${uiSurfaces.titleText}`;
+const heading = `text-base font-medium ${uiSurfaces.titleText}`;
 
 export default function FinanceManager({ initialOrder }: { initialOrder: string }) {
   const [query, setQuery] = useState('');
@@ -195,10 +195,10 @@ export default function FinanceManager({ initialOrder }: { initialOrder: string 
         <span className={`text-xs ${uiSurfaces.textSecondary}`}>{view.customerEmail}</span>
       </div>
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-        <div className={workbenchSubtleBox}><div className={`text-xs ${uiSurfaces.textSecondary}`}>订单总额</div><div className={`mt-0.5 text-base font-semibold ${uiSurfaces.titleText}`}>{money(view.principalCents)}</div></div>
-        <div className={workbenchSubtleBox}><div className={`text-xs ${uiSurfaces.textSecondary}`}>已核销/确认</div><div className={`mt-0.5 text-base font-semibold ${uiSurfaces.titleText}`}>{money(view.settlementCents)}</div></div>
-        <div className={workbenchSubtleBox}><div className={`text-xs ${uiSurfaces.textSecondary}`}>核验可归属</div><div className={`mt-0.5 text-base font-semibold ${uiSurfaces.titleText}`}>{money(view.verifiedCents)}</div></div>
-        <div className={workbenchSubtleBox}><div className={`text-xs ${uiSurfaces.textSecondary}`}>应收余额</div><div className={`mt-0.5 text-base font-semibold ${uiSurfaces.titleText}`}>{view.receivable ? money(view.receivable.outstandingCents) : '无应收单'}</div></div>
+        <div className={workbenchSubtleBox}><div className={`text-xs ${uiSurfaces.textSecondary}`}>订单总额</div><div className={`mt-0.5 text-base font-medium ${uiSurfaces.titleText}`}>{money(view.principalCents)}</div></div>
+        <div className={workbenchSubtleBox}><div className={`text-xs ${uiSurfaces.textSecondary}`}>已核销/确认</div><div className={`mt-0.5 text-base font-medium ${uiSurfaces.titleText}`}>{money(view.settlementCents)}</div></div>
+        <div className={workbenchSubtleBox}><div className={`text-xs ${uiSurfaces.textSecondary}`}>核验可归属</div><div className={`mt-0.5 text-base font-medium ${uiSurfaces.titleText}`}>{money(view.verifiedCents)}</div></div>
+        <div className={workbenchSubtleBox}><div className={`text-xs ${uiSurfaces.textSecondary}`}>应收余额</div><div className={`mt-0.5 text-base font-medium ${uiSurfaces.titleText}`}>{view.receivable ? money(view.receivable.outstandingCents) : '无应收单'}</div></div>
       </div>
       <p className="text-sm">{view.customerEmail} · {orderLabel(view.status)} · 订单金额 {money(view.principalCents)}</p>
       <p className="text-sm">已核销或平台确认 {money(view.settlementCents)} · 已核验可归属 {money(view.verifiedCents)}
@@ -252,7 +252,7 @@ export default function FinanceManager({ initialOrder }: { initialOrder: string 
       {view.cash.map(post => <p key={post.id} className="text-sm">本单核销 {money(post.amountCents)} · 释放授信 {money(post.releasedCents)} · {post.id}</p>)}</section>}
     {view.purchases.length > 0 && <section aria-label="采购付款与来票" className="space-y-3"><h2 className={heading}>采购付款与来票</h2>
       {view.purchases.map(po => <article key={po.id} className={`space-y-1 text-sm tabular-nums ${workbenchCard}`}>
-        <h3 className={`font-semibold ${uiSurfaces.titleText}`}>{po.supplier ?? '供方须核对'} · {po.id}</h3>
+        <h3 className={`font-medium ${uiSurfaces.titleText}`}>{po.supplier ?? '供方须核对'} · {po.id}</h3>
         <p>收款方 {po.payees.join('、')} · 原采购 {money(po.originalCents)} · 已登记付款 {money(po.paidCents)} · 余款 {money(po.dueCents ?? undefined)}</p>
         {po.disputedPaidCents > 0 && <p className={workbenchWarningBox}>已登记付款中 {money(po.disputedPaidCents)} 归属待核。请到采购页处理原付款。</p>}
         <p>有效来票 {money(po.invoicedCents)} · 更正中 {money(po.underCorrectionCents)} · 待收票 {money(po.pendingInvoiceCents ?? undefined)} · {po.reconciled ? '已记录本版对账结果' : '待对账'}</p>
@@ -267,7 +267,7 @@ export default function FinanceManager({ initialOrder }: { initialOrder: string 
       </article>)}</section>}
     {view.invoicePlans.length > 0 && <section aria-label="发票安排与原件" className="space-y-3"><h2 className={heading}>发票安排与原件</h2>
       {view.invoicePlans.map(plan => <article key={plan.id} className={`space-y-1.5 text-sm tabular-nums ${workbenchCard}`}>
-        <h3 className={`font-semibold ${uiSurfaces.titleText}`}>{plan.side === 'customer' ? '客户开票' : '供应商来票'} · {plan.reference}{plan.closed && ' · 已关闭'}</h3>
+        <h3 className={`font-medium ${uiSurfaces.titleText}`}>{plan.side === 'customer' ? '客户开票' : '供应商来票'} · {plan.reference}{plan.closed && ' · 已关闭'}</h3>
         <p>{plan.issuer} 开给 {plan.recipient} · 原安排 {money(plan.grossCents)} · 已开及更正中 {money(plan.usedCents)}
           {' · 安排未开 ' + money(plan.remainingCents)} · {triggerLabels[plan.trigger]}</p>
         {plan.remainingCents > 0 && <p>{plan.issuableCents == null ? '当前可办理金额待核对'

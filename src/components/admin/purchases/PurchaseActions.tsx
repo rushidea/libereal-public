@@ -874,7 +874,7 @@ export default function PurchaseActions({ orderId, orderStatus, cancellation, po
         <button type="button" className={button} onClick={() => setAction(null)}>收起</button></div>
     </form>}
     {pending && op && <section aria-label="操作预览" className={`space-y-3 tabular-nums ${workbenchPreviewBox}`}>
-      <h3 className={`font-semibold ${uiSurfaces.titleText}`}>{actionNames[op.action]} · 操作预览</h3>
+      <h3 className={`font-medium ${uiSurfaces.titleText}`}>{actionNames[op.action]} · 操作预览</h3>
       <p className="text-sm">客户订单 {orderId}　采购单 {po.id}</p>
       {op.action === 'register_order' && op.execution && <p className="text-sm font-medium">原合同明细</p>}
       {pending.preview.snapshot.lines.map(line => <LineDetails key={line.orderItemId} line={line}/>)}

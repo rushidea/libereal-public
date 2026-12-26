@@ -208,8 +208,8 @@ function RegisterCompleteForm() {
     }
   };
 
-  const phoneInputClass = `w-full min-h-[44px] rounded-xl pl-10 pr-3.5 py-2.5 text-[length:var(--type-body)] ${uiSurfaces.input}`;
-  const fieldInputClass = `w-full min-h-[44px] rounded-xl px-3.5 py-2.5 text-[length:var(--type-body)] ${uiSurfaces.input}`;
+  const phoneInputClass = `w-full min-h-[44px] rounded-brand pl-10 pr-3.5 py-2.5 text-[length:var(--type-body)] ${uiSurfaces.input}`;
+  const fieldInputClass = `w-full min-h-[44px] rounded-brand px-3.5 py-2.5 text-[length:var(--type-body)] ${uiSurfaces.input}`;
 
   const structuredFields = [
     { key: 'institutionName' as const, id: 'register-institution-name', spec: fieldConfig.name, autoComplete: 'organization' },
@@ -237,7 +237,7 @@ function RegisterCompleteForm() {
           className="mb-5"
         />
 
-        <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--brand-color-border)] bg-[var(--brand-color-bg-subtle)] px-4 py-3">
+        <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-brand border border-[var(--brand-color-border)] bg-[var(--brand-color-bg-subtle)] px-4 py-3">
           <div className="min-w-0">
             <p className={`text-xs ${uiSurfaces.mutedText}`}>当前登录账号（待完善资料）</p>
             <p className={`truncate text-[length:var(--type-body)] font-medium ${uiSurfaces.titleText}`}>
@@ -264,13 +264,13 @@ function RegisterCompleteForm() {
         </div>
 
         {error && (
-          <div role="alert" className="mb-5 flex items-center gap-2 rounded-xl border border-[var(--brand-color-error-border)] bg-[var(--brand-color-error-bg)] px-4 py-3 text-[length:var(--type-body)] text-[var(--brand-color-error-text)]">
+          <div role="alert" className="mb-5 flex items-center gap-2 rounded-brand border border-[var(--brand-color-error-border)] bg-[var(--brand-color-error-bg)] px-4 py-3 text-[length:var(--type-body)] text-[var(--brand-color-error-text)]">
             <AlertCircle className="w-4 h-4 flex-shrink-0" />
             <span>{error}</span>
           </div>
         )}
 
-        <div className="mb-5 rounded-xl border border-[var(--brand-color-info-border)] bg-[var(--brand-color-info-bg)] px-4 py-3 text-xs leading-relaxed text-[var(--brand-color-text-secondary)]">
+        <div className="mb-5 rounded-brand border border-[var(--brand-color-info-border)] bg-[var(--brand-color-info-bg)] px-4 py-3 text-xs leading-relaxed text-[var(--brand-color-text-secondary)]">
           手机号一年内可自助更换一次；机构与实验室信息提交后将锁定，如后续需变更可联系客服协助修改。
         </div>
 
@@ -280,7 +280,7 @@ function RegisterCompleteForm() {
               手机号 <span className="text-[var(--brand-color-error-text)]">*</span>
             </label>
             <div className="relative">
-              <Phone className={`absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 ${uiSurfaces.mutedText}`} />
+              <Phone className={`absolute left-3 top-1/2/2 w-4 h-4 ${uiSurfaces.mutedText}`} />
               <input
                 id="register-phone"
                 type="tel"
@@ -340,7 +340,7 @@ function RegisterCompleteForm() {
                     type="button"
                     aria-pressed={active}
                     onClick={() => selectInstitutionPreset(preset)}
-                    className={`min-h-[44px] rounded-xl px-4 text-[length:var(--type-button)] transition-colors ${uiSurfaces.focusRing} ${
+                    className={`min-h-[44px] rounded-brand px-4 text-[length:var(--type-button)] transition-colors ${uiSurfaces.focusRing} ${
                       active
                         ? uiSurfaces.buttonPrimary
                         : uiSurfaces.buttonSecondary
@@ -438,7 +438,7 @@ function RegisterCompleteForm() {
               <span>{form.showAffiliatedLab ? `收起${fieldConfig.affiliatedLab.label}` : `添加${fieldConfig.affiliatedLab.label}（选填）`}</span>
             </button>
             {form.showAffiliatedLab && (
-              <div className="mt-2 rounded-xl border border-dashed border-[var(--brand-color-border)] bg-[var(--brand-color-bg-subtle)] p-4">
+              <div className="mt-2 rounded-brand border border-dashed border-[var(--brand-color-border)] bg-[var(--brand-color-bg-subtle)] p-4">
                 <label htmlFor="register-affiliated-lab" className={`block text-[length:var(--type-body)] font-medium mb-1.5 ${uiSurfaces.titleText}`}>
                   {fieldConfig.affiliatedLab.label} <span className={`text-xs font-normal ${uiSurfaces.mutedText}`}>（选填）</span>
                 </label>

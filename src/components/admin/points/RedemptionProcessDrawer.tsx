@@ -55,7 +55,7 @@ export function RedemptionProcessDrawer({ redemption, canWrite, onClose, onSaved
         </div>}>
         <div className="space-y-4 text-sm tabular-nums">
           <dl className="grid gap-3 sm:grid-cols-2">
-            <div><dt className={uiSurfaces.textSecondary}>兑换用户</dt><dd className="break-all">{redemption.userName && `${redemption.userName} · `}{redemption.userEmail || redemption.userId}</dd></div>
+            <div><dt className={uiSurfaces.textSecondary}>兑换用户</dt><dd className="break-all">{redemption.userName && `${redemption.userName} ·`}{redemption.userEmail || redemption.userId}</dd></div>
             <div><dt className={uiSurfaces.textSecondary}>兑换积分</dt><dd>{redemption.pointsCost.toLocaleString('zh-CN')}</dd></div>
             {redemption.variantName && <div><dt className={uiSurfaces.textSecondary}>规格</dt><dd>{redemption.variantName}</dd></div>}
             <div><dt className={uiSurfaces.textSecondary}>当前状态</dt><dd><span className={currentStatus.className}>{currentStatus.label}</span></dd></div>

@@ -51,7 +51,7 @@ export default function FaqClient({ categories }: { categories: ExperimentFaqCat
           <Breadcrumb
             items={[
               { label: '首页', href: '/' },
-              { label: '实验与支持', href: '/support' },
+              { label: '学术支持', href: '/academic-support' },
               { label: '实验常见问题' },
             ]}
           />

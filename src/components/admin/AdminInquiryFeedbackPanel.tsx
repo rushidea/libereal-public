@@ -123,7 +123,7 @@ export function AdminProxyFeedbackCard({
     <div className={compact ? 'min-w-0 rounded-lg border border-gray-200 bg-gray-50/70 p-3 space-y-2.5' : 'min-w-0 space-y-2.5'}>
       <div className={compact ? 'flex min-w-0 flex-wrap items-center justify-between gap-2' : 'min-w-0'}>
         {compact && (
-          <p className="text-xs font-semibold text-gray-800">外部渠道沟通代录</p>
+          <p className="text-xs font-medium text-gray-800">外部渠道沟通代录</p>
         )}
         <button
           type="button"
@@ -296,7 +296,7 @@ export function AdminFeedbackHandlingCard({
     >
       <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
         <div className="flex min-w-0 max-w-full flex-wrap items-center gap-1.5">
-          <span className="font-semibold text-gray-900">
+          <span className="font-medium text-gray-900">
             {item.actorType === 'admin_proxy' ? '客服代录' : '客户站内提交'}
           </span>
           <span className="text-gray-600 break-all">
@@ -469,7 +469,7 @@ function AdminInquiryFeedbackContent({
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           <MessageSquare className="w-4 h-4 text-brand-600" />
-          <p className="text-xs font-semibold text-gray-800">
+          <p className="text-xs font-medium text-gray-800">
             客户反馈与沟通记录（共 {feedbacks.length} 条{pendingCount > 0 ? ` · ${pendingCount} 条待处理` : ''}）
           </p>
         </div>

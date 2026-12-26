@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import AdaptiveHeader from '@/components/AdaptiveHeader';
+import Breadcrumb from '@/components/Breadcrumb';
 import MobileBottomNav from '@/components/mobile/MobileBottomNav';
 import { miniReviewStyles } from '@/components/research/ResearchMiniReviewPrimitives';
 import ResearchTrendsExplorer from '@/components/research/ResearchTrendsExplorer';
@@ -23,7 +24,14 @@ export default function ResearchTrendsPage() {
   return (
     <div className={`min-h-screen pb-16 tabular-nums lg:pb-0 ${uiSurfaces.bgLayout} ${uiSurfaces.text}`}>
       <AdaptiveHeader showNav />
-      <main className="mx-auto w-full max-w-6xl px-4 pb-16 pt-10 sm:px-6 sm:pt-16">
+      <main className="mx-auto w-full max-w-6xl px-4 pb-16 pt-6 sm:px-6 sm:pt-8">
+        <Breadcrumb
+          items={[
+            { label: '首页', href: '/' },
+            { label: '学术支持', href: '/academic-support' },
+            { label: '研究热点' },
+          ]}
+        />
         <header className="grid gap-6 border-b border-[var(--brand-color-border)] pb-8 sm:pb-10 lg:grid-cols-[minmax(0,1fr)_20rem] lg:items-center lg:gap-10">
           <div className="max-w-4xl">
             <p className={`font-mono font-normal tabular-nums ${miniReviewStyles.meta}`}>{researchTrendsSnapshot.researchWindow}</p>

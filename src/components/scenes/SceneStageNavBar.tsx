@@ -72,7 +72,7 @@ export default function SceneStageNavBar({ items }: SceneStageNavBarProps) {
     <div className="sticky top-[calc(var(--site-header-height)+0.5rem)] z-30 mb-6">
       <nav
         aria-label="实验工作台阶段导航"
-        className="rounded-brand-lg border border-[var(--surface-border)] bg-[color-mix(in_srgb,var(--surface-panel)_92%,transparent)] px-2 py-1.5 backdrop-blur-md"
+        className="rounded-brand-lg border border-[var(--surface-border)] bg-[var(--surface-panel)] px-2 py-1.5"
       >
         <div className="flex min-w-0 items-center gap-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
           {items.map((item) => {

@@ -400,7 +400,7 @@ export default function WechatArticlesAdminPage() {
       />
 
       <div className={`rounded-[var(--brand-border-radius-lg)] p-4 ${uiSurfaces.panel}`}>
-        <h3 className={`text-sm font-semibold ${uiSurfaces.titleText}`}>使用说明</h3>
+        <h3 className={`text-sm font-medium ${uiSurfaces.titleText}`}>使用说明</h3>
         <ol className={`mt-2 list-decimal space-y-1.5 pl-4 text-xs leading-5 ${uiSurfaces.textSecondary}`}>
           <li>排期日期和发表日期均可直接在表格中手动修改，修改后点击「保存」写入 frontmatter。</li>
           <li>发表日期列的日历图标可一键设为上海时区今日日期，清除按钮可清空发表日期。</li>

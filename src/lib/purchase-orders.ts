@@ -488,7 +488,8 @@ export async function savePurchaseLine(tx: Db, input: SavePurchaseLineInput, act
   const source = outstandingSource(fresh, quantity);
   const supplied = normalizePurchaseTerms(input.terms);
   const machineDraft = input.machineDraft;
-  if (machineDraft && (line.purchaseOrderId || !source.written || machineDraft.quantity !== source.quantity
+  if (machineDraft && ((line.purchaseOrderId && (!current || current.status !== 'draft' || current.orderedBefore || current.paidCents > 0))
+    || !source.written || machineDraft.quantity !== source.quantity
     || source.written.replyHash !== machineDraft.supplierQuoteHash || supplied.sourceSha256 !== source.written.replyHash
     || supplied.sourceReference !== source.written.reference || source.written.taxBasis !== 'included'
     || supplied.unitPriceCents !== source.written.unitPriceCents || supplied.linePayableCents !== source.written.unitPriceCents * source.quantity
@@ -507,7 +508,11 @@ export async function savePurchaseLine(tx: Db, input: SavePurchaseLineInput, act
   const missing = missingPurchaseTerms(terms, source);
   const canAttach = !missing.length || Boolean(machineDraft);
   if (canAttach) await assertSupplierDocumentScopes(tx, [{ source, terms }]);
-  const target = canAttach ? await findOpenDraft(tx, input.orderId, terms) : null;
+  const target = canAttach ? (
+    line.purchaseOrderId && current && current.status === 'draft' && !current.orderedBefore && current.paidCents === 0 && group(supplied) === group(line.terms)
+      ? line.purchaseOrderId
+      : await findOpenDraft(tx, input.orderId, terms)
+  ) : null;
   const changed = await tx.$executeRaw`UPDATE PurchaseRequirement SET source=${JSON.stringify(source)},terms=${JSON.stringify(terms)},
     purchaseOrderId=${target},ownerId=${actor.id},revision=revision+1,updatedAt=${now()}
     WHERE orderItemId=${line.orderItemId} AND orderId=${input.orderId} AND revision=${line.revision}`;
@@ -1267,9 +1272,12 @@ async function correctSupplierPaymentAttribution(tx: Db, view: Workspace, po: PO
     description: requiredText(input.description, '已核实的原错归属、等额更正理由和结果') };
 }
 
+export type PurchaseInternalOptions = { coApprovedInSameTx?: { approvalId: string } };
+
 function actionDetails(
   view: Workspace, po: PO, input: PurchaseActionInput, customerLines: PurchaseSource[],
   remainingQuantities: ReadonlyMap<string, number>, actor: PurchaseActor,
+  internalOptions?: PurchaseInternalOptions,
 ) {
   if (po.version !== input.version) conflict();
   const action = input.action;
@@ -1377,7 +1385,30 @@ function actionDetails(
     const paidDuringHold = supplierPaymentHolds(view, po, at);
     if (paidDuringHold.shortfalls.length) throw new PurchaseError('本单已核实的误发短失仍待采购接续，请核对原记录并登记付款待办');
     if (paidDuringHold.dispatches.length) throw new PurchaseError('实际发运偏差仍待客户书面处理，请登记付款待办');
-    const historical = supplierPaymentApprovalAt(view, po, at);
+    const coApproved = Boolean(
+      internalOptions?.coApprovedInSameTx?.approvalId
+      && approval?.id
+      && internalOptions.coApprovedInSameTx.approvalId === approval.id,
+    );
+    let historical: ReturnType<typeof supplierPaymentApprovalAt>;
+    if (coApproved) {
+      const acceptedAt = view.startReview.acceptance?.at ? Date.parse(view.startReview.acceptance.at) : NaN;
+      if (!Number.isFinite(acceptedAt) || acceptedAt > at) {
+        throw new PurchaseError('银行实际付款时间早于客户订单接单时间，请核对原银行回单');
+      }
+      if (view.cancellation) {
+        throw new PurchaseError('客户订单已取消，不能同事务合并核准并登记付款');
+      }
+      if (paymentHeld(paidDuringHold)) {
+        throw new PurchaseError('银行实际付款时点存在供货异常或履约拦截，请先核清后再登记');
+      }
+      if (po.lines.some(line => missingWrittenTerms(line.terms, line.source, at).length > 0)) {
+        throw new PurchaseError('银行实际付款时点对应的供应商书面报价尚未齐备或已过期');
+      }
+      historical = supplierPaymentApprovalAt(view, po, Date.now());
+    } else {
+      historical = supplierPaymentApprovalAt(view, po, at);
+    }
     if (!historical || historical.approval.id !== approval?.id) {
       throw new PurchaseError('付款发生时没有本次适用的有效批准，请登记待核对付款凭证');
     }
@@ -1572,7 +1603,12 @@ async function prepareCoordinationEvidence(
   return { ...details,customerSha256,decisionDocuments };
 }
 
-export async function previewPurchaseAction(tx: Db, input: PurchaseActionInput, actor: PurchaseActor) {
+export async function previewPurchaseAction(
+  tx: Db,
+  input: PurchaseActionInput,
+  actor: PurchaseActor,
+  internalOptions?: PurchaseInternalOptions,
+) {
   const view = await purchaseWorkspace(tx, input.orderId);
   const po = view.orders.find(order => order.id === input.purchaseOrderId);
   if (!po) conflict();
@@ -1586,7 +1622,7 @@ export async function previewPurchaseAction(tx: Db, input: PurchaseActionInput, 
   const remaining = original ? remainingDemand(original) : new Map<string, number>();
   const details = input.action === 'correct_payment_attribution' ? await correctSupplierPaymentAttribution(tx, view, po, input, actor)
     : input.action === 'review_payment_exception' ? await reviewSupplierPaymentIssue(tx, view, po, input, actor)
-    : commitment ? await previewCommitment(tx, original!, view, po, input, actor) : actionDetails(view, po, input, currentLines, remaining, actor);
+    : commitment ? await previewCommitment(tx, original!, view, po, input, actor) : actionDetails(view, po, input, currentLines, remaining, actor, internalOptions);
   const operation = details.action === 'resolve_change'
     ? await prepareCoordinationEvidence(tx, po, input, details)
     : details;
@@ -1699,7 +1735,13 @@ async function createReplacements(tx: Db, orderId: string, fromPurchaseOrderId: 
   }
 }
 
-export async function applyPurchaseAction(tx: Db, input: PurchaseActionInput, actor: PurchaseActor, authorization?: PurchaseAuthorization) {
+export async function applyPurchaseAction(
+  tx: Db,
+  input: PurchaseActionInput,
+  actor: PurchaseActor,
+  authorization?: PurchaseAuthorization,
+  internalOptions?: PurchaseInternalOptions,
+) {
   const requestKey = pricingContentHash({ orderId: input.orderId, purchaseOrderId: input.purchaseOrderId, requestId: requiredText(input.requestId, '操作编号') });
   const intent = pricingContentHash({ actorId: actor.id, input: { ...input, actionHash: undefined } });
   const prior = await findPurchaseActivityByRequest(tx, requestKey);
@@ -1707,7 +1749,7 @@ export async function applyPurchaseAction(tx: Db, input: PurchaseActionInput, ac
     if (prior.intent !== intent || prior.actionHash !== input.actionHash || !input.actionHash) conflict();
     return purchaseWorkspace(tx, input.orderId);
   }
-  const { snapshot: preview, actionHash } = await previewPurchaseAction(tx, input, actor);
+  const { snapshot: preview, actionHash } = await previewPurchaseAction(tx, input, actor, internalOptions);
   if (input.actionHash !== actionHash) conflict();
   const view = await purchaseWorkspace(tx, input.orderId);
   const po = view.orders.find(row => row.id === input.purchaseOrderId)!;

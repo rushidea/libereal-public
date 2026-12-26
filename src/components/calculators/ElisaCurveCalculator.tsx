@@ -330,7 +330,7 @@ export default function ElisaCurveCalculator({
   return (
     <div className="space-y-4">
       <div className={`${calculatorSubPanelClass} rounded-brand p-3`}>
-        <p className={`mb-2 text-xs font-semibold ${uiSurfaces.text}`}>{guideTitle}</p>
+        <p className={`mb-2 text-xs font-medium ${uiSurfaces.text}`}>{guideTitle}</p>
         <ul className={`space-y-1 text-xs leading-relaxed ${uiSurfaces.mutedText}`}>
           {guideItems.map((item) => (
             <li key={item} className="flex gap-2">
@@ -344,7 +344,7 @@ export default function ElisaCurveCalculator({
       <div className={`${calculatorPanelClass} p-4`}>
         <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
           <div>
-            <h3 className={`text-sm font-semibold ${uiSurfaces.titleText}`}>{toolTitle}</h3>
+            <h3 className={`text-sm font-medium ${uiSurfaces.titleText}`}>{toolTitle}</h3>
             <p className={`mt-1 text-xs leading-relaxed ${uiSurfaces.mutedText}`}>{toolSummary}</p>
           </div>
           <div className="flex flex-wrap gap-2">
@@ -374,7 +374,7 @@ export default function ElisaCurveCalculator({
         <div className="grid gap-3 lg:grid-cols-[1fr_0.9fr]">
           <div className={`min-w-0 ${calculatorSubPanelClass} p-3`}>
             <div className="mb-2 flex items-center justify-between gap-2">
-              <p className="text-xs font-semibold text-gray-600">标准品</p>
+              <p className="text-xs font-medium text-gray-600">标准品</p>
               <button
                 onClick={() => setStandards((current) => [...current, { id: makeId('std'), concentration: '', odValues: '' }])}
                 className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs text-brand-700 hover:bg-brand-50"
@@ -402,7 +402,7 @@ export default function ElisaCurveCalculator({
                         <input value={row.odValues} onChange={(event) => updateStandard(row.id, 'odValues', event.target.value)} placeholder="0.12, 0.13" className={tableInputClass} />
                       </td>
                       <td className="px-2 py-1.5">
-                        <button onClick={() => setStandards((current) => current.filter((item) => item.id !== row.id))} className="rounded-lg p-1.5 text-gray-400 hover:bg-red-50 hover:text-red-500" aria-label="删除标准品">
+                        <button onClick={() => setStandards((current) => current.filter((item) => item.id !== row.id))} className="rounded-lg p-1.5 text-[var(--brand-color-text-secondary)] hover:bg-red-50 hover:text-red-500" aria-label="删除标准品">
                           <Trash2 className="h-3.5 w-3.5" />
                         </button>
                       </td>
@@ -415,7 +415,7 @@ export default function ElisaCurveCalculator({
 
           <div className={`${calculatorSubPanelClass} p-3`}>
             <div className="mb-2 flex items-center justify-between gap-2">
-              <p className="text-xs font-semibold text-gray-600">粘贴导入</p>
+              <p className="text-xs font-medium text-gray-600">粘贴导入</p>
               <button onClick={handlePasteImport} className="rounded-lg bg-brand-50 px-2.5 py-1.5 text-xs font-medium text-brand-700 hover:bg-brand-100">应用</button>
             </div>
             <textarea
@@ -429,7 +429,7 @@ export default function ElisaCurveCalculator({
 
         <div className={`mt-3 ${calculatorSubPanelClass} p-3`}>
           <div className="mb-2 flex items-center justify-between gap-2">
-            <p className="text-xs font-semibold text-gray-600">样本</p>
+            <p className="text-xs font-medium text-gray-600">样本</p>
             <button
               onClick={() => setSamples((current) => [...current, { id: makeId('sample'), name: `样本 ${current.length + 1}`, odValues: '', dilution: '1' }])}
               className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs text-brand-700 hover:bg-brand-50"
@@ -461,7 +461,7 @@ export default function ElisaCurveCalculator({
                       <input value={row.dilution} onChange={(event) => updateSample(row.id, 'dilution', event.target.value)} className={tableInputClass} />
                     </td>
                     <td className="px-2 py-1.5">
-                      <button onClick={() => setSamples((current) => current.filter((item) => item.id !== row.id))} className="rounded-lg p-1.5 text-gray-400 hover:bg-red-50 hover:text-red-500" aria-label="删除样本">
+                      <button onClick={() => setSamples((current) => current.filter((item) => item.id !== row.id))} className="rounded-lg p-1.5 text-[var(--brand-color-text-secondary)] hover:bg-red-50 hover:text-red-500" aria-label="删除样本">
                         <Trash2 className="h-3.5 w-3.5" />
                       </button>
                     </td>
@@ -476,7 +476,7 @@ export default function ElisaCurveCalculator({
       <div className={`${calculatorResultClass} p-4`}>
         <div className="mb-3 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div>
-            <h4 className={`text-sm font-semibold ${uiSurfaces.titleText}`}>拟合报告</h4>
+            <h4 className={`text-sm font-medium ${uiSurfaces.titleText}`}>拟合报告</h4>
             <p className={`mt-1 text-xs ${uiSurfaces.mutedText}`}>{result.success ? '4PL 曲线已生成，样本浓度按稀释倍数校正。' : result.message}</p>
           </div>
           <div className="flex flex-wrap gap-2">
@@ -492,7 +492,7 @@ export default function ElisaCurveCalculator({
         </div>
 
         {!result.success ? (
-          <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">
+          <div className="rounded-brand border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">
             <div className="flex items-start gap-2">
               <AlertTriangle className="mt-0.5 h-4 w-4 flex-shrink-0" />
               <p>{result.message}</p>
@@ -501,21 +501,21 @@ export default function ElisaCurveCalculator({
         ) : (
           <>
             <div className="grid gap-2 sm:grid-cols-4">
-              <div className="rounded-xl bg-brand-50 px-3 py-2">
+              <div className="rounded-brand bg-brand-50 px-3 py-2">
                 <p className="text-xs text-brand-700">R²</p>
-                <p className="mt-1 text-sm font-semibold text-brand-900">{formatNumber(result.rSquared, 5)}</p>
+                <p className="mt-1 text-sm font-medium text-brand-900">{formatNumber(result.rSquared, 5)}</p>
               </div>
-              <div className="rounded-xl bg-gray-50 px-3 py-2">
+              <div className="rounded-brand bg-gray-50 px-3 py-2">
                 <p className="text-xs text-gray-500">EC50 (C)</p>
-                <p className="mt-1 text-sm font-semibold text-gray-900">{formatNumber(result.params?.c, 4)}</p>
+                <p className="mt-1 text-sm font-medium text-gray-900">{formatNumber(result.params?.c, 4)}</p>
               </div>
-              <div className="rounded-xl bg-gray-50 px-3 py-2">
+              <div className="rounded-brand bg-gray-50 px-3 py-2">
                 <p className="text-xs text-gray-500">斜率 (B)</p>
-                <p className="mt-1 text-sm font-semibold text-gray-900">{formatNumber(result.params?.b, 4)}</p>
+                <p className="mt-1 text-sm font-medium text-gray-900">{formatNumber(result.params?.b, 4)}</p>
               </div>
-              <div className="rounded-xl bg-gray-50 px-3 py-2">
+              <div className="rounded-brand bg-gray-50 px-3 py-2">
                 <p className="text-xs text-gray-500">曲线范围</p>
-                <p className="mt-1 text-sm font-semibold text-gray-900">{formatNumber(result.range?.min)} - {formatNumber(result.range?.max)}</p>
+                <p className="mt-1 text-sm font-medium text-gray-900">{formatNumber(result.range?.min)} - {formatNumber(result.range?.max)}</p>
               </div>
             </div>
 
@@ -539,7 +539,7 @@ export default function ElisaCurveCalculator({
 
         <div className="mt-4 grid gap-3 lg:grid-cols-2">
           <div className={`min-w-0 ${calculatorSubPanelClass} p-3`}>
-            <p className="mb-2 text-xs font-semibold text-gray-600">标准品结果</p>
+            <p className="mb-2 text-xs font-medium text-gray-600">标准品结果</p>
             <div className="min-w-0 overflow-x-auto">
               <table className={`${tableClass} min-w-[520px]`}>
                 <thead className={tableHeadClass}>
@@ -565,7 +565,7 @@ export default function ElisaCurveCalculator({
           </div>
 
           <div className={`${calculatorSubPanelClass} p-3`}>
-            <p className="mb-2 text-xs font-semibold text-gray-600">质控结论</p>
+            <p className="mb-2 text-xs font-medium text-gray-600">质控结论</p>
             <div className="space-y-2">
               {result.qc.map((item) => (
                 <div key={item} className={`rounded-lg px-3 py-2 text-xs leading-relaxed ${item.includes('未见') ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-800'}`}>
@@ -577,7 +577,7 @@ export default function ElisaCurveCalculator({
         </div>
 
         <div className={`mt-3 ${calculatorSubPanelClass} p-3`}>
-          <p className="mb-2 text-xs font-semibold text-gray-600">样本结果</p>
+          <p className="mb-2 text-xs font-medium text-gray-600">样本结果</p>
           <div className="min-w-0 overflow-x-auto">
             <table className={`${tableClass} min-w-[760px]`}>
               <thead className={tableHeadClass}>
@@ -599,7 +599,7 @@ export default function ElisaCurveCalculator({
                     <td className="px-2 py-1.5">{formatNumber(sample.stats?.cv, 2)}</td>
                     <td className="px-2 py-1.5">{sample.dilution}</td>
                     <td className="px-2 py-1.5">{formatNumber(sample.calculatedConcentration)}</td>
-                    <td className="px-2 py-1.5 font-semibold">{formatNumber(sample.finalConcentration)}</td>
+                    <td className="px-2 py-1.5 font-medium">{formatNumber(sample.finalConcentration)}</td>
                     <td className="px-2 py-1.5">
                       {sample.flags.length > 0 ? (
                         <span className="rounded-full bg-amber-50 px-2 py-1 text-amber-700">{sample.flags.join('；')}</span>

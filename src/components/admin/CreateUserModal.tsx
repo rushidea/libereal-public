@@ -136,7 +136,7 @@ function CreateUserDrawer({ onClose, onCreated, tiers, canWritePricing, canManag
             </UserField>
           </fieldset>
           <fieldset disabled={mfaPending} className="grid gap-3 sm:grid-cols-2">
-            <legend className={`mb-2 text-sm font-semibold ${uiSurfaces.titleText}`}>机构资料</legend>
+            <legend className={`mb-2 text-sm font-medium ${uiSurfaces.titleText}`}>机构资料</legend>
             <InstitutionFields value={draft.institution} onChange={(field, value) => change('institution', { ...draft.institution, [field]: value })} />
           </fieldset>
           {role === 'admin' && <p className={uiSurfaces.statusInfo}>创建后可在「权限与审计」中分配后台权限。</p>}

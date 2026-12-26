@@ -179,7 +179,7 @@ function PlanReview({
     <section className="space-y-4" aria-label="调价预览">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div className="space-y-1">
-          <h2 className={`text-lg font-semibold ${uiSurfaces.titleText}`}>调价预览</h2>
+          <h2 className={`text-lg font-medium ${uiSurfaces.titleText}`}>调价预览</h2>
           <p className={`text-sm tabular-nums ${uiSurfaces.textSecondary}`}>已匹配 {preview.matchedCount.toLocaleString('zh-CN')} 条 · 已选 {selectedCount.toLocaleString('zh-CN')} 条变更</p>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -241,7 +241,7 @@ function PlanReview({
                         }} />
                     )}</td>}
                     <td className="p-3">
-                      <p className="font-mono font-semibold">{item.catalogNumber}</p>
+                      <p className="font-mono font-medium">{item.catalogNumber}</p>
                       <p className={`mt-1 ${uiSurfaces.textSecondary}`}>{[item.brand, item.spec, item.status === 'review' ? item.importedName : item.productName || ('importedName' in item ? item.importedName : '')].filter(Boolean).join(' · ')}</p>
                     </td>
                     {fields.map(field => <td key={field} className="p-3">
@@ -282,7 +282,7 @@ function PlanReview({
           </label>
           {riskCount > 0 && (
             <div className={`space-y-2 rounded-[var(--brand-border-radius)] p-3 text-sm ${uiSurfaces.statusWarning}`}>
-              <p className="flex items-center gap-2 font-semibold"><AlertTriangle size={16} aria-hidden="true" />{riskCount.toLocaleString('zh-CN')} 项风险提示</p>
+              <p className="flex items-center gap-2 font-medium"><AlertTriangle size={16} aria-hidden="true" />{riskCount.toLocaleString('zh-CN')} 项风险提示</p>
               <label className="flex items-start gap-2">
                 <input className="mt-1" type="checkbox" checked={confirmRisks} disabled={!canWrite || !!execution}
                   onChange={event => setConfirmRisks(event.target.checked)} />

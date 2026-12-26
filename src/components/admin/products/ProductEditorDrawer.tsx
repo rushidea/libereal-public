@@ -413,7 +413,7 @@ function EditorForm({
           </fieldset>
           {canReadCost && product && (
             <section className={`space-y-2 rounded-lg p-3 ${uiSurfaces.toolbar}`}>
-              <h3 className={`font-semibold ${uiSurfaces.titleText}`}>内部供货条款</h3>
+              <h3 className={`font-medium ${uiSurfaces.titleText}`}>内部供货条款</h3>
               {product.priceBreaks?.length ? (
                 <ul className="space-y-2 text-sm">
                   {product.priceBreaks.map((term) => (
@@ -425,7 +425,7 @@ function EditorForm({
           )}
           <section className={`space-y-2 rounded-lg p-3 ${uiSurfaces.toolbar}`}>
             <div className="flex items-center justify-between gap-2">
-              <h3 className={`font-semibold ${uiSurfaces.titleText}`}>当前参与的促销活动</h3>
+              <h3 className={`font-medium ${uiSurfaces.titleText}`}>当前参与的促销活动</h3>
               <Link className={catalogLink} href="/admin/promotions">前往促销活动</Link>
             </div>
             {currentPromotions.length ? <ul className="space-y-2">
@@ -462,7 +462,7 @@ function EditorForm({
             const variantLabels = { catalogNumber: '规格货号', spec: '规格名称', salesUnit: '销售单位', baseQuantity: '最小单位基数', shippingWeightKg: '计费重量 (kg)' };
             return (
               <fieldset key={variant.key} disabled={locked} className={`space-y-3 rounded-lg p-4 ${uiSurfaces.toolbar}`}>
-                <legend className={`px-1 text-sm font-semibold ${uiSurfaces.titleText}`}>包装 {index + 1}</legend>
+                <legend className={`px-1 text-sm font-medium ${uiSurfaces.titleText}`}>包装 {index + 1}</legend>
                 <div className="grid gap-3 sm:grid-cols-2">
                   {(Object.keys(variantLabels) as Array<keyof typeof variantLabels>).map((key) => (
                     <CatalogField key={key} label={variantLabels[key]}>
@@ -520,7 +520,7 @@ function EditorForm({
           {product && (
             <section className={`space-y-2 rounded-lg p-3 text-sm ${uiSurfaces.toolbar}`}>
               <div className="flex items-center justify-between gap-2">
-                <h3 className={`font-semibold ${uiSurfaces.titleText}`}>库存摘要</h3>
+                <h3 className={`font-medium ${uiSurfaces.titleText}`}>库存摘要</h3>
                 <Link className={catalogLink} href={inventoryHref(product.catalogNumber)}>前往库存与批次</Link>
               </div>
               <dl className="grid grid-cols-2 gap-2 sm:grid-cols-3">
@@ -529,7 +529,7 @@ function EditorForm({
                   ['预留', product.inventory.reservedQuantity], ['在途', product.inventory.inboundQuantity],
                   ['已出库', product.inventory.shippedQuantity],
                 ] as const).map(([label, quantity]) => (
-                  <div key={label} className="flex gap-2"><dt>{label}</dt><dd className="font-semibold tabular-nums">{formatQuantity(quantity)}</dd></div>
+                  <div key={label} className="flex gap-2"><dt>{label}</dt><dd className="font-medium tabular-nums">{formatQuantity(quantity)}</dd></div>
                 ))}
               </dl>
               {product.inventory.source === 'legacy' && <p className={uiSurfaces.textSecondary}>尚无库存账户，显示商品库存记录。</p>}

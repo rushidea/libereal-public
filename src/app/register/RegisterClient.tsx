@@ -331,7 +331,7 @@ function RegisterForm() {
   };
 
   const showGoogleButton = isGoogleLoginEnabled();
-  const inputClass = `w-full min-h-[44px] rounded-xl pl-10 pr-3.5 py-2.5 text-[length:var(--type-body)] ${uiSurfaces.input}`;
+  const inputClass = `w-full min-h-[44px] rounded-brand pl-10 pr-3.5 py-2.5 text-[length:var(--type-body)] ${uiSurfaces.input}`;
 
   if (sessionStatus === 'authenticated' && !arrivedLoggedOut.current && (returnPath || wechat === 'unlinked')) {
     return <AccountRecordLoading shape="detail" message="正在进入账户…" />;
@@ -357,13 +357,13 @@ function RegisterForm() {
         </div>
 
         {error && (
-          <div role="alert" className="mb-5 flex items-center gap-2 rounded-xl border border-[var(--brand-color-error-border)] bg-[var(--brand-color-error-bg)] px-4 py-3 text-[length:var(--type-body)] text-[var(--brand-color-error-text)]">
+          <div role="alert" className="mb-5 flex items-center gap-2 rounded-brand border border-[var(--brand-color-error-border)] bg-[var(--brand-color-error-bg)] px-4 py-3 text-[length:var(--type-body)] text-[var(--brand-color-error-text)]">
             <AlertCircle className="w-4 h-4 flex-shrink-0" />
             <span>{error}</span>
           </div>
         )}
         {notice && (
-          <div className="mb-5 flex items-start gap-2 rounded-xl border border-[var(--brand-color-warning-border)] bg-[var(--brand-color-warning-bg)] px-4 py-3 text-xs leading-relaxed text-[var(--brand-color-text)]">
+          <div className="mb-5 flex items-start gap-2 rounded-brand border border-[var(--brand-color-warning-border)] bg-[var(--brand-color-warning-bg)] px-4 py-3 text-xs leading-relaxed text-[var(--brand-color-text)]">
             <AlertCircle className="w-4 h-4 flex-shrink-0 mt-0.5 text-[var(--brand-color-warning-text)]" />
             <span>{notice}</span>
           </div>
@@ -371,7 +371,7 @@ function RegisterForm() {
 
         <div className="mb-6 flex flex-col gap-3">
           {wechatHint && (
-            <p className="rounded-xl border border-[var(--brand-color-warning-border)] bg-[var(--brand-color-warning-bg)] px-3 py-2 text-[length:var(--type-meta)] text-[var(--brand-color-text)]">
+            <p className="rounded-brand border border-[var(--brand-color-warning-border)] bg-[var(--brand-color-warning-bg)] px-3 py-2 text-[length:var(--type-meta)] text-[var(--brand-color-text)]">
               {wechatHint}
             </p>
           )}
@@ -423,7 +423,7 @@ function RegisterForm() {
               姓名 <span className="text-[var(--brand-color-error-text)]">*</span>
             </label>
             <div className="relative">
-              <User className={`absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 ${uiSurfaces.mutedText}`} />
+              <User className={`absolute left-3 top-1/2/2 w-4 h-4 ${uiSurfaces.mutedText}`} />
               <input
                 id="register-name"
                 type="text"
@@ -450,7 +450,7 @@ function RegisterForm() {
               )}
             </div>
             <div className="relative">
-              <Mail className={`absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 ${uiSurfaces.mutedText}`} />
+              <Mail className={`absolute left-3 top-1/2/2 w-4 h-4 ${uiSurfaces.mutedText}`} />
               <input
                 id="register-email"
                 type="email"

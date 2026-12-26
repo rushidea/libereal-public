@@ -411,7 +411,7 @@ export default function InquiryPage() {
       '',
       '=== 询价商品 ===',
       ...confirmedItems.map((item, i) => {
-        return `${i + 1}. ${item.name} [${item.brand}]\n   货号: ${item.catalogNumber}\n   数量: ${item.quantity} ${item.unit}\n   最大货期: ${item.maxLeadTime || '不限'}\n   价格: 待报价`;
+        return `${i + 1}. ${item.name} [${item.brand}]\n 货号: ${item.catalogNumber}\n 数量: ${item.quantity} ${item.unit}\n 最大货期: ${item.maxLeadTime || '不限'}\n 价格: 待报价`;
       }),
       '',
       '合计: 待报价确认',
@@ -553,7 +553,7 @@ export default function InquiryPage() {
 
           <div className="grid min-w-0 grid-cols-1 items-start gap-6 lg:grid-cols-3">
             <div className="min-w-0 lg:col-span-2">
-              <section className="overflow-hidden rounded-[var(--brand-border-radius-lg)] border border-[var(--brand-color-border)] bg-[var(--brand-color-bg-container)] shadow-[var(--shadow-panel)]">
+              <section className="overflow-hidden rounded-[var(--brand-border-radius-lg)] border border-[var(--brand-color-border)] bg-[var(--brand-color-bg-container)]">
                 <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--brand-color-hairline)] bg-[var(--brand-color-bg-subtle)] px-4 py-3 sm:px-5">
                   <h2 className="text-[length:var(--type-card-title)] font-medium leading-[var(--type-leading-card-title)] tracking-[var(--type-tracking-card-title)] text-[var(--brand-color-text)]">
                     待询价商品清单
@@ -720,7 +720,7 @@ export default function InquiryPage() {
 
             <aside
               aria-label="询价摘要"
-              className="rounded-[var(--brand-border-radius-lg)] border border-[var(--brand-color-border)] bg-[var(--brand-color-bg-container)] p-5 tabular-nums shadow-[var(--shadow-panel)] lg:col-span-1 lg:sticky lg:top-20"
+              className="rounded-[var(--brand-border-radius-lg)] border border-[var(--brand-color-border)] bg-[var(--brand-color-bg-container)] p-5 tabular-nums lg:col-span-1 lg:sticky lg:top-20"
             >
               <h2 className="mb-4 text-[length:var(--type-section-mobile)] font-medium leading-[var(--type-leading-section)] tracking-[var(--type-tracking-section)] text-[var(--brand-color-text)] sm:text-[length:var(--type-section)]">
                 询价摘要
@@ -739,7 +739,7 @@ export default function InquiryPage() {
                 提交后由专属客户经理确认含税报价与交期，支持导出正式报价单用于高校采购审批。
               </div>
 
-              <div className="max-lg:fixed max-lg:inset-x-3 max-lg:bottom-[calc(4.75rem+env(safe-area-inset-bottom,0px))] max-lg:z-30 max-lg:flex max-lg:items-center max-lg:justify-between max-lg:gap-3 max-lg:rounded-[var(--brand-border-radius-lg)] max-lg:border max-lg:border-[var(--brand-color-border)] max-lg:bg-[var(--brand-color-bg-container)] max-lg:px-3.5 max-lg:py-2.5 max-lg:shadow-[var(--shadow-panel-strong)]">
+              <div className="max-lg:fixed max-lg:inset-x-3 max-lg:bottom-[calc(4.75rem+env(safe-area-inset-bottom,0px))] max-lg:z-30 max-lg:flex max-lg:items-center max-lg:justify-between max-lg:gap-3 max-lg:rounded-[var(--brand-border-radius-lg)] max-lg:border max-lg:border-[var(--brand-color-border)] max-lg:bg-[var(--brand-color-bg-container)] max-lg:px-3.5 max-lg:py-2.5">
                 <div className="min-w-0 lg:hidden">
                   <p className="text-[length:var(--type-card-body)] font-medium tabular-nums text-[var(--brand-color-text)]">
                     {unpricedItems.length} 项待报价
@@ -807,7 +807,7 @@ export default function InquiryPage() {
 
         <div className="grid min-w-0 grid-cols-1 items-start gap-6 lg:grid-cols-3">
           <div className="min-w-0 space-y-6 lg:col-span-2">
-            <section className="overflow-hidden rounded-[var(--brand-border-radius-lg)] border border-[var(--brand-color-border)] bg-[var(--brand-color-bg-container)] shadow-[var(--shadow-panel)]">
+            <section className="overflow-hidden rounded-[var(--brand-border-radius-lg)] border border-[var(--brand-color-border)] bg-[var(--brand-color-bg-container)]">
               <div className="border-b border-[var(--brand-color-hairline)] bg-[var(--brand-color-bg-subtle)] px-5 py-3.5">
                 <h2 className="text-[length:var(--type-card-title)] font-medium leading-[var(--type-leading-card-title)] text-[var(--brand-color-text)]">
                   询价商品
@@ -839,7 +839,7 @@ export default function InquiryPage() {
             <form
               id="inquiry-submit-form"
               onSubmit={handleSubmit}
-              className="space-y-5 rounded-[var(--brand-border-radius-lg)] border border-[var(--brand-color-border)] bg-[var(--brand-color-bg-container)] p-5 shadow-[var(--shadow-panel)]"
+              className="space-y-5 rounded-[var(--brand-border-radius-lg)] border border-[var(--brand-color-border)] bg-[var(--brand-color-bg-container)] p-5"
             >
               <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--brand-color-hairline)] pb-3">
                 <h2 className="text-[length:var(--type-card-title)] font-medium text-[var(--brand-color-text)]">
@@ -1008,7 +1008,7 @@ export default function InquiryPage() {
           </div>
 
           <aside className="lg:col-span-1 lg:sticky lg:top-20" aria-label="询价摘要">
-            <div className="rounded-[var(--brand-border-radius-lg)] border border-[var(--brand-color-border)] bg-[var(--brand-color-bg-container)] p-5 tabular-nums shadow-[var(--shadow-panel)]">
+            <div className="rounded-[var(--brand-border-radius-lg)] border border-[var(--brand-color-border)] bg-[var(--brand-color-bg-container)] p-5 tabular-nums">
               <h3 className="mb-4 text-[length:var(--type-section-mobile)] font-medium leading-[var(--type-leading-section)] tracking-[var(--type-tracking-section)] text-[var(--brand-color-text)] sm:text-[length:var(--type-section)]">
                 订单摘要
               </h3>
@@ -1026,7 +1026,7 @@ export default function InquiryPage() {
                 提交后由专属客户经理确认含税报价与交期，支持导出正式报价单用于高校采购审批。
               </div>
 
-              <div className="max-lg:fixed max-lg:inset-x-3 max-lg:bottom-[calc(4.75rem+env(safe-area-inset-bottom,0px))] max-lg:z-30 max-lg:flex max-lg:items-center max-lg:justify-between max-lg:gap-3 max-lg:rounded-[var(--brand-border-radius-lg)] max-lg:border max-lg:border-[var(--brand-color-border)] max-lg:bg-[var(--brand-color-bg-container)] max-lg:px-3.5 max-lg:py-2.5 max-lg:shadow-[var(--shadow-panel-strong)]">
+              <div className="max-lg:fixed max-lg:inset-x-3 max-lg:bottom-[calc(4.75rem+env(safe-area-inset-bottom,0px))] max-lg:z-30 max-lg:flex max-lg:items-center max-lg:justify-between max-lg:gap-3 max-lg:rounded-[var(--brand-border-radius-lg)] max-lg:border max-lg:border-[var(--brand-color-border)] max-lg:bg-[var(--brand-color-bg-container)] max-lg:px-3.5 max-lg:py-2.5">
                 <div className="min-w-0 lg:hidden">
                   <p className="text-[length:var(--type-card-body)] font-medium tabular-nums text-[var(--brand-color-text)]">
                     {confirmedItems.length} 项待报价
