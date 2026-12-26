@@ -206,7 +206,7 @@ export default function PromotionShareButton({
         onClick={() => void handleShare()}
         aria-label="分享活动"
         title="分享活动"
-        className={`inline-flex min-h-10 items-center justify-center gap-2 rounded-full px-4 text-sm font-semibold shadow-sm backdrop-blur transition active:scale-[0.98] ${uiSurfaces.buttonSecondary} ${uiSurfaces.focusRing} ${className}`}
+        className={`inline-flex min-h-10 items-center justify-center gap-2 rounded-full px-4 text-sm font-medium transition active:scale-[0.98] ${uiSurfaces.buttonSecondary} ${uiSurfaces.focusRing} ${className}`}
       >
         <Share2 size={16} strokeWidth={1.8} />
         分享活动
@@ -230,7 +230,7 @@ export default function PromotionShareButton({
             <div className="flex items-start gap-3">
               <WechatGlyph className="h-5 w-5 shrink-0 text-[#07C160]" />
               <div className="min-w-0 flex-1">
-                <p className="text-sm font-semibold">使用右上角菜单分享</p>
+                <p className="text-sm font-medium">使用右上角菜单分享</p>
                 <p className={`mt-1 text-xs leading-5 ${uiSurfaces.mutedText}`}>可发送给朋友或分享到朋友圈。</p>
               </div>
               <button

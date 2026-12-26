@@ -38,7 +38,7 @@ const MOBILE_SLOTS = [
   { left: '83%', top: '89%', width: '29%', rotate: -3, zIndex: 4 },
 ] as const;
 
-const mosaicControl = `h-11 w-11 items-center justify-center rounded-full border shadow-sm transition-colors hover:bg-[var(--brand-color-bg-hover)] ${uiSurfaces.bgContainer} ${uiSurfaces.border} ${uiSurfaces.textInteractive} ${uiSurfaces.focusRing}`;
+const mosaicControl = `h-11 w-11 items-center justify-center rounded-full border transition-colors hover:bg-[var(--brand-color-bg-hover)] ${uiSurfaces.bgContainer} ${uiSurfaces.border} ${uiSurfaces.textInteractive} ${uiSurfaces.focusRing}`;
 
 function getSlotStyle(position: number): CSSProperties {
   const desktop = DESKTOP_SLOTS[position];
@@ -164,7 +164,7 @@ export default function ResearchLifeMosaic({ parallax = false }: { parallax?: bo
     <section
       ref={sectionRef}
       data-light-tier="hero"
-      className={`overflow-hidden rounded-xl ${uiSurfaces.panel} ${uiSurfaces.lightHero}`}
+      className={`overflow-hidden rounded-brand-lg ${uiSurfaces.panel} ${uiSurfaces.lightHero}`}
       aria-label="中央大图与四周小图科研生活轮播"
       onFocusCapture={() => setFocusPaused(true)}
       onBlurCapture={(event) => {
@@ -214,7 +214,7 @@ export default function ResearchLifeMosaic({ parallax = false }: { parallax?: bo
                 key={slide.title}
                 type="button"
                 onClick={() => setActiveIndex(index)}
-                className={`group absolute left-[var(--slot-mobile-left)] top-[var(--slot-mobile-top)] aspect-[3/2] w-[var(--slot-mobile-width)] -translate-x-1/2 -translate-y-1/2 rotate-[var(--slot-mobile-rotate)] overflow-hidden rounded-lg border-[3px] bg-[var(--brand-color-bg-subtle)] shadow-md motion-safe:transition-[left,top,width,rotate] motion-safe:duration-500 motion-safe:ease-[var(--brand-motion-ease-out)] sm:left-[var(--slot-desktop-left)] sm:top-[var(--slot-desktop-top)] sm:w-[var(--slot-desktop-width)] sm:rotate-[var(--slot-desktop-rotate)] sm:border-4 ${uiSurfaces.border} ${uiSurfaces.focusRing} ${active ? 'cursor-default' : 'cursor-pointer'}`}
+                className={`group absolute left-[var(--slot-mobile-left)] top-[var(--slot-mobile-top)] aspect-[3/2] w-[var(--slot-mobile-width)] -translate-x-1/2/2 rotate-[var(--slot-mobile-rotate)] overflow-hidden rounded-lg border-[3px] bg-[var(--brand-color-bg-subtle)] motion-safe:transition-[left,top,width,rotate] motion-safe:duration-500 motion-safe:ease-[var(--brand-motion-ease-out)] sm:left-[var(--slot-desktop-left)] sm:top-[var(--slot-desktop-top)] sm:w-[var(--slot-desktop-width)] sm:rotate-[var(--slot-desktop-rotate)] sm:border-4 ${uiSurfaces.border} ${uiSurfaces.focusRing} ${active ? 'cursor-default' : 'cursor-pointer'}`}
                 style={getSlotStyle(position)}
                 aria-label={active ? slide.title : `将${slide.title}移到中央`}
                 aria-current={active ? 'true' : undefined}
@@ -235,7 +235,7 @@ export default function ResearchLifeMosaic({ parallax = false }: { parallax?: bo
             <button
               type="button"
               onClick={selectPrevious}
-              className={`absolute left-2 top-1/2 z-30 hidden -translate-y-1/2 sm:inline-flex ${mosaicControl}`}
+              className={`absolute left-2 top-1/2 z-30 hidden/2 sm:inline-flex ${mosaicControl}`}
               aria-label="上一张照片"
             >
               <ArrowLeft className="size-4" aria-hidden="true" />
@@ -243,7 +243,7 @@ export default function ResearchLifeMosaic({ parallax = false }: { parallax?: bo
             <button
               type="button"
               onClick={selectNext}
-              className={`absolute right-2 top-1/2 z-30 hidden -translate-y-1/2 sm:inline-flex ${mosaicControl}`}
+              className={`absolute right-2 top-1/2 z-30 hidden/2 sm:inline-flex ${mosaicControl}`}
               aria-label="下一张照片"
             >
               <ArrowRight className="size-4" aria-hidden="true" />

@@ -159,7 +159,7 @@ function InquiryFeedbackContent({
 
   return (
     <div
-      className="space-y-3 rounded-xl border border-gray-200 bg-white/80 p-4 dark:border-slate-400 dark:bg-slate-200/50"
+      className="space-y-3 rounded-brand border border-gray-200 bg-white/80 p-4 dark:border-slate-400 dark:bg-slate-200/50"
       onClick={(e) => e.stopPropagation()}
       data-testid="inquiry-feedback-section"
     >

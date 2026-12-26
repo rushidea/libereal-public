@@ -35,7 +35,7 @@ interface ProductCardProps {
   promotionAction?: { href: string; label: string };
 }
 
-const imageBadgeClass = 'absolute bottom-2 z-10 truncate rounded-[var(--brand-border-radius-pill)] bg-[var(--surface-media-scrim)] px-2 py-0.5 text-[length:var(--type-card-meta)] font-medium tabular-nums text-[var(--text-on-media)] backdrop-blur-sm';
+const imageBadgeClass = 'absolute bottom-2 z-10 truncate rounded-[var(--brand-border-radius-pill)] bg-[var(--surface-media-scrim)] px-2 py-0.5 text-[length:var(--type-card-meta)] font-medium tabular-nums text-[var(--text-on-media)]';
 
 function toCartProduct(product: Product, variant: ProductVariant): Product {
   return {
@@ -151,10 +151,10 @@ export default function ProductCard({
     .filter((tag): tag is string => Boolean(tag));
 
   return (
-    <div data-light-tier="card" className={`group relative flex h-full flex-col overflow-hidden rounded-[var(--brand-border-radius)] motion-safe:transition-shadow motion-safe:duration-200 hover:shadow-[var(--shadow-panel)] hover:border-[var(--brand-color-primary-border-hover)] ${uiSurfaces.panel} ${uiSurfaces.lightCard}`}>
+    <div data-light-tier="card" className={`group relative flex h-full flex-col overflow-hidden rounded-[var(--brand-border-radius)] motion-safe:transition-colors motion-safe:duration-200 hover:border-[var(--brand-color-primary-border-hover)] ${uiSurfaces.panel} ${uiSurfaces.lightCard}`}>
       <Link
         href={detailHref}
-        className={`relative block aspect-[4/3] overflow-hidden bg-gradient-to-br ${categoryGradient}`}
+        className="relative block aspect-[4/3] overflow-hidden bg-[var(--surface-muted)]"
       >
         <ProductImage
           product={imageProduct}
@@ -202,7 +202,7 @@ export default function ProductCard({
 
         <p className={`mt-1 font-mono text-[length:var(--type-card-meta)] ${uiSurfaces.textSecondary}`}>
           {displayCatalogNumber}
-          <PriceTraceCode itemKey={`card:${displayCatalogNumber || product.id}`} separator=" · " />
+          <PriceTraceCode itemKey={`card:${displayCatalogNumber || product.id}`} separator=" ·" />
         </p>
         {displaySpec ? (
           <p className={`mt-0.5 text-[length:var(--type-card-meta)] ${uiSurfaces.textSecondary}`}>{displaySpec}</p>

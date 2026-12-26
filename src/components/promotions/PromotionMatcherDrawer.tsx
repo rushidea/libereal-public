@@ -251,7 +251,7 @@ function DrawerProductList({
             {(item.spec || item.salesUnit) ? (
               <span className={styles.meta}>
                 {[item.spec, item.salesUnit].filter(Boolean).join(' · ')}
-                <PriceTraceCode itemKey={`matcher:${item.catalogNumber || item.productId}`} separator=" · " />
+                <PriceTraceCode itemKey={`matcher:${item.catalogNumber || item.productId}`} separator=" ·" />
               </span>
             ) : (
               <PriceTraceCode itemKey={`matcher:${item.catalogNumber || item.productId}`} />
@@ -260,7 +260,7 @@ function DrawerProductList({
             {item.inStock && item.displayPrice?.hasPrice && (
               <span className="relative isolate -mx-1 inline-block overflow-hidden rounded px-1">
                 <PriceTraceSurface itemKey={`matcher:${item.catalogNumber || item.productId}`} />
-                <span className={`${styles.meta} relative z-10`}>常规价 {money.format(item.displayPrice.salePrice)}</span>
+                <span className={`${styles.meta} relative z-10 tabular-nums`}>常规价 {money.format(item.displayPrice.salePrice)}</span>
               </span>
             )}
           </div>

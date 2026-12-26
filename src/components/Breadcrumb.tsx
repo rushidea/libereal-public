@@ -174,7 +174,7 @@ export default function Breadcrumb({ items, className = 'mb-4' }: BreadcrumbProp
                       className={`absolute top-full z-[70] pt-1.5 ${alignRight ? 'right-0' : 'left-0'}`}
                     >
                       <div
-                        className={`grid max-w-[calc(100vw-2rem)] gap-x-1 gap-y-0.5 rounded-[var(--brand-border-radius)] border border-[var(--brand-color-border)] bg-[var(--brand-color-bg-modal)] p-1.5 shadow-lg ${uiSurfaces.popoverEnter} ${
+                        className={`grid max-w-[calc(100vw-2rem)] gap-x-1 gap-y-0.5 rounded-[var(--brand-border-radius)] border border-[var(--brand-color-border)] bg-[var(--brand-color-bg-modal)] p-1.5 ${uiSurfaces.popoverEnter} ${
                           dropdownItems.length > 26
                             ? 'w-[18rem] grid-cols-1 sm:w-[24rem] sm:grid-cols-2 md:w-[36rem] md:grid-cols-3'
                             : dropdownItems.length > 14

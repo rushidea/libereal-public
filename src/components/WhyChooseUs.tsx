@@ -24,10 +24,10 @@ export default function WhyChooseUs({ items = WHY_CHOOSE_US_ITEMS, className = '
             const Icon = ICONS[item.icon];
             return (
               <div key={item.title} className="text-center">
-                <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-lg border border-white/70 bg-white/70 shadow-sm shadow-brand-100/40 backdrop-blur-md sm:transition-transform sm:hover:-translate-y-0.5 dark:border-slate-300/70 dark:bg-slate-100/64">
+                <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-brand border border-[var(--brand-color-border)] bg-[var(--brand-color-bg-subtle)] dark:border-slate-300/70 dark:bg-slate-100/64">
                   <Icon size={28} className="text-brand-600 dark:text-slate-950" />
                 </div>
-                <h3 className="font-semibold text-slate-900 dark:text-slate-950">{item.title}</h3>
+                <h3 className="font-medium text-slate-900 dark:text-slate-950">{item.title}</h3>
                 <p className="mt-1.5 text-sm leading-relaxed text-slate-600 dark:text-slate-700">{item.description}</p>
               </div>
             );

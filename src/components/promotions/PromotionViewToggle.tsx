@@ -27,7 +27,7 @@ export default function PromotionViewToggle({ value, onChange }: PromotionViewTo
           onClick={() => onChange('grid')}
           className={`rounded-full p-1.5 transition-colors ${uiSurfaces.focusRing} ${
             value === 'grid'
-              ? 'bg-white text-brand-600 shadow-sm dark:bg-slate-100 dark:text-brand-700'
+              ? 'bg-white text-brand-600 dark:bg-slate-100 dark:text-brand-700'
               : 'text-slate-400 hover:text-slate-600 dark:text-slate-500'
           }`}
         >
@@ -42,7 +42,7 @@ export default function PromotionViewToggle({ value, onChange }: PromotionViewTo
           onClick={() => onChange('list')}
           className={`rounded-full p-1.5 transition-colors ${uiSurfaces.focusRing} ${
             value === 'list'
-              ? 'bg-white text-brand-600 shadow-sm dark:bg-slate-100 dark:text-brand-700'
+              ? 'bg-white text-brand-600 dark:bg-slate-100 dark:text-brand-700'
               : 'text-slate-400 hover:text-slate-600 dark:text-slate-500'
           }`}
         >

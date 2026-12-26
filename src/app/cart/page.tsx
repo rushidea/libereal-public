@@ -326,7 +326,7 @@ export default function CartPage() {
             {!displayQuote && identityUsable && !promotion.loading && promotion.issues.length > 0 && productItems.length > 0 && (
               <section
                 aria-label="待核对商品"
-                className="overflow-hidden rounded-[var(--brand-border-radius-lg)] border border-[var(--brand-color-border)] bg-[var(--brand-color-bg-container)] shadow-[var(--shadow-panel)]"
+                className="overflow-hidden rounded-[var(--brand-border-radius-lg)] border border-[var(--brand-color-border)] bg-[var(--brand-color-bg-container)]"
               >
                 <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--brand-color-hairline)] bg-[var(--brand-color-bg-subtle)] px-4 py-3 sm:px-5">
                   <h2 className="text-[length:var(--type-card-title)] font-medium leading-[var(--type-leading-card-title)] tracking-[var(--type-tracking-card-title)] text-[var(--brand-color-text)]">
@@ -443,7 +443,7 @@ export default function CartPage() {
                   <section
                     id={`cart-promotion-group-${groupIndex}`}
                     key={group.id === null ? 'ordinary' : `promotion:${group.id}`}
-                    className="min-w-0 overflow-hidden rounded-[var(--brand-border-radius-lg)] border border-[var(--brand-color-border)] bg-[var(--brand-color-bg-container)] shadow-[var(--shadow-panel)]"
+                    className="min-w-0 overflow-hidden rounded-[var(--brand-border-radius-lg)] border border-[var(--brand-color-border)] bg-[var(--brand-color-bg-container)]"
                   >
                     {group.id !== null && (
                       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--brand-color-hairline)] bg-[var(--brand-color-bg-subtle)] px-4 py-3 sm:px-5">
@@ -489,7 +489,7 @@ export default function CartPage() {
                               <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
                                 <span className="rounded-[var(--brand-border-radius-xs)] border border-[var(--brand-color-hairline)] bg-[var(--brand-color-bg-subtle)] px-1.5 py-0.5 font-mono text-[length:var(--type-card-meta)] tabular-nums text-[var(--brand-color-text-secondary)]">
                                   {item.product.catalogNumber}{item.product.spec ? ` · ${item.product.spec}` : ''}
-                                  <PriceTraceCode itemKey={`cart:${item.product.catalogNumber || item.product.id}`} separator=" · " />
+                                  <PriceTraceCode itemKey={`cart:${item.product.catalogNumber || item.product.id}`} separator=" ·" />
                                 </span>
                                 <span className={`inline-flex items-center gap-1.5 text-[length:var(--type-card-meta)] ${item.product.inStock === false ? 'text-[var(--brand-color-warning-text)]' : uiSurfaces.textSecondary}`}>
                                   <span
@@ -584,7 +584,7 @@ export default function CartPage() {
             {unpricedItems.length > 0 && (
               <section
                 aria-labelledby="cart-inquiry-heading"
-                className="overflow-hidden rounded-[var(--brand-border-radius-lg)] border border-[var(--brand-color-border)] bg-[var(--brand-color-bg-container)] shadow-[var(--shadow-panel)]"
+                className="overflow-hidden rounded-[var(--brand-border-radius-lg)] border border-[var(--brand-color-border)] bg-[var(--brand-color-bg-container)]"
               >
                 <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--brand-color-hairline)] bg-[var(--brand-color-bg-subtle)] px-4 py-3 sm:px-5">
                   <h2 id="cart-inquiry-heading" className="text-[length:var(--type-card-title)] font-medium leading-[var(--type-leading-card-title)] tracking-[var(--type-tracking-card-title)] text-[var(--brand-color-text)]">
@@ -775,10 +775,10 @@ export default function CartPage() {
           </div>
 
           <div className="lg:col-span-1">
-            {/* Keep outer section free of backdrop-filter/transform so the responsive mobile bottom checkout bar docks cleanly to the viewport while staying a direct descendant of "订单操作". */}
+            {/* Keep outer section free of backdrop-filter/transform so the responsive mobile bottom checkout bar docks cleanly to the viewport while staying a direct descendant of"订单操作". */}
             <section
               aria-label="订单操作"
-              className="rounded-[var(--brand-border-radius-lg)] border border-[var(--brand-color-border)] bg-[var(--brand-color-bg-container)] p-5 shadow-[var(--shadow-panel)] lg:sticky lg:top-20"
+              className="rounded-[var(--brand-border-radius-lg)] border border-[var(--brand-color-border)] bg-[var(--brand-color-bg-container)] p-5 lg:sticky lg:top-20"
             >
               <h2 className="mb-4 text-[length:var(--type-section-mobile)] font-medium leading-[var(--type-leading-section)] tracking-[var(--type-tracking-section)] text-[var(--brand-color-text)] sm:text-[length:var(--type-section)]">
                 订单操作
@@ -803,12 +803,12 @@ export default function CartPage() {
                     )}
                   </div>
 
-                  <div className="border-t border-[var(--brand-color-hairline)] pt-3 max-lg:fixed max-lg:inset-x-3 max-lg:bottom-[calc(4.75rem+env(safe-area-inset-bottom,0px))] max-lg:z-30 max-lg:flex max-lg:items-center max-lg:justify-between max-lg:gap-3.5 max-lg:rounded-[var(--brand-border-radius-lg)] max-lg:border max-lg:border-[var(--brand-color-border)] max-lg:bg-[var(--brand-color-bg-container)] max-lg:px-3.5 max-lg:py-2.5 max-lg:shadow-[var(--shadow-panel-strong)] lg:space-y-3">
+                  <div className="border-t border-[var(--brand-color-hairline)] pt-3 max-lg:fixed max-lg:inset-x-3 max-lg:bottom-[calc(4.75rem+env(safe-area-inset-bottom,0px))] max-lg:z-30 max-lg:flex max-lg:items-center max-lg:justify-between max-lg:gap-3.5 max-lg:rounded-[var(--brand-border-radius-lg)] max-lg:border max-lg:border-[var(--brand-color-border)] max-lg:bg-[var(--brand-color-bg-container)] max-lg:px-3.5 max-lg:py-2.5 lg:space-y-3">
                     <div className="min-w-0 flex-1 pr-1 lg:pr-0">
                       <KeyValueList
                         className="tabular-nums max-lg:[&_.dv-kv-row]:flex! max-lg:[&_.dv-kv-row]:flex-col! max-lg:[&_.dv-kv-row]:items-start! max-lg:[&_.dv-kv-row]:gap-0!"
                         items={[{
-                          label: <><NumberTicker value={pricedItems.reduce((sum, item) => sum + item.quantity, 0)} /> 件商品<PriceTraceCode itemKey="cart:summary" separator=" · " /></>,
+                          label: <><NumberTicker value={pricedItems.reduce((sum, item) => sum + item.quantity, 0)} /> 件商品<PriceTraceCode itemKey="cart:summary" separator=" ·" /></>,
                           value: (
                             <span className="relative isolate inline-block overflow-hidden rounded px-1.5 py-0.5">
                               <PriceTraceSurface itemKey="cart:summary" guardTamper />

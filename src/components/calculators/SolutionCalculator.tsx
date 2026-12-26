@@ -59,7 +59,7 @@ export default function SolutionCalculator({ onSave }: SolutionCalculatorProps) 
     if (result.molarity !== null && !isNaN(result.molarity as number)) parts.push(`浓度 = ${(result.molarity as number).toFixed(4)} M`);
     if (result.mw !== null && !isNaN(result.mw as number)) parts.push(`分子量 = ${(result.mw as number).toFixed(2)} g/mol`);
     if (result.volume !== null && !isNaN(result.volume as number)) parts.push(`体积 = ${(result.volume as number).toFixed(4)} mL`);
-    return parts.join('  |  ');
+    return parts.join(' | ');
   };
 
   const copyResult = () => {
@@ -83,7 +83,7 @@ export default function SolutionCalculator({ onSave }: SolutionCalculatorProps) 
   return (
     <div className="space-y-4">
       <div className={`${calculatorPanelClass} p-4`}>
-        <h3 className="text-sm font-semibold text-gray-700 mb-3">溶液配制计算器</h3>
+        <h3 className="text-sm font-medium text-gray-700 mb-3">溶液配制计算器</h3>
 
         <div className="flex gap-2 mb-4">
           <button
@@ -180,14 +180,14 @@ export default function SolutionCalculator({ onSave }: SolutionCalculatorProps) 
       {hasResult && (
         <div className={`${calculatorResultClass} p-4`}>
           <div className="flex items-center justify-between mb-2">
-            <h4 className="text-sm font-semibold text-emerald-700">计算结果</h4>
+            <h4 className="text-sm font-medium text-emerald-700">计算结果</h4>
             <div className="flex gap-2">
               <button
                 onClick={copyResult}
                 className="p-1.5 rounded-lg hover:bg-emerald-100 transition-colors"
                 title="复制结果"
               >
-                {copied ? <Check size={16} className="text-emerald-600" /> : <Copy size={16} className="text-gray-400" />}
+                {copied ? <Check size={16} className="text-emerald-600" /> : <Copy size={16} className="text-[var(--brand-color-text-secondary)]" />}
               </button>
               {session && (
                 <button
@@ -195,7 +195,7 @@ export default function SolutionCalculator({ onSave }: SolutionCalculatorProps) 
                   className="p-1.5 rounded-lg hover:bg-emerald-100 transition-colors"
                   title="保存配方"
                 >
-                  <Save size={16} className="text-gray-400" />
+                  <Save size={16} className="text-[var(--brand-color-text-secondary)]" />
                 </button>
               )}
             </div>

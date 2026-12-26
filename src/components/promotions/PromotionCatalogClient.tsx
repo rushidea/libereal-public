@@ -139,7 +139,7 @@ function PromotionCardView({ promotion }: { promotion: PromotionCatalogCard }) {
     : 'bg-[var(--brand-color-success-text)]';
 
   return (
-    <article data-light-tier="card" className={`group flex flex-col overflow-hidden rounded-xl border motion-safe:transition-transform motion-safe:hover:-translate-y-0.5 ${uiSurfaces.border} ${uiSurfaces.bgContainer} ${uiSurfaces.lightCard}`}>
+    <article data-light-tier="card" className={`group flex flex-col overflow-hidden rounded-brand-lg border motion-safe:transition-transform ${uiSurfaces.border} ${uiSurfaces.bgContainer} ${uiSurfaces.lightCard}`}>
       <Link href={promotion.path} aria-label={promotion.title} className={`relative block aspect-video overflow-hidden bg-[var(--brand-color-bg-subtle)] focus-visible:ring-inset ${uiSurfaces.focusRing}`}>
         <Image
           src={promotion.image}
@@ -247,7 +247,7 @@ export default function PromotionCatalogClient({
       </h1>
       {featuredHub && <PromotionHubFlagship hub={featuredHub} categoryCards={categoryCards} />}
 
-      <section aria-labelledby="promotion-catalog-filters" data-light-tier="promo" className={`mb-8 rounded-xl p-4 sm:p-5 ${uiSurfaces.panel}`}>
+      <section aria-labelledby="promotion-catalog-filters" data-light-tier="promo" className={`mb-8 rounded-brand-lg p-4 sm:p-5 ${uiSurfaces.panel}`}>
         <div className="flex flex-wrap items-center justify-between gap-x-3">
           <h2 id="promotion-catalog-filters" className={`text-[length:var(--type-body)] font-medium ${uiSurfaces.titleText}`}>
             品牌活动筛选
@@ -266,7 +266,7 @@ export default function PromotionCatalogClient({
           <label className="block">
             <span className={`mb-1.5 block text-[length:var(--type-meta)] font-medium ${uiSurfaces.textSecondary}`}>关键词</span>
             <span className="relative block">
-              <Search className={`pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 ${uiSurfaces.textSecondary}`} size={16} aria-hidden="true" />
+              <Search className={`pointer-events-none absolute left-3 top-1/2/2 ${uiSurfaces.textSecondary}`} size={16} aria-hidden="true" />
               <input
                 value={filters.keyword}
                 onChange={(event) => updateFilter('keyword', event.target.value)}
@@ -293,7 +293,7 @@ export default function PromotionCatalogClient({
       </section>
 
       {filteredCards.length === 0 ? (
-        <section className={`rounded-xl px-5 py-12 text-center ${uiSurfaces.panel}`}>
+        <section className={`rounded-brand-lg px-5 py-12 text-center ${uiSurfaces.panel}`}>
           <p className={`text-[length:var(--type-card-title)] font-medium ${uiSurfaces.titleText}`}>没有符合条件的活动</p>
           {hasActiveFilters && (
             <button type="button" onClick={() => writeFiltersToUrl(emptyFilters)} className={`${uiSurfaces.buttonPrimary} mt-5`}>

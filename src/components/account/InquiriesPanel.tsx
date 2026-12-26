@@ -869,7 +869,7 @@ function InquiriesContent({ session }: { session: ReturnType<typeof useSession>[
                                 </div>
                                 <p className={`mt-0.5 truncate text-[length:var(--type-meta)] ${uiSurfaces.textQuaternary}`}>
                                   {brand} · {catNum}
-                                  <PriceTraceCode itemKey={`acct-inq-item:${inquiry.id}:${catNum || i}`} separator=" · " />
+                                  <PriceTraceCode itemKey={`acct-inq-item:${inquiry.id}:${catNum || i}`} separator=" ·" />
                                 </p>
                               </div>
 
@@ -936,7 +936,7 @@ function InquiriesContent({ session }: { session: ReturnType<typeof useSession>[
                             type="button"
                             data-testid="decline-quote-button"
                             onClick={(e) => { e.stopPropagation(); setSelectedInquiry(inquiry); setShowDecline(true); }}
-                            className={`min-h-[44px] w-full rounded-xl border border-gray-300 px-4 py-2.5 text-[length:var(--type-body)] font-medium text-gray-700 sm:w-auto min-w-[44px] ${uiSurfaces.focusRing}`}
+                            className={`min-h-[44px] w-full rounded-brand border border-gray-300 px-4 py-2.5 text-[length:var(--type-body)] font-medium text-gray-700 sm:w-auto min-w-[44px] ${uiSurfaces.focusRing}`}
                           >
                             放弃
                           </button>
@@ -963,7 +963,7 @@ function InquiriesContent({ session }: { session: ReturnType<typeof useSession>[
                                 <PriceTraceSurface itemKey={`acct-inq-sel:${inquiry.id}`} />
                                 <p className={`relative z-10 font-medium ${uiSurfaces.titleText}`}>
                                   已选产品小计
-                                  <PriceTraceCode itemKey={`acct-inq-sel:${inquiry.id}`} separator=" · " />
+                                  <PriceTraceCode itemKey={`acct-inq-sel:${inquiry.id}`} separator=" ·" />
                                 </p>
                                 <p className={`relative z-10 tabular-nums text-[length:var(--type-section)] font-medium ${uiSurfaces.textInteractive}`}>{formatPrice(selTotal)}</p>
                                 {selCount > 0 && <p className={`relative z-10 text-[length:var(--type-meta)] ${uiSurfaces.mutedText}`}>本次接受 {selQty} 件 · {selCount} 种产品</p>}

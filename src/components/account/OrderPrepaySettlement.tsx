@@ -171,8 +171,8 @@ function SettlementForm({
   }
 
   return (
-    <section data-testid="order-prepay-settlement" className="rounded-xl border border-brand-200 bg-brand-50/40 p-4 dark:border-brand-500/30 dark:bg-brand-500/10">
-      <h3 className="text-sm font-semibold text-gray-900 dark:text-slate-900">付款前选择积分和优惠券</h3>
+    <section data-testid="order-prepay-settlement" className="rounded-brand-lg border border-brand-200 bg-brand-50/40 p-4 dark:border-brand-500/30 dark:bg-brand-500/10">
+      <h3 className="text-sm font-medium text-gray-900 dark:text-slate-900">付款前选择积分和优惠券</h3>
       <p className="mt-1 text-xs leading-5 text-gray-600 dark:text-slate-700">
         管理员已代为接受报价。付款前可以调整积分和优惠券，支付宝等收款按更新后的应付金额收取。
       </p>

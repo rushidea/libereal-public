@@ -13,7 +13,7 @@ export function QuoteQuantityNudgeNotice({ nudges }: { nudges: QuoteQuantityNudg
       data-testid="quote-quantity-nudge"
       role="status"
       aria-live="polite"
-      className="mb-4 rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950"
+      className="mb-4 rounded-brand border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950"
     >
       <p className="font-medium">请核对数量</p>
       <p className="mt-1">

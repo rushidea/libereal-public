@@ -111,7 +111,7 @@ export default function ApplicationGlossaryDialog({
         aria-modal="true"
         aria-labelledby={titleId}
         aria-describedby={descriptionId}
-        className={`flex max-h-[85vh] w-full flex-col overflow-hidden rounded-t-2xl border sm:max-h-[80vh] sm:max-w-2xl sm:rounded-2xl ${uiSurfaces.modal} ${uiSurfaces.border} ${uiSurfaces.popoverEnter}`}
+        className={`flex max-h-[85vh] w-full flex-col overflow-hidden rounded-t-brand-lg border sm:max-h-[80vh] sm:max-w-2xl sm:rounded-brand-lg ${uiSurfaces.modal} ${uiSurfaces.border} ${uiSurfaces.popoverEnter}`}
       >
         <div className={`flex items-start justify-between gap-3 border-b px-4 py-3 sm:px-5 sm:py-3.5 ${uiSurfaces.border}`}>
           <div className="min-w-0">
@@ -140,7 +140,7 @@ export default function ApplicationGlossaryDialog({
             <Search
               size={14}
               aria-hidden="true"
-              className={`pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 ${uiSurfaces.mutedText}`}
+              className={`pointer-events-none absolute left-2.5 top-1/2/2 ${uiSurfaces.mutedText}`}
             />
             <input
               ref={searchInputRef}
