@@ -25,13 +25,13 @@ import { tumorSpatialImmunityChapters } from '@/components/research/TumorSpatial
 import { spatialOrganizationTerms, tumorSpatialImmunitySnapshot } from '@/data/knowledge/tumor-spatial-immunity';
 import { getRelatedResearchTopics, splitOverviewParagraphs } from '@/lib/research-trends-mini-review';
 import { buildSeoPageMetadata } from '@/lib/seo/page-metadata';
+import { getResearchTrendArtwork } from '@/lib/topic-card-media';
 import { uiSurfaces } from '@/lib/ui-surfaces';
 
-const heroArtwork = {
-  webp: '/images/research/trends/h022-tumor-spatial-immunity.webp',
-  avif: '/images/research/trends/h022-tumor-spatial-immunity.avif',
-  alt: '',
-};
+const h022Artwork = getResearchTrendArtwork('H022');
+const heroArtwork = h022Artwork
+  ? { webp: h022Artwork.webp, avif: h022Artwork.avif, alt: h022Artwork.alt }
+  : undefined;
 
 const chapters = {
   ...tumorSpatialImmunityChapters,

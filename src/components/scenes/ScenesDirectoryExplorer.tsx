@@ -1,7 +1,6 @@
 'use client';
 
 import { useMemo, useState, type ReactNode } from 'react';
-import Image from 'next/image';
 import Link from 'next/link';
 import {
   ArrowRight,
@@ -17,6 +16,8 @@ import {
 import HomeSectionHeader from '@/components/home/HomeSectionHeader';
 import QuickOrderModal from '@/components/QuickOrderModal';
 import { EmptyState } from '@/components/ui/EmptyState';
+import LivePhotoMedia from '@/components/ui/LivePhotoMedia';
+import { getSceneLivePhotoArtwork } from '@/lib/topic-card-media';
 import { uiSurfaces } from '@/lib/ui-surfaces';
 
 export type SceneDirectoryItem = {
@@ -49,19 +50,26 @@ const quickLinks = [
 ] as const;
 
 function SceneCard({ scene }: { scene: SceneDirectoryItem }) {
+  const [active, setActive] = useState(false);
+  const liveMedia = getSceneLivePhotoArtwork(scene.slug);
   return (
     <Link
       href={`/scenes/${scene.slug}`}
       data-light-tier="card"
+      onMouseEnter={() => setActive(true)}
+      onMouseLeave={() => setActive(false)}
+      onFocus={() => setActive(true)}
+      onBlur={() => setActive(false)}
       className={`group flex flex-col overflow-hidden rounded-brand-lg border border-[var(--surface-border)] bg-[var(--surface-panel)] transition-colors hover:border-[var(--brand-color-primary-border-hover)] ${uiSurfaces.focusRing} ${uiSurfaces.lightCard}`}
     >
       <div className="relative aspect-[16/9] w-full overflow-hidden border-b border-[var(--surface-border)] bg-[var(--surface-muted)]">
-        <Image
-          src={scene.imageSrc}
+        <LivePhotoMedia
+          staticSrc={scene.imageSrc}
+          liveSrc={liveMedia.liveSrc}
           alt={`${scene.title} 场景图`}
-          fill
-          className={`object-cover ${uiSurfaces.lightMedia}`}
-          sizes="(min-width: 1024px) 33vw, (min-width: 640px) 50vw, 100vw"
+          active={active}
+          className="h-full w-full"
+          imgClassName={`object-cover ${uiSurfaces.lightMedia}`}
         />
       </div>
       <div className="flex flex-1 flex-col justify-between p-4 sm:p-5">

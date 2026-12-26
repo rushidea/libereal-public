@@ -1,5 +1,4 @@
 import type { Metadata } from 'next';
-import Image from 'next/image';
 import Link from 'next/link';
 import { ArrowRight } from 'lucide-react';
 import AdaptiveHeaderWithProductSearch from '@/components/AdaptiveHeaderWithProductSearch';
@@ -15,6 +14,8 @@ import { scenes } from '@/data/scenes';
 import { scenesNavGroups } from '@/data/scenes-navigation';
 import { getSceneTheme } from '@/lib/scene-theme';
 import { buildSeoPageMetadata } from '@/lib/seo/page-metadata';
+import LivePhotoMedia from '@/components/ui/LivePhotoMedia';
+import { getSceneLivePhotoArtwork } from '@/lib/topic-card-media';
 import { uiSurfaces } from '@/lib/ui-surfaces';
 
 export const metadata: Metadata = buildSeoPageMetadata({
@@ -34,6 +35,7 @@ const sceneGroups: SceneDirectoryGroup[] = scenesNavGroups.map(({ id, title, tab
 const featuredSceneSlugs = ['western-blot', 'elisa', 'flow-cytometry', 'molecular-biology'];
 
 function FeaturedSceneCard({ scene }: { scene: SceneDirectoryItem }) {
+  const liveMedia = getSceneLivePhotoArtwork(scene.slug);
   return (
     <Link
       href={`/scenes/${scene.slug}`}
@@ -41,12 +43,12 @@ function FeaturedSceneCard({ scene }: { scene: SceneDirectoryItem }) {
       className={`group flex flex-col overflow-hidden rounded-brand-lg border border-[var(--surface-border)] bg-[var(--surface-panel)] transition-colors hover:border-[var(--brand-color-primary-border-hover)] ${uiSurfaces.focusRing} ${uiSurfaces.lightCard}`}
     >
       <div className="relative aspect-[16/9] w-full overflow-hidden border-b border-[var(--surface-border)] bg-[var(--surface-muted)]">
-        <Image
-          src={scene.imageSrc}
+        <LivePhotoMedia
+          staticSrc={scene.imageSrc}
+          liveSrc={liveMedia.liveSrc}
           alt={`${scene.title} 应用场景`}
-          fill
-          className={`object-cover ${uiSurfaces.lightMedia}`}
-          sizes="(min-width: 1024px) 50vw, 100vw"
+          className="h-full w-full"
+          imgClassName={`object-cover ${uiSurfaces.lightMedia}`}
         />
       </div>
       <div className="flex flex-1 flex-col justify-between p-5 sm:p-6">

@@ -1,5 +1,6 @@
-import Link from 'next/link';
-import { ArrowRight, Compass } from 'lucide-react';
+import { Compass } from 'lucide-react';
+import TopicLinkCard from '@/components/ui/TopicLinkCard';
+import { getSceneLivePhotoArtwork } from '@/lib/topic-card-media';
 import AdaptiveHeader from '@/components/AdaptiveHeader';
 import MobileBottomNav from '@/components/mobile/MobileBottomNav';
 import { ResearchTrendWetLabLinks } from '@/components/protocols/CrossModuleLinks';
@@ -324,24 +325,14 @@ export default function ResearchTopicMiniReview({
                         </h3>
                         <div className="grid gap-2.5 sm:grid-cols-2">
                           {relatedScenes.map((scene) => (
-                            <Link
+                            <TopicLinkCard
                               key={scene.slug}
                               href={`/scenes/${scene.slug}`}
-                              className={`group flex min-h-[44px] items-center justify-between gap-3 rounded-[var(--brand-border-radius)] border border-[var(--brand-color-hairline)] bg-[var(--brand-color-bg-subtle)] px-3.5 py-2.5 transition-colors hover:border-[var(--brand-color-border-strong)] ${uiSurfaces.focusRing}`}
-                            >
-                              <span className="min-w-0">
-                                <span className={`block truncate text-[length:var(--type-card-body)] font-medium ${uiSurfaces.text} group-hover:text-[var(--brand-color-text-interactive)]`}>
-                                  {scene.title}
-                                </span>
-                                <span className={`mt-0.5 block truncate text-[length:var(--type-card-meta)] ${uiSurfaces.textSecondary}`}>
-                                  {scene.eyebrow}
-                                </span>
-                              </span>
-                              <ArrowRight
-                                className={`h-4 w-4 shrink-0 transition-transform duration-150 group-hover:translate-x-0.5 motion-reduce:transition-none ${uiSurfaces.textInteractive}`}
-                                aria-hidden="true"
-                              />
-                            </Link>
+                              variant="sidebar"
+                              media={getSceneLivePhotoArtwork(scene.slug)}
+                              title={scene.title}
+                              eyebrow={scene.eyebrow}
+                            />
                           ))}
                         </div>
                       </section>
