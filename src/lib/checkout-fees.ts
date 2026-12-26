@@ -65,15 +65,11 @@ export function calculateCheckoutFeeAdjustments(
   const adjustments: Array<{ type: 'platform_fee' | 'transfer_fee'; label: string; amount: number; reason?: string | null }> = [];
   const platformFee = calculatePlatformFeeAmount(baseAmount, policy);
   if (platformFee > 0) {
-    const pct = Math.round(policy.platformRate * 10000) / 100;
-    const modeNote = (policy.platformFeeMode ?? 'gross_up') === 'gross_up'
-      ? `第三方平台 ${pct}%（总价 ÷ ${(1 - policy.platformRate).toFixed(2)}）`
-      : `第三方平台 ${pct}%`;
     adjustments.push({
       type: 'platform_fee',
       label: '平台服务费',
       amount: platformFee,
-      reason: modeNote,
+      reason: `由第三方平台加收（费率${policy.platformRate}）`,
     });
   }
   if (policy.transferFee > 0) {
