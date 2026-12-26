@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { ArrowLeft, ExternalLink } from 'lucide-react';
 import AdaptiveHeader from '@/components/AdaptiveHeader';
+import Breadcrumb from '@/components/Breadcrumb';
 import JsonLd from '@/components/JsonLd';
 import MobileBottomNav from '@/components/mobile/MobileBottomNav';
 import SiteFooter from '@/components/SiteFooter';
@@ -91,17 +92,19 @@ export default async function WechatArticlePage({
   return (
     <div className={`min-h-screen pb-16 lg:pb-0 ${uiSurfaces.servicePage}`}>
       <AdaptiveHeader showNav />
-      <main className="mx-auto max-w-3xl px-4 pb-14 sm:px-6">
+      <main className="mx-auto w-full max-w-3xl px-4 pb-14 pt-6 sm:px-6">
+        <Breadcrumb items={[{ label: '首页', href: '/' }, { label: '发现', href: '/discoveries' }, { label: article.title }]} />
+
         <Link
           href="/discoveries"
-          className="mb-6 inline-flex items-center gap-1.5 text-sm font-semibold text-[var(--brand-color-text-secondary)] transition hover:text-[var(--brand-color-text)]"
+          className={`mb-4 inline-flex min-h-[44px] items-center gap-1.5 rounded-brand text-[length:var(--type-button)] font-medium ${uiSurfaces.textSecondary} hover:text-[var(--brand-color-text)] ${uiSurfaces.focusRing}`}
         >
-          <ArrowLeft size={16} />
+          <ArrowLeft size={16} aria-hidden="true" />
           返回发现
         </Link>
 
-        <article className={`overflow-hidden rounded-lg ${uiSurfaces.panel}`}>
-          <div className="relative aspect-[16/9] w-full bg-slate-200/60">
+        <article className={`overflow-hidden rounded-brand-lg ${uiSurfaces.panelStrong}`}>
+          <div className="relative aspect-[16/9] w-full border-b border-[var(--brand-color-border)] bg-[var(--brand-color-bg-subtle)]">
             <Image
               src={article.cover}
               alt={article.title}
@@ -113,33 +116,33 @@ export default async function WechatArticlePage({
           </div>
 
           <div className="px-5 py-6 sm:px-8 sm:py-8">
-            <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500 dark:text-slate-600">
+            <div className={`flex flex-wrap items-center gap-2 text-[length:var(--type-meta)] ${uiSurfaces.mutedText}`}>
               {article.issue ? (
-                <span className="font-semibold text-brand-700 dark:text-brand-800">{article.issue}</span>
+                <span className={`font-medium ${uiSurfaces.textInteractive}`}>{article.issue}</span>
               ) : null}
               <time dateTime={displayDate} className="font-mono tabular-nums">{formatDate(displayDate)}</time>
             </div>
 
-            <h1 className="mt-3 text-2xl font-semibold leading-9 text-slate-950 text-pretty dark:text-slate-900 sm:text-3xl">
+            <h1 className={`mt-3 libereal-heading-balance text-[length:var(--type-display-mobile)] font-medium leading-[var(--type-leading-display)] tracking-[var(--type-tracking-display)] sm:text-[length:var(--type-display)] ${uiSurfaces.titleText}`}>
               {article.title}
             </h1>
 
             <div
-              className="prose prose-slate dark:prose-invert mt-6 max-w-none prose-a:text-brand-700 dark:prose-a:text-brand-400 prose-img:rounded-lg"
+              className="prose prose-slate dark:prose-invert mt-6 max-w-none prose-a:text-brand-700 dark:prose-a:text-brand-400 prose-img:rounded-brand"
               dangerouslySetInnerHTML={{ __html: article.contentHtml }}
             />
 
             {article.wechatFirst ? (
-              <div className="mt-8 border-t border-slate-200/70 pt-5 text-sm text-slate-500 dark:border-slate-400/50 dark:text-slate-600">
+              <div className={`mt-8 border-t border-[var(--brand-color-border)] pt-5 text-[length:var(--type-body)] ${uiSurfaces.mutedText}`}>
                 {article.wechatUrl ? (
                   <a
                     href={article.wechatUrl}
                     target="_blank"
                     rel="noreferrer"
-                    className="inline-flex items-center gap-1.5 font-medium text-brand-700 transition hover:text-brand-900"
+                    className={`inline-flex min-h-[44px] items-center gap-1.5 font-medium ${uiSurfaces.textInteractive} ${uiSurfaces.textInteractiveHover} ${uiSurfaces.focusRing}`}
                   >
                     本文首发于微信服务号
-                    <ExternalLink size={14} />
+                    <ExternalLink size={14} aria-hidden="true" />
                   </a>
                 ) : (
                   <span>本文首发于微信服务号。</span>
@@ -148,6 +151,22 @@ export default async function WechatArticlePage({
             ) : null}
           </div>
         </article>
+
+        <nav aria-label="文章导航" className="mt-6 flex flex-wrap items-center justify-between gap-3">
+          <Link
+            href="/discoveries"
+            className={`inline-flex min-h-[44px] items-center gap-1.5 rounded-brand px-4 text-[length:var(--type-button)] font-medium ${uiSurfaces.buttonSecondary} ${uiSurfaces.focusRing}`}
+          >
+            <ArrowLeft size={16} aria-hidden="true" />
+            返回发现
+          </Link>
+          <Link
+            href="/discoveries/articles"
+            className={`inline-flex min-h-[44px] items-center rounded-brand px-4 text-[length:var(--type-button)] font-medium ${uiSurfaces.textInteractive} ${uiSurfaces.textInteractiveHover} ${uiSurfaces.focusRing}`}
+          >
+            查看全部文章 →
+          </Link>
+        </nav>
       </main>
       <SiteFooter />
       <MobileBottomNav />
