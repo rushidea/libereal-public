@@ -385,10 +385,13 @@ describe('Chinese academic editorial guardrails', () => {
     expect(nextConfigText).toContain('statusCode: 301');
   });
 
-  it('omits English subtitles from topic cards while keeping hotspot.nameEn searchable', () => {
+  it('omits English subtitles from topic and discovery journal cards while keeping hotspot.nameEn searchable', () => {
     const explorerText = readFileSync(join(process.cwd(), 'src/components/research/ResearchTrendsExplorer.tsx'), 'utf8');
     expect(explorerText).not.toContain('lang="en"');
     expect(explorerText).not.toContain('{hotspot.nameEn}');
     expect(explorerText).toContain('hotspot.nameEn');
+
+    const discoveriesText = readFileSync(join(process.cwd(), 'src/components/discoveries/DiscoveriesClient.tsx'), 'utf8');
+    expect(discoveriesText).not.toContain('item.titleEn');
   });
 });
