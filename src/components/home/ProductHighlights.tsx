@@ -67,10 +67,10 @@ export default function ProductHighlights() {
                   key={p.id}
                   href={`/products/${encodeURIComponent(p.catalogNumber)}?brand=${encodeURIComponent(p.brand)}`}
                   data-light-tier="card"
-                  className={`group grid min-h-32 grid-cols-[7.25rem_minmax(0,1fr)] overflow-hidden rounded-brand motion-safe:transition-shadow hover:shadow-md sm:flex sm:h-full sm:flex-col ${uiSurfaces.panel} ${uiSurfaces.lightCard} ${uiSurfaces.focusRing} ${hotProductVisibilityClass(index)}`}
+                  className={`group grid min-h-32 grid-cols-[7.25rem_minmax(0,1fr)] overflow-hidden rounded-brand motion-safe:transition-colors sm:flex sm:h-full sm:flex-col ${uiSurfaces.panel} ${uiSurfaces.lightCard} ${uiSurfaces.focusRing} ${hotProductVisibilityClass(index)}`}
                 >
                 <div
-                  className={`relative min-h-32 w-full flex-shrink-0 overflow-hidden bg-gradient-to-br sm:aspect-[4/3] sm:min-h-0 ${getCategoryGradient(p.category)}`}
+                  className={`relative min-h-32 w-full flex-shrink-0 overflow-hidden sm:aspect-[4/3] sm:min-h-0 ${getCategoryGradient(p.category)}`}
                 >
                   <ProductImage
                     product={p}

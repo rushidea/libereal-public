@@ -17,7 +17,7 @@ type ProtocolEditorProps = {
   recipeId?: string; // present when editing existing
   onSave: (data: { name: string; description: string; content: ProtocolContent; submit: boolean }) => Promise<void>;
   onCancel: () => void;
-  drafts: Array<{ id: string; name: string; updatedAt: string; content: ProtocolContent }>; // for "从我的草稿恢复"
+  drafts: Array<{ id: string; name: string; updatedAt: string; content: ProtocolContent }>; // for"从我的草稿恢复"
   onLoadDraft: (draftId: string) => void;
 };
 
@@ -95,7 +95,7 @@ export default function ProtocolEditor({
   return (
     <div className={`${editorPanelClass} max-h-[85vh] overflow-y-auto p-6`}>
       <div className={`sticky top-0 mb-4 flex items-center justify-between border-b border-[var(--surface-border)] ${uiSurfaces.modal} pb-2`}>
-        <h3 className={`text-lg font-bold ${uiSurfaces.titleText}`}>
+        <h3 className={`text-lg font-medium ${uiSurfaces.titleText}`}>
           {recipeId ? '编辑实验方案' : '新建实验方案'}
         </h3>
         <button onClick={onCancel} className={`${uiSurfaces.mutedText} ${uiSurfaces.textInteractiveHover} ${uiSurfaces.focusRing}`}>
@@ -270,7 +270,7 @@ export default function ProtocolEditor({
                 <button
                   type="button"
                   onClick={() => setContent(content => ({ ...content, steps: content.steps.filter((_, idx) => idx !== i) }))}
-                  className="text-gray-400 dark:text-gray-500 hover:text-red-500 dark:hover:text-red-500 mt-2"
+                  className="text-[var(--brand-color-text-secondary)] dark:text-gray-500 hover:text-red-500 dark:hover:text-red-500 mt-2"
                 >
                   <Trash2 size={14} />
                 </button>
@@ -307,7 +307,7 @@ export default function ProtocolEditor({
               <button
                 type="button"
                 onClick={() => setContent(content => ({ ...content, tips: content.tips.filter((_, idx) => idx !== i) }))}
-                className="text-gray-400 dark:text-gray-500 hover:text-red-500 dark:hover:text-red-500 mt-2"
+                className="text-[var(--brand-color-text-secondary)] dark:text-gray-500 hover:text-red-500 dark:hover:text-red-500 mt-2"
               >
                 <Trash2 size={14} />
               </button>

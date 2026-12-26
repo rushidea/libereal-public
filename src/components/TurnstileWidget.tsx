@@ -133,12 +133,12 @@ export default function TurnstileWidget({ onVerify, onExpire, theme = 'auto', si
     <div className="space-y-2">
       <div ref={containerRef} />
       {errorCode ? (
-        <div className="rounded-xl border border-amber-200/80 bg-amber-50/80 px-3 py-2 text-xs leading-relaxed text-amber-800">
+        <div className="rounded-brand border border-amber-200/80 bg-amber-50/80 px-3 py-2 text-xs leading-relaxed text-amber-800">
           安全验证未通过，已自动重试。若仍失败，请关闭 Safari 的内容拦截器或换用无痕窗口后再试。
           <button
             type="button"
             onClick={handleManualRetry}
-            className="ml-2 font-semibold text-amber-900 underline underline-offset-2"
+            className="ml-2 font-medium text-amber-900 underline underline-offset-2"
           >
             重新验证
           </button>

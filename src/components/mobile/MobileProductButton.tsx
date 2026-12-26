@@ -33,7 +33,7 @@ export default function MobileProductButton({ active = false }: MobileProductBut
 
       <BottomPopup label="产品与目录" isOpen={open} onClose={() => { setOpen(false); setActiveSub(null); }}>
         <div className={`flex items-center justify-between border-b px-4 py-3 ${uiSurfaces.border}`}>
-          <span className={`text-sm font-semibold ${uiSurfaces.titleText}`}>产品分类</span>
+          <span className={`text-sm font-medium ${uiSurfaces.titleText}`}>产品分类</span>
           <Link
             href="/promotions"
             onClick={() => { setOpen(false); setActiveSub(null); }}

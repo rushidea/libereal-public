@@ -221,13 +221,13 @@ function HubForViewer({ hub, ready, identityError }: { hub: HubConfig; ready: bo
 
     {!atProducts && (spotlight.loading || oneYuanItems.length > 0 || spotlight.error) && <section className={styles.section} aria-labelledby="promotion-spotlight">
       <div className={styles.sectionRow}>
-        <h2 id="promotion-spotlight">热门产品 + 1元多得一件</h2>
+        <h2 id="promotion-spotlight" className="tabular-nums">热门产品 + 1元多得一件</h2>
         {oneYuanTotal > 3 && <button type="button" className={styles.chip} aria-expanded={showAllOneYuan}
           onClick={() => setShowAllOneYuan(!showAllOneYuan)}>
           {showAllOneYuan ? '收起部分 ↑' : '查看全部 →'}
         </button>}
       </div>
-      {spotlight.loading && <p className={styles.state} role="status">正在加载 1 元加购活动…</p>}
+      {spotlight.loading && <p className={`${styles.state} tabular-nums`} role="status">正在加载 1 元加购活动…</p>}
       {spotlight.error && <HubRequestError error={spotlight.error} retry={spotlight.retry} />}
       {spotlight.data && oneYuanItems.length > 0 && <div className={styles.spotlight}>
         <CampaignHighlights items={visibleOneYuan} onOpen={open} onDirectAdd={directAdd} justAddedId={justAddedId} />

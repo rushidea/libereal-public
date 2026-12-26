@@ -206,7 +206,7 @@ export default function CartPromotionPanel({ items, preview, allowOriginalPriceS
                 const selected = items.some((item) => item.addon?.ruleId === rule.id && item.product.id === product.id && item.product.variantId === product.variantId);
                 return <div key={`${rule.id}:${product.id}:${product.variantId ?? ''}`} className="flex flex-wrap items-center justify-between gap-2 py-2">
                   <div className="min-w-0 flex-1"><p className={`break-words text-sm font-medium ${uiSurfaces.titleText}`}>{product.name}</p><p className={`break-words text-xs ${uiSurfaces.textSecondary}`}>{product.catalogNumber}{product.spec ? ` · ${product.spec}` : ''}</p></div>
-                  <div className="text-right text-sm"><p>加购价 {formatAddonPrice(price)}{count > 1 ? ` / ${count} 件` : ''}</p><p className={uiSurfaces.textSecondary}>原价 {formatAddonPrice(getEffectiveProductPrice(product))}</p>
+                  <div className="text-right text-sm tabular-nums"><p>加购价 {formatAddonPrice(price)}{count > 1 ? ` / ${count} 件` : ''}</p><p className={uiSurfaces.textSecondary}>原价 {formatAddonPrice(getEffectiveProductPrice(product))}</p>
                     <button type="button" disabled={!addAddonItem || !product.inStock || pendingCart?.cartKey === cartKey && pendingCart.scope === scope} onClick={() => {
                       setPendingCart({ cartKey, scope }); addAddonItem?.(product, rule.id, price, rule.server);
                     }} className={`${uiSurfaces.primaryButton} mt-1 px-2 py-1 text-xs disabled:opacity-50`}>{selected ? '继续加购' : '加入购物车'}</button>

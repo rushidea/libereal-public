@@ -107,7 +107,7 @@ export function ProtocolCuratedGroupHeader({
         <button
           type="button"
           onClick={onSelectGroup}
-          className={`inline-flex min-h-[44px] shrink-0 cursor-pointer items-center gap-1 rounded-[var(--brand-border-radius)] border border-[var(--brand-color-border)] bg-[var(--brand-color-bg-container)]/90 px-3 text-[length:var(--type-card-button)] font-medium backdrop-blur-[4px] transition-colors hover:border-[var(--brand-color-primary-border-hover)] sm:min-h-[36px] ${uiSurfaces.textInteractive} ${uiSurfaces.focusRing}`}
+          className={`inline-flex min-h-[44px] shrink-0 cursor-pointer items-center gap-1 rounded-[var(--brand-border-radius)] border border-[var(--brand-color-border)] bg-[var(--brand-color-bg-container)]/90 px-3 text-[length:var(--type-card-button)] font-medium-[4px] transition-colors hover:border-[var(--brand-color-primary-border-hover)] sm:min-h-[36px] ${uiSurfaces.textInteractive} ${uiSurfaces.focusRing}`}
         >
           <span>查看本组方案</span>
           <ArrowRight className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
@@ -187,7 +187,7 @@ export function ProtocolDetailMobileBanner({ category }: { category: string }) {
           className="protocol-editorial-art-img object-cover object-right"
         />
       </div>
-      <div className="pointer-events-none absolute inset-x-0 bottom-0 h-6 bg-gradient-to-t from-[var(--brand-color-bg-container)]/50 to-transparent" />
+      <div className="pointer-events-none absolute inset-x-0 bottom-0 h-6 from-[var(--brand-color-bg-container)]/50" />
     </div>
   );
 }

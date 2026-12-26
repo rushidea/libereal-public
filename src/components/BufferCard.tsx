@@ -245,7 +245,7 @@ export default function BufferCard({
     </div>
   );
 
-  const shellClassName = `group block h-full w-full text-left rounded-[var(--brand-border-radius-lg)] transition-[transform,border-color,box-shadow] duration-200 ease-[var(--brand-motion-ease-out)] hover:-translate-y-0.5 hover:border-[var(--brand-color-primary-border-hover)] hover:shadow-[var(--shadow-panel-strong)] active:scale-[0.985] motion-reduce:transform-none ${uiSurfaces.panel} ${uiSurfaces.focusRing}`;
+  const shellClassName = `group block h-full w-full text-left rounded-[var(--brand-border-radius-lg)] transition-[transform,border-color,box-shadow] duration-200 ease-[var(--brand-motion-ease-out)] hover:border-[var(--brand-color-primary-border-hover)] active:scale-[0.985] motion-reduce:transform-none ${uiSurfaces.panel} ${uiSurfaces.focusRing}`;
 
   if (href) {
     return (

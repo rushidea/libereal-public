@@ -52,7 +52,7 @@ export default function ProfileCompletionGate() {
     <div
       role="status"
       aria-live="polite"
-      className="fixed inset-0 z-site-overlay flex items-center justify-center bg-[var(--brand-color-bg-layout)]/95 px-4 backdrop-blur-sm"
+      className="fixed inset-0 z-site-overlay flex items-center justify-center bg-[var(--brand-color-bg-layout)]/95 px-4"
     >
       <div className={`${uiSurfaces.panelStrong} w-full max-w-sm rounded-[var(--brand-border-radius-lg)] p-6 text-center`}>
         <p className={`text-sm font-medium ${uiSurfaces.titleText}`}>请先完善手机与机构资料</p>

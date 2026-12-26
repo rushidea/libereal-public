@@ -50,7 +50,7 @@ export default function MobileSupportButton({ active = false }: MobileSupportBut
 
       <BottomPopup label="技术支持" isOpen={open} onClose={() => setOpen(false)}>
         <div className={`flex items-center justify-between border-b px-4 py-3 ${uiSurfaces.border}`}>
-          <span className={`text-sm font-semibold ${uiSurfaces.titleText}`}>实验与支持</span>
+          <span className={`text-sm font-medium ${uiSurfaces.titleText}`}>实验与支持</span>
           <Link
             href="/support"
             onClick={() => setOpen(false)}
@@ -74,7 +74,7 @@ export default function MobileSupportButton({ active = false }: MobileSupportBut
                   <Icon className="h-4 w-4" />
                 </span>
                 <span className="min-w-0">
-                  <span className={`block text-sm font-semibold ${uiSurfaces.textInteractive}`}>{item.label}</span>
+                  <span className={`block text-sm font-medium ${uiSurfaces.textInteractive}`}>{item.label}</span>
                   <span className={`mt-0.5 block text-[11px] leading-4 ${uiSurfaces.textQuaternary}`}>{item.description}</span>
                 </span>
               </Link>

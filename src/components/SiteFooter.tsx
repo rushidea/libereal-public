@@ -96,7 +96,7 @@ export default function SiteFooter() {
           <nav className="lg:hidden" aria-label="页脚导航">
             <div
               style={{ backgroundColor: 'color-mix(in srgb, var(--surface-strong) 42%, transparent)' }}
-              className={`divide-y divide-[var(--brand-color-border-secondary)] rounded-[var(--brand-border-radius)] px-4 ${uiSurfaces.panelStrong} backdrop-blur-md`}
+              className={`divide-y divide-[var(--brand-color-border-secondary)] rounded-[var(--brand-border-radius)] px-4 ${uiSurfaces.panelStrong}`}
             >
               {footerSections.map((section) => {
                 const sectionId = `footer-section-${section.title}`;
@@ -109,7 +109,7 @@ export default function SiteFooter() {
                     aria-controls={sectionId}
                     className={`flex w-full items-center justify-between py-3 text-left ${focusClass}`}
                   >
-                    <span className={`text-sm font-semibold ${uiSurfaces.titleText}`}>{section.title}</span>
+                    <span className={`text-sm font-medium ${uiSurfaces.titleText}`}>{section.title}</span>
                     {expanded ? (
                       <ChevronDown className={`h-4 w-4 ${uiSurfaces.textInteractive} transition-transform duration-200`} />
                     ) : (
@@ -139,7 +139,7 @@ export default function SiteFooter() {
           <nav className="hidden grid-cols-5 gap-4 lg:grid" aria-label="页脚导航">
             {footerSections.map((section) => (
                 <div key={section.title}>
-                  <h4 className="mb-3 text-sm font-semibold text-white">{section.title}</h4>
+                  <h4 className="mb-3 text-sm font-medium text-white">{section.title}</h4>
                   <ul className="space-y-2 text-xs">
                     {section.links.map((link) => (
                       <li key={link.label}>
@@ -155,22 +155,22 @@ export default function SiteFooter() {
 
           <aside
             style={{ backgroundColor: 'color-mix(in srgb, var(--surface-strong) 42%, transparent)' }}
-            className={`rounded-[var(--brand-border-radius)] p-4 text-sm ${uiSurfaces.panelStrong} backdrop-blur-md ${uiSurfaces.text}`}
+            className={`rounded-[var(--brand-border-radius)] p-4 text-sm ${uiSurfaces.panelStrong} ${uiSurfaces.text}`}
           >
-            <h4 className={`mb-3 text-sm font-semibold ${uiSurfaces.titleText}`}>服务入口</h4>
+            <h4 className={`mb-3 text-sm font-medium ${uiSurfaces.titleText}`}>服务入口</h4>
             <div className="space-y-2">
               <a
                 href={cloudMailUrl}
                 target="_blank"
                 rel="noopener noreferrer"
-                className={`flex items-center justify-between rounded-xl border border-white/14 bg-white/8 px-3 py-2 text-xs font-medium transition hover:border-brand-100/40 hover:bg-white/12 ${uiSurfaces.textInteractive} ${uiSurfaces.textInteractiveHover} ${uiSurfaces.textInteractiveActive} ${focusClass}`}
+                className={`flex items-center justify-between rounded-brand border border-white/14 bg-white/8 px-3 py-2 text-xs font-medium transition hover:border-brand-100/40 hover:bg-white/12 ${uiSurfaces.textInteractive} ${uiSurfaces.textInteractiveHover} ${uiSurfaces.textInteractiveActive} ${focusClass}`}
               >
                 企业邮箱
                 <span aria-hidden>→</span>
               </a>
               <Link
                 href="/legal"
-                className={`flex items-center justify-between rounded-xl border border-white/14 bg-white/8 px-3 py-2 text-xs font-medium transition hover:border-brand-100/40 hover:bg-white/12 ${uiSurfaces.textInteractive} ${uiSurfaces.textInteractiveHover} ${uiSurfaces.textInteractiveActive} ${focusClass}`}
+                className={`flex items-center justify-between rounded-brand border border-white/14 bg-white/8 px-3 py-2 text-xs font-medium transition hover:border-brand-100/40 hover:bg-white/12 ${uiSurfaces.textInteractive} ${uiSurfaces.textInteractiveHover} ${uiSurfaces.textInteractiveActive} ${focusClass}`}
               >
                 合规文件
                 <span aria-hidden>→</span>

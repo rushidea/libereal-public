@@ -369,7 +369,7 @@ function DualLightingBanner({
       />
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute inset-x-0 bottom-0 h-6 bg-gradient-to-t from-[var(--brand-color-bg-container)]/35 to-transparent"
+        className="pointer-events-none absolute inset-x-0 bottom-0 h-6 from-[var(--brand-color-bg-container)]/35"
       />
     </div>
   );
@@ -511,7 +511,7 @@ function PaginatedResourceCard({
       onFocusCapture={onFocusCapture}
       onBlurCapture={onBlurCapture}
       onTouchStart={onTouchStart}
-      className={`flex h-full flex-col overflow-hidden rounded-xl ${uiSurfaces.panel}`}
+      className={`flex h-full flex-col overflow-hidden rounded-brand-lg ${uiSurfaces.panel}`}
       data-nosnippet={preventSnippet ? '' : undefined}
     >
       <DualLightingBanner
@@ -633,7 +633,7 @@ function PublicToolRow({ tool }: { tool: PublicToolItem }) {
 
   const content = (
     <>
-      <div className="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-lg border border-[var(--brand-color-hairline)] bg-white/95 text-[var(--brand-color-text-interactive)] shadow-sm dark:bg-white/92 dark:ring-1 dark:ring-inset dark:ring-white/15">
+      <div className="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-lg border border-[var(--brand-color-hairline)] bg-white/95 text-[var(--brand-color-text-interactive)] dark:bg-white/92 dark:ring-1 dark:ring-inset dark:ring-white/15">
         <PublicToolIcon tool={tool} />
       </div>
       <div className="min-w-0 flex-1">
@@ -658,7 +658,7 @@ function PublicToolRow({ tool }: { tool: PublicToolItem }) {
         <ExternalLink
           size={14}
           aria-hidden="true"
-          className={`flex-shrink-0 opacity-75 motion-safe:transition-transform motion-safe:group-hover:-translate-y-0.5 motion-safe:group-hover:translate-x-0.5 ${interactiveText}`}
+          className={`flex-shrink-0 opacity-75 motion-safe:transition-transform motion-safe:group-hover:translate-x-0.5 ${interactiveText}`}
         />
       ) : (
         <ChevronRight
@@ -883,7 +883,7 @@ export default function HomeResourceServices() {
             </PaginatedResourceCard>
           </div>
 
-          <div className={`overflow-hidden rounded-xl ${uiSurfaces.panel}`}>
+          <div className={`overflow-hidden rounded-brand-lg ${uiSurfaces.panel}`}>
             <div className="grid grid-cols-1 items-stretch border-b border-[var(--brand-color-hairline)] sm:grid-cols-[248px_1fr]">
               <DualLightingBanner
                 daySrc={BANNER_IMAGES.support.day}

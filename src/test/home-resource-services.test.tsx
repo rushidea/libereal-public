@@ -157,7 +157,7 @@ describe('HomeResourceServices', () => {
     render(<HomeResourceServices />);
 
     const protocolsHeading = screen.getByRole('heading', { name: '实验方法' });
-    const protocolsCard = protocolsHeading.closest('.rounded-xl') as HTMLElement;
+    const protocolsCard = protocolsHeading.closest('.rounded-brand-lg') as HTMLElement;
     expect(protocolsCard).not.toBeNull();
 
     // Hover pauses protocols while tools continues advancing

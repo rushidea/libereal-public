@@ -78,7 +78,7 @@ export default function MWCalculator({ onSave }: MWCalculatorProps) {
   return (
     <div className="space-y-4">
       <div className={`${calculatorPanelClass} p-4`}>
-        <h3 className="text-sm font-semibold text-gray-700 mb-3">分子量计算器</h3>
+        <h3 className="text-sm font-medium text-gray-700 mb-3">分子量计算器</h3>
 
         <div className="mb-3">
           <label className="block text-xs text-gray-500 mb-1">化学式</label>
@@ -117,7 +117,7 @@ export default function MWCalculator({ onSave }: MWCalculatorProps) {
                   className="w-full px-3 py-2 text-left text-sm hover:bg-brand-50 flex justify-between items-center"
                 >
                   <span className="font-mono text-brand-600">{key}</span>
-                  <span className="text-xs text-gray-400">{val.name} ({val.mw})</span>
+                  <span className="text-xs text-[var(--brand-color-text-secondary)]">{val.name} ({val.mw})</span>
                 </button>
               ))}
             </div>
@@ -140,14 +140,14 @@ export default function MWCalculator({ onSave }: MWCalculatorProps) {
       {hasResult && (
         <div className={`${calculatorResultClass} p-4`}>
           <div className="flex items-center justify-between mb-2">
-            <h4 className="text-sm font-semibold text-emerald-700">计算结果</h4>
+            <h4 className="text-sm font-medium text-emerald-700">计算结果</h4>
             <div className="flex gap-2">
               <button
                 onClick={copyResult}
                 className="p-1.5 rounded-lg hover:bg-emerald-100 transition-colors"
                 title="复制结果"
               >
-                {copied ? <Check size={16} className="text-emerald-600" /> : <Copy size={16} className="text-gray-400" />}
+                {copied ? <Check size={16} className="text-emerald-600" /> : <Copy size={16} className="text-[var(--brand-color-text-secondary)]" />}
               </button>
               {session && (
                 <button
@@ -155,12 +155,12 @@ export default function MWCalculator({ onSave }: MWCalculatorProps) {
                   className="p-1.5 rounded-lg hover:bg-emerald-100 transition-colors"
                   title="保存配方"
                 >
-                  <Save size={16} className="text-gray-400" />
+                  <Save size={16} className="text-[var(--brand-color-text-secondary)]" />
                 </button>
               )}
             </div>
           </div>
-          <div className="text-lg font-bold text-emerald-800 mb-2">
+          <div className="text-lg font-medium text-emerald-800 mb-2">
             {result.mw.toFixed(4)} g/mol
           </div>
           {Object.keys(result.composition).length > 0 && (

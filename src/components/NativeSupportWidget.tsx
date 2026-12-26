@@ -322,7 +322,7 @@ function BotAvatar() {
   return (
     <span
       aria-hidden="true"
-      className="flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-full border border-[var(--ks-action-border)] bg-white shadow-xs"
+      className="flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-full border border-[var(--ks-action-border)] bg-white"
     >
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img src="/favicon.png" alt="" className="h-[22px] w-[22px] object-contain" />
@@ -929,7 +929,7 @@ export default function NativeSupportWidget({ viewingProduct, entryPath }: Nativ
         className="libereal-support-widget fixed bottom-[calc(var(--mobile-bottom-nav-height)+0.75rem)] right-5 z-[calc(var(--site-header-z)+15)] flex flex-col items-end lg:bottom-10 lg:right-5"
       >
         {unreadPreview && unreadBadge && (
-          <div className="mb-2.5 flex w-[256px] max-w-[calc(100vw-40px)] items-start gap-2 rounded-2xl border border-[var(--brand-color-border)] bg-[var(--ks-card-bg)] p-3 text-[var(--ks-text-primary)] shadow-[0_12px_32px_rgba(15,23,42,0.16)]">
+          <div className="mb-2.5 flex w-[256px] max-w-[calc(100vw-40px)] items-start gap-2 rounded-brand-lg border border-[var(--brand-color-border)] bg-[var(--ks-card-bg)] p-3 text-[var(--ks-text-primary)]">
             <button
               type="button"
               onClick={() => {
@@ -941,7 +941,7 @@ export default function NativeSupportWidget({ viewingProduct, entryPath }: Nativ
               aria-label="查看客服新消息"
               className={`min-w-0 flex-1 text-left ${uiSurfaces.focusRing}`}
             >
-              <span className="flex items-center gap-1.5 text-[11.5px] font-semibold text-[var(--ks-handoff-text)]">
+              <span className="flex items-center gap-1.5 text-[11.5px] font-medium text-[var(--ks-handoff-text)]">
                 <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--ks-online)]" aria-hidden="true" />
                 <span className="truncate">{unreadPreview.sender}</span>
               </span>
@@ -973,7 +973,7 @@ export default function NativeSupportWidget({ viewingProduct, entryPath }: Nativ
             }}
             aria-label="打开在线客服"
             data-support-launcher="true"
-            className={`libereal-support-launcher relative flex h-12 w-12 items-center justify-center rounded-full bg-[var(--ks-primary)] text-white shadow-[0_8px_24px_rgba(131,167,141,0.42)] transition hover:bg-[var(--ks-primary-hover)] active:scale-[0.975] motion-reduce:transition-none motion-reduce:active:scale-100 ${uiSurfaces.focusRing}`}
+            className={`libereal-support-launcher relative flex h-12 w-12 items-center justify-center rounded-full bg-[var(--ks-primary)] text-white transition hover:bg-[var(--ks-primary-hover)] active:scale-[0.975] motion-reduce:transition-none motion-reduce:active:scale-100 ${uiSurfaces.focusRing}`}
           >
             <LauncherSparkleChatIcon />
             {!unreadBadge && (
@@ -983,7 +983,7 @@ export default function NativeSupportWidget({ viewingProduct, entryPath }: Nativ
               />
             )}
             {unreadBadge && (
-              <span className="absolute -right-1 -top-1 inline-flex min-w-[20px] items-center justify-center rounded-full bg-[var(--brand-color-error)] px-1.5 py-0.5 text-[11px] font-medium leading-none tabular-nums text-white shadow">
+              <span className="absolute -right-1 -top-1 inline-flex min-w-[20px] items-center justify-center rounded-full bg-[var(--brand-color-error)] px-1.5 py-0.5 text-[11px] font-medium leading-none tabular-nums text-white">
                 {unreadBadge}
               </span>
             )}
@@ -1009,7 +1009,7 @@ export default function NativeSupportWidget({ viewingProduct, entryPath }: Nativ
         type="button"
         onClick={() => setLocale(prev => (prev === 'zh' ? 'en' : 'zh'))}
         aria-label={copy.toggleLangLabel}
-        className={`inline-flex min-h-[44px] min-w-[36px] sm:min-h-[32px] sm:min-w-[30px] items-center justify-center rounded-lg px-1.5 text-[12px] font-semibold tracking-wide text-white/95 transition hover:bg-white/15 ${uiSurfaces.focusRing}`}
+        className={`inline-flex min-h-[44px] min-w-[36px] sm:min-h-[32px] sm:min-w-[30px] items-center justify-center rounded-lg px-1.5 text-[12px] font-medium tracking-wide text-white/95 transition hover:bg-white/15 ${uiSurfaces.focusRing}`}
       >
         {copy.toggleLangBadge}
       </button>
@@ -1036,7 +1036,7 @@ export default function NativeSupportWidget({ viewingProduct, entryPath }: Nativ
         {menuOpen && (
           <div
             role="menu"
-            className="absolute right-0 top-full z-20 mt-1.5 w-44 rounded-xl border border-[var(--brand-color-border)] bg-[var(--ks-card-bg)] p-1 text-[var(--ks-text-primary)] shadow-xl"
+            className="absolute right-0 top-full z-20 mt-1.5 w-44 rounded-brand-lg border border-[var(--brand-color-border)] bg-[var(--ks-card-bg)] p-1 text-[var(--ks-text-primary)]"
           >
             <button
               type="button"
@@ -1095,7 +1095,7 @@ export default function NativeSupportWidget({ viewingProduct, entryPath }: Nativ
   return (
     <div
       data-native-support-widget="true"
-      className={`libereal-support-widget fixed bottom-[calc(var(--mobile-bottom-nav-height)+0.75rem)] right-3 sm:right-5 z-[calc(var(--site-overlay-z)+50)] lg:bottom-10 lg:right-5 flex flex-col overflow-hidden rounded-[20px] bg-[var(--ks-card-bg)] text-[var(--ks-text-primary)] shadow-[0_12px_40px_rgba(0,0,0,0.14)] dark:border dark:border-[var(--brand-color-border)] max-h-[calc(100dvh-96px-env(safe-area-inset-bottom,0px))] lg:max-h-[calc(100dvh-56px)] ${
+      className={`libereal-support-widget fixed bottom-[calc(var(--mobile-bottom-nav-height)+0.75rem)] right-3 sm:right-5 z-[calc(var(--site-overlay-z)+50)] lg:bottom-10 lg:right-5 flex flex-col overflow-hidden rounded-[20px] bg-[var(--ks-card-bg)] text-[var(--ks-text-primary)] dark:border dark:border-[var(--brand-color-border)] max-h-[calc(100dvh-96px-env(safe-area-inset-bottom,0px))] lg:max-h-[calc(100dvh-56px)] ${
         expanded
           ? 'h-[min(760px,calc(100dvh-80px))] w-[calc(100vw-24px)] max-w-[520px]'
           : 'h-[min(680px,calc(100dvh-100px))] w-[calc(100vw-24px)] max-w-[400px]'
@@ -1134,7 +1134,7 @@ export default function NativeSupportWidget({ viewingProduct, entryPath }: Nativ
             <div className="absolute right-4 top-3.5 z-10">{renderTopControls()}</div>
 
             <div className="relative z-10">
-              <div className="relative flex h-14 w-14 items-center justify-center rounded-full border-[3px] border-white bg-white shadow-xs">
+              <div className="relative flex h-14 w-14 items-center justify-center rounded-full border-[3px] border-white bg-white">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img src="/favicon.png" alt="LIBEREAL" className="h-10 w-10 object-contain" />
                 <span
@@ -1164,7 +1164,7 @@ export default function NativeSupportWidget({ viewingProduct, entryPath }: Nativ
                 setActiveTab('chat');
                 clearUnreadNotifications();
               }}
-              className={`flex min-h-[72px] w-full items-center gap-3.5 rounded-[14px] border border-[var(--ks-action-border)] bg-[var(--ks-action-bg)] p-4 text-left shadow-[0_2px_10px_rgba(15,23,42,0.04)] transition hover:shadow-md active:scale-[0.99] motion-reduce:transition-none ${uiSurfaces.focusRing}`}
+              className={`flex min-h-[72px] w-full items-center gap-3.5 rounded-[14px] border border-[var(--ks-action-border)] bg-[var(--ks-action-bg)] p-4 text-left transition active:scale-[0.99] motion-reduce:transition-none ${uiSurfaces.focusRing}`}
             >
               <span
                 aria-hidden="true"
@@ -1173,7 +1173,7 @@ export default function NativeSupportWidget({ viewingProduct, entryPath }: Nativ
                 <ChatBubbleDotsIcon className="h-5 w-5" />
               </span>
               <span className="min-w-0 flex-1">
-                <span className="block text-[14px] font-semibold leading-[1.35] text-[var(--ks-text-primary)]">
+                <span className="block text-[14px] font-medium leading-[1.35] text-[var(--ks-text-primary)]">
                   {copy.startCardTitle}
                 </span>
                 <span className="mt-0.5 block text-[13px] font-normal leading-[1.35] text-[var(--ks-text-muted)]">
@@ -1189,9 +1189,9 @@ export default function NativeSupportWidget({ viewingProduct, entryPath }: Nativ
             </button>
 
             {/* Instant FAQ Quick-Reply Panel (0ms local reply, zero LLM burn) */}
-            <div className="rounded-[14px] border border-[var(--ks-action-border)] bg-[var(--ks-action-bg)] px-4 py-3 shadow-[0_2px_10px_rgba(15,23,42,0.03)]">
+            <div className="rounded-[14px] border border-[var(--ks-action-border)] bg-[var(--ks-action-bg)] px-4 py-3">
               <div className="mb-2 flex items-center justify-between gap-2">
-                <span className="text-[12px] font-semibold text-[var(--ks-text-primary)]">
+                <span className="text-[12px] font-medium text-[var(--ks-text-primary)]">
                   {copy.faqSectionTitle}
                 </span>
                 {localizedFaqs.length > 5 && (
@@ -1225,7 +1225,7 @@ export default function NativeSupportWidget({ viewingProduct, entryPath }: Nativ
           {/* Sage Chat Header */}
           <header className="libereal-support-chat-header relative flex h-[58px] shrink-0 items-center justify-between gap-2 px-4 text-white">
             <div className="flex min-w-0 items-center gap-2.5">
-              <h2 className="truncate text-[17px] font-bold leading-[25px] text-white">
+              <h2 className="truncate text-[17px] font-medium leading-[25px] text-white">
                 {chatTitle}
               </h2>
               <span className="inline-flex shrink-0 items-center gap-1.5 text-[12px] font-normal text-white/92">
@@ -1251,7 +1251,7 @@ export default function NativeSupportWidget({ viewingProduct, entryPath }: Nativ
                 <button
                   type="button"
                   onClick={() => void sendMessage(productPrompt)}
-                  className={`min-h-[34px] rounded-xl border border-[var(--ks-primary)]/40 bg-[var(--ks-bot-bubble-bg)] px-3 py-1 text-left text-[11.5px] font-normal text-[var(--ks-handoff-text)] transition hover:border-[var(--ks-primary)] ${uiSurfaces.focusRing}`}
+                  className={`min-h-[34px] rounded-brand border border-[var(--ks-primary)]/40 bg-[var(--ks-bot-bubble-bg)] px-3 py-1 text-left text-[11.5px] font-normal text-[var(--ks-handoff-text)] transition hover:border-[var(--ks-primary)] ${uiSurfaces.focusRing}`}
                 >
                   {productPrompt}
                 </button>
@@ -1260,7 +1260,7 @@ export default function NativeSupportWidget({ viewingProduct, entryPath }: Nativ
                     key={faq.q}
                     type="button"
                     onClick={() => handleFaqQuickReply(faq)}
-                    className={`min-h-[34px] rounded-xl border border-[var(--ks-action-border)] bg-[var(--ks-bot-bubble-bg)] px-3 py-1 text-left text-[11.5px] font-normal text-[var(--ks-bot-bubble-text)] transition hover:border-[var(--ks-primary)] ${uiSurfaces.focusRing}`}
+                    className={`min-h-[34px] rounded-brand border border-[var(--ks-action-border)] bg-[var(--ks-bot-bubble-bg)] px-3 py-1 text-left text-[11.5px] font-normal text-[var(--ks-bot-bubble-text)] transition hover:border-[var(--ks-primary)] ${uiSurfaces.focusRing}`}
                   >
                     {faq.q}
                   </button>
@@ -1326,7 +1326,7 @@ export default function NativeSupportWidget({ viewingProduct, entryPath }: Nativ
           {pendingAction && (
             <div className="border-t border-[var(--ks-nav-border)] bg-[var(--ks-bot-bubble-bg)] px-4 py-2.5">
               <div className="mb-1.5 flex items-center justify-between gap-2 text-[11.5px]">
-                <span className="font-semibold text-[var(--ks-text-primary)]">{copy.turnstileTitle}</span>
+                <span className="font-medium text-[var(--ks-text-primary)]">{copy.turnstileTitle}</span>
                 <button
                   type="button"
                   onClick={() => setPendingAction(null)}
@@ -1346,7 +1346,7 @@ export default function NativeSupportWidget({ viewingProduct, entryPath }: Nativ
             </div>
           )}
 
-          {/* Outlined "联系人工客服" Strip Above Composer */}
+          {/* Outlined"联系人工客服" Strip Above Composer */}
           <div className="flex items-center justify-between gap-2 bg-[var(--ks-card-bg)] px-4 pb-2 pt-1">
             {isHumanMode ? (
               <>
@@ -1393,7 +1393,7 @@ export default function NativeSupportWidget({ viewingProduct, entryPath }: Nativ
               aria-hidden="true"
               className="hidden"
             />
-            <div className="flex items-center gap-2 rounded-[18px] border border-[var(--ks-composer-border)] bg-[var(--ks-composer-bg)] px-3.5 py-1.5 shadow-[0_2px_12px_rgba(15,23,42,0.06)]">
+            <div className="flex items-center gap-2 rounded-[18px] border border-[var(--ks-composer-border)] bg-[var(--ks-composer-bg)] px-3.5 py-1.5">
               <input
                 ref={inputRef}
                 type="text"
@@ -1454,7 +1454,7 @@ export default function NativeSupportWidget({ viewingProduct, entryPath }: Nativ
           <span className="relative inline-flex items-center justify-center">
             <ChatBubbleDotsIcon className="h-[22px] w-[22px]" />
             {activeTab !== 'chat' && unreadBadge && (
-              <span className="absolute -right-2.5 -top-1.5 inline-flex min-w-[17px] items-center justify-center rounded-full bg-[var(--brand-color-error)] px-1 py-0.5 text-[10px] font-medium leading-none tabular-nums text-white shadow">
+              <span className="absolute -right-2.5 -top-1.5 inline-flex min-w-[17px] items-center justify-center rounded-full bg-[var(--brand-color-error)] px-1 py-0.5 text-[10px] font-medium leading-none tabular-nums text-white">
                 {unreadBadge}
               </span>
             )}

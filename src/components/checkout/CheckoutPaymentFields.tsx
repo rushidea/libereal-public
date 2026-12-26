@@ -132,7 +132,7 @@ export function CheckoutPaymentFields({
 
   return (
     <div data-testid="checkout-payment-fields">
-      {showPointsSection && <div className={`${sectionClass} rounded-xl p-5 ${uiSurfaces.panelStrong}`}>
+      {showPointsSection && <div className={`${sectionClass} rounded-brand-lg p-5 ${uiSurfaces.panelStrong}`}>
         <h2 className="mb-4 flex items-center gap-2 font-medium text-gray-900 dark:text-slate-900">
           <Coins className="w-5 h-5 text-brand-600" />
           积分抵扣
@@ -244,7 +244,7 @@ export function CheckoutPaymentFields({
         ) : <>
           <p className="mb-4 text-[length:var(--type-body)] tabular-nums text-gray-600 dark:text-slate-700">{pointsBalance?.dualWallet && '以下仅使用历史积分。'}1 积分 = 1 元，可与个人积分、课题组积分合用，数量自行分配。</p>
           <div className="grid gap-4 sm:grid-cols-2">
-            <div className="rounded-xl border border-gray-200 bg-white/70 p-4 dark:border-slate-400 dark:bg-slate-100/70">
+            <div className="rounded-brand border border-gray-200 bg-white/70 p-4 dark:border-slate-400 dark:bg-slate-100/70">
               <p className="mb-2 text-right text-[length:var(--type-meta)] tabular-nums text-gray-600 dark:text-slate-700">
                 可用 {pointsBalance?.personalPoints ?? 0}
               </p>
@@ -264,7 +264,7 @@ export function CheckoutPaymentFields({
                 placeholder="输入抵扣积分"
               />
             </div>
-            <div className="rounded-xl border border-gray-200 bg-white/70 p-4 dark:border-slate-400 dark:bg-slate-100/70">
+            <div className="rounded-brand border border-gray-200 bg-white/70 p-4 dark:border-slate-400 dark:bg-slate-100/70">
               <p className="mb-2 text-right text-[length:var(--type-meta)] tabular-nums text-gray-600 dark:text-slate-700">
                 可用 {pointsBalance?.group?.usable ? (pointsBalance.group.points ?? 0) : 0}
               </p>
@@ -304,7 +304,7 @@ export function CheckoutPaymentFields({
         )}
       </div>}
 
-      {showPaymentSection && <div className={`${compact ? '' : 'mb-8'} rounded-xl p-5 ${uiSurfaces.panelStrong}`}>
+      {showPaymentSection && <div className={`${compact ? '' : 'mb-8'} rounded-brand-lg p-5 ${uiSurfaces.panelStrong}`}>
         <h2 className="mb-4 flex items-center gap-2 font-medium text-gray-900 dark:text-slate-900">
           <CreditCard className="w-5 h-5 text-brand-600" />
           付款方式
@@ -368,7 +368,7 @@ export function CheckoutPaymentFields({
           </div>
         )}
         {normalizeOrderPaymentMethod(paymentMethod) === 'bank_transfer' && onInvoiceTitleChange && onInvoiceTaxIdChange && (
-          <div className="mt-4 space-y-3 rounded-xl border border-[var(--brand-color-border)] bg-[var(--surface-panel-muted)] p-4">
+          <div className="mt-4 space-y-3 rounded-brand-lg border border-[var(--brand-color-border)] bg-[var(--surface-panel-muted)] p-4">
             <div className="rounded-lg border border-[var(--brand-color-warning-border)] bg-[var(--brand-color-warning-bg)] p-3">
               <p className="text-[length:var(--type-meta)] leading-5 text-[var(--brand-color-warning-text)]">
                 {CORPORATE_INVOICE_REMINDER}

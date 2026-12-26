@@ -11,7 +11,7 @@ export const metadata: Metadata = {
 export default function PromotionsPage() {
   return (
     <main className="mx-auto max-w-5xl px-6 py-16">
-      <h1 className="text-3xl font-semibold">优惠活动</h1>
+      <h1 className="text-3xl font-medium">优惠活动</h1>
       <p className="mt-4 max-w-2xl text-gray-600">当前促销活动与适用条款以站点实际展示为准。</p>
       <Link className="mt-8 inline-flex underline" href="/products">浏览产品中心</Link>
     </main>

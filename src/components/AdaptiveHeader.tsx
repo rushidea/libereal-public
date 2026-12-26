@@ -251,7 +251,7 @@ export default function AdaptiveHeader({
                 className={`flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center ${headerAction} -webkit-tap-highlight-transparent`}
                 aria-label="打开站点导航"
                 aria-expanded={mobileSiteMenuOpen}
-                aria-controls={mobileSiteMenuOpen ? "mobile-site-menu" : undefined}
+                aria-controls={mobileSiteMenuOpen ?"mobile-site-menu" : undefined}
                 aria-haspopup="dialog"
                 data-mobile-site-menu-trigger
               >
@@ -280,7 +280,7 @@ export default function AdaptiveHeader({
             <div
               className={
                 mobileSearchExpanded && isMobileWidth
-                  ? 'absolute inset-x-0 top-1/2 z-[80] flex -translate-y-1/2 items-center gap-2 bg-[color-mix(in_srgb,var(--brand-color-bg-container)_95%,transparent)] py-1 backdrop-blur dark:bg-[color-mix(in_srgb,var(--brand-color-bg-elevated)_95%,transparent)]'
+                  ? 'absolute inset-x-0 top-1/2 z-[80] flex/2 items-center gap-2 bg-[var(--brand-color-bg-container)] py-1 dark:bg-[var(--brand-color-bg-elevated)]'
                   : 'min-w-0 flex-1 flex items-center justify-end gap-0 sm:gap-2 lg:hidden'
               }
             >

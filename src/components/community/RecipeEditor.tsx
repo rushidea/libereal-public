@@ -95,7 +95,7 @@ export default function RecipeEditor({
   return (
     <div className={`${editorPanelClass} max-h-[85vh] overflow-y-auto p-6`}>
       <div className={`sticky top-0 mb-4 flex items-center justify-between border-b border-[var(--surface-border)] ${uiSurfaces.modal} pb-2`}>
-        <h3 className={`text-lg font-bold ${uiSurfaces.titleText}`}>
+        <h3 className={`text-lg font-medium ${uiSurfaces.titleText}`}>
           {recipeId ? '编辑配方' : '新建配方'}
         </h3>
         <button onClick={onCancel} className={`${uiSurfaces.mutedText} ${uiSurfaces.textInteractiveHover} ${uiSurfaces.focusRing}`}>
@@ -276,7 +276,7 @@ export default function RecipeEditor({
                 <button
                   type="button"
                   onClick={() => setContent(content => ({ ...content, components: content.components.filter((_, idx) => idx !== i) }))}
-                  className="col-span-1 text-gray-400 dark:text-gray-500 hover:text-red-500 dark:hover:text-red-500"
+                  className="col-span-1 text-[var(--brand-color-text-secondary)] dark:text-gray-500 hover:text-red-500 dark:hover:text-red-500"
                 >
                   <Trash2 size={14} />
                 </button>
@@ -314,7 +314,7 @@ export default function RecipeEditor({
                 <button
                   type="button"
                   onClick={() => setContent(content => ({ ...content, preparation: content.preparation.filter((_, idx) => idx !== i) }))}
-                  className="text-gray-400 dark:text-gray-500 hover:text-red-500 dark:hover:text-red-500 mt-2"
+                  className="text-[var(--brand-color-text-secondary)] dark:text-gray-500 hover:text-red-500 dark:hover:text-red-500 mt-2"
                 >
                   <Trash2 size={14} />
                 </button>
