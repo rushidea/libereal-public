@@ -1,20 +1,20 @@
 import { uiSurfaces } from '@/lib/ui-surfaces';
 
-export const calculatorPanelClass = `${uiSurfaces.panel} rounded-brand`;
+export const calculatorPanelClass = `${uiSurfaces.panel} rounded-brand-lg`;
 export const calculatorSubPanelClass = `${uiSurfaces.panelStrong} rounded-brand`;
 export const calculatorResultClass = `${uiSurfaces.panel} rounded-brand`;
 
 export const calculatorInputClass =
-  `${uiSurfaces.input} w-full rounded-brand border-2 border-brand-500/50 px-3 py-2 text-sm text-[var(--brand-color-text)] ${uiSurfaces.focusRing} focus:border-brand-500`;
+  `${uiSurfaces.input} min-h-[44px] w-full rounded-brand border border-[var(--input-border)] px-3 py-2 text-base tabular-nums text-[var(--brand-color-text)] sm:text-sm ${uiSurfaces.focusRing} focus:border-[var(--brand-color-primary)]`;
 
 export const calculatorSaveInputClass =
-  `${uiSurfaces.input} mb-2 w-full rounded-brand border border-emerald-300 px-3 py-2 text-sm text-[var(--brand-color-text)] ${uiSurfaces.focusRing} focus:border-emerald-400`;
+  `${uiSurfaces.input} mb-2 min-h-[44px] w-full rounded-brand border border-[var(--brand-color-primary-border)] px-3 py-2 text-base text-[var(--brand-color-text)] sm:text-sm ${uiSurfaces.focusRing} focus:border-[var(--brand-color-primary)]`;
 
 export const calculatorCompactInputClass =
-  `${uiSurfaces.inputCompact} w-full rounded-brand px-2 py-1 text-sm text-[var(--brand-color-text)] ${uiSurfaces.focusRing} focus:border-brand-400`;
+  `${uiSurfaces.inputCompact} min-h-[40px] w-full rounded-brand px-2.5 py-1.5 text-base tabular-nums text-[var(--brand-color-text)] sm:text-sm ${uiSurfaces.focusRing} focus:border-[var(--brand-color-primary)]`;
 
 export const calculatorTableInputClass =
-  `${uiSurfaces.inputCompact} w-full rounded-brand px-2 py-1.5 text-sm text-[var(--brand-color-text)] ${uiSurfaces.focusRing} focus:border-brand-400`;
+  `${uiSurfaces.inputCompact} min-h-[40px] w-full rounded-brand px-2.5 py-1.5 text-base tabular-nums text-[var(--brand-color-text)] sm:text-sm ${uiSurfaces.focusRing} focus:border-[var(--brand-color-primary)]`;
 
 export const calculatorTextareaClass =
-  `${uiSurfaces.input} w-full resize-none rounded-brand px-3 py-2 font-mono text-sm leading-relaxed text-[var(--brand-color-text)] ${uiSurfaces.focusRing} focus:border-brand-400`;
+  `${uiSurfaces.input} w-full resize-y rounded-brand border border-[var(--input-border)] px-3 py-2.5 font-mono text-base leading-relaxed text-[var(--brand-color-text)] sm:text-sm ${uiSurfaces.focusRing} focus:border-[var(--brand-color-primary)]`;

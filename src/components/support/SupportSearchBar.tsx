@@ -36,7 +36,7 @@ export default function SupportSearchBar({
         value={searchQuery}
         onChange={(e) => onSearchQueryChange(e.target.value)}
         placeholder={getSearchPlaceholder(activeTab)}
-        className={`min-h-[44px] w-full rounded-brand py-2 pl-9 pr-10 text-[length:var(--type-meta)] ${uiSurfaces.input} ${uiSurfaces.focusRing}`}
+        className={`min-h-[44px] w-full rounded-brand py-2 pl-9 pr-10 text-base sm:text-[length:var(--type-meta)] ${uiSurfaces.input} ${uiSurfaces.focusRing}`}
       />
       {searchQuery ? (
         <button

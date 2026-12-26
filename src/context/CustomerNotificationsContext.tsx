@@ -254,7 +254,7 @@ export function CustomerNotificationsProvider({ children }: { children: ReactNod
           <div
             role="status"
             data-testid="customer-notification-toast"
-            className="toast-slide-up pointer-events-auto flex items-start gap-3 rounded-xl border border-[var(--brand-color-info-border)] bg-[var(--brand-color-info-bg)] px-3 py-3 shadow-lg backdrop-blur-sm"
+            className="toast-slide-up pointer-events-auto flex items-start gap-3 rounded-brand-lg border border-[var(--brand-color-info-border)] bg-[var(--brand-color-info-bg)] px-3 py-3"
           >
             <Bell className="mt-0.5 h-4 w-4 shrink-0 text-[var(--brand-color-info)]" aria-hidden="true" />
             <div className="min-w-0 flex-1">
