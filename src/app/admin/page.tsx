@@ -200,11 +200,11 @@ function AdminDashboardContent() {
 
   if (accessLoaded && !accessOk) {
     return (
-      <div className={`rounded-2xl p-8 text-center ${uiSurfaces.panelStrong}`}>
+      <div className={`rounded-brand-lg p-8 text-center ${uiSurfaces.panelStrong}`}>
         <div className={`mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-full ${uiSurfaces.statusError}`}>
           <AlertTriangle className="h-7 w-7" />
         </div>
-        <h2 className={`mb-2 text-xl font-bold ${uiSurfaces.titleText}`}>后台权限服务暂时无法使用</h2>
+        <h2 className={`mb-2 text-xl font-medium ${uiSurfaces.titleText}`}>后台权限服务暂时无法使用</h2>
         <p className={`mb-6 text-sm ${uiSurfaces.textSecondary}`}>{accessError || '请稍后重新加载页面'}</p>
         <button
           type="button"
@@ -227,11 +227,11 @@ function AdminDashboardContent() {
 
   if (analyticsError) {
     return (
-      <div className={`rounded-2xl p-8 text-center ${uiSurfaces.panelStrong}`}>
+      <div className={`rounded-brand-lg p-8 text-center ${uiSurfaces.panelStrong}`}>
         <div className={`mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-full ${uiSurfaces.statusWarning}`}>
           <AlertTriangle className="h-7 w-7" />
         </div>
-        <h2 className={`mb-2 text-xl font-bold ${uiSurfaces.titleText}`}>数据加载失败</h2>
+        <h2 className={`mb-2 text-xl font-medium ${uiSurfaces.titleText}`}>数据加载失败</h2>
         <p className={`mb-6 text-sm ${uiSurfaces.textSecondary}`}>{analyticsError}</p>
         <button
           type="button"
@@ -277,7 +277,7 @@ function AdminDashboardContent() {
       />
 
       <section aria-labelledby="todo-heading">
-        <h2 id="todo-heading" className={`mb-3 text-lg font-semibold ${uiSurfaces.titleText}`}>今日待处理</h2>
+        <h2 id="todo-heading" className={`mb-3 text-lg font-medium ${uiSurfaces.titleText}`}>今日待处理</h2>
         <div className="grid grid-cols-2 gap-3 sm:gap-4 md:grid-cols-3 lg:grid-cols-5">
           {todoItems.map((item) => (
             <TodoCard
@@ -296,7 +296,7 @@ function AdminDashboardContent() {
       </section>
 
       <section aria-labelledby="kpi-heading">
-        <h2 id="kpi-heading" className={`mb-3 text-lg font-semibold ${uiSurfaces.titleText}`}>经营概览</h2>
+        <h2 id="kpi-heading" className={`mb-3 text-lg font-medium ${uiSurfaces.titleText}`}>经营概览</h2>
         <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
           {kpiItems.map((item) => (
             <KpiCard
@@ -316,7 +316,7 @@ function AdminDashboardContent() {
 
       {showInsights && analytics?.insights && (
         <section aria-labelledby="insights-heading">
-          <h2 id="insights-heading" className={`mb-3 text-lg font-semibold ${uiSurfaces.titleText}`}>数据洞察</h2>
+          <h2 id="insights-heading" className={`mb-3 text-lg font-medium ${uiSurfaces.titleText}`}>数据洞察</h2>
           <div className="grid grid-cols-1 gap-3 sm:gap-4 lg:grid-cols-3">
             {canOrders && analytics.insights.revenue30d && (
               <DualAxisLineChart data={analytics.insights.revenue30d} className="lg:col-span-2" />
@@ -345,8 +345,8 @@ function AdminDashboardContent() {
 
       {analytics?.activity && analytics.activity.length > 0 && can('audit.read') && (
         <section aria-labelledby="activity-heading">
-          <h2 id="activity-heading" className={`mb-3 text-lg font-semibold ${uiSurfaces.titleText}`}>最近动态</h2>
-          <div className={`divide-y divide-[var(--surface-border)] rounded-xl p-4 sm:rounded-2xl ${uiSurfaces.panel}`}>
+          <h2 id="activity-heading" className={`mb-3 text-lg font-medium ${uiSurfaces.titleText}`}>最近动态</h2>
+          <div className={`divide-y divide-[var(--surface-border)] rounded-brand-lg p-4 sm:rounded-brand-lg ${uiSurfaces.panel}`}>
             {analytics.activity.map((item) => (
               <div key={item.id} className="flex items-start gap-3 py-2.5 first:pt-0 last:pb-0">
                 <span
@@ -416,9 +416,9 @@ function RevenueChart({ data, className }: { data: RevenuePoint[]; className?: s
   const last = data[data.length - 1];
 
   return (
-    <div className={`rounded-xl p-4 sm:rounded-2xl ${uiSurfaces.panel} ${className ?? ''}`}>
+    <div className={`rounded-brand-lg p-4 sm:rounded-brand-lg ${uiSurfaces.panel} ${className ?? ''}`}>
       <div className="mb-2 flex items-center justify-between">
-        <h3 className={`text-sm font-semibold ${uiSurfaces.titleText}`}>近 7 天营业额</h3>
+        <h3 className={`text-sm font-medium ${uiSurfaces.titleText}`}>近 7 天营业额</h3>
         {last && (
           <span className={`text-xs tabular-nums ${uiSurfaces.textSecondary}`}>
             今日 <b className={uiSurfaces.textInteractive}>¥{last.amount.toLocaleString('zh-CN')}</b>
@@ -482,8 +482,8 @@ function OrderStatusChart({ data, className }: { data: OrderStatusSlice[]; class
   });
 
   return (
-    <div className={`rounded-xl p-4 sm:rounded-2xl ${uiSurfaces.panel} ${className ?? ''}`}>
-      <h3 className={`mb-2 text-sm font-semibold ${uiSurfaces.titleText}`}>订单状态分布</h3>
+    <div className={`rounded-brand-lg p-4 sm:rounded-brand-lg ${uiSurfaces.panel} ${className ?? ''}`}>
+      <h3 className={`mb-2 text-sm font-medium ${uiSurfaces.titleText}`}>订单状态分布</h3>
       <div className="flex items-center gap-4">
         <div className="relative flex-shrink-0">
           <svg viewBox="0 0 120 120" className="h-28 w-28" role="img" aria-label="订单状态分布环形图">
@@ -515,7 +515,7 @@ function OrderStatusChart({ data, className }: { data: OrderStatusSlice[]; class
             <li key={a.status} className="flex items-center gap-2 text-xs">
               <span className="h-2.5 w-2.5 flex-shrink-0 rounded-full" style={{ backgroundColor: a.color }} />
               <span className={`truncate ${uiSurfaces.textSecondary}`}>{a.label}</span>
-              <span className={`ml-auto font-semibold ${uiSurfaces.titleText}`}>{a.count}</span>
+              <span className={`ml-auto font-medium ${uiSurfaces.titleText}`}>{a.count}</span>
               <span className={`w-9 text-right ${uiSurfaces.mutedText}`}>
                 {total > 0 ? Math.round((a.count / total) * 100) : 0}%
               </span>
@@ -532,13 +532,13 @@ function TodoCard({ label, count, overdue, href, icon }: { label: string; count:
   return (
     <Link
       href={href}
-      className={`flex min-h-11 flex-col gap-2 rounded-xl p-4 transition-all hover:-translate-y-0.5 sm:rounded-2xl ${uiSurfaces.focusRing} ${
+      className={`flex min-h-11 flex-col gap-2 rounded-brand-lg p-4 transition-all sm:rounded-brand-lg ${uiSurfaces.focusRing} ${
         hasOverdue ? uiSurfaces.statusError : uiSurfaces.panel
       }`}
     >
       <div className="flex items-center justify-between gap-2">
         <div
-          className={`flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-xl ${
+          className={`flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-brand ${
             hasOverdue ? uiSurfaces.statusError : `${uiSurfaces.bgLayout} ${uiSurfaces.textInteractive}`
           }`}
         >
@@ -550,7 +550,7 @@ function TodoCard({ label, count, overdue, href, icon }: { label: string; count:
           </span>
         )}
       </div>
-      <p className={`text-2xl font-bold leading-none tabular-nums ${uiSurfaces.titleText}`}>{count.toLocaleString('zh-CN')}</p>
+      <p className={`text-2xl font-medium leading-none tabular-nums ${uiSurfaces.titleText}`}>{count.toLocaleString('zh-CN')}</p>
       <p className={`text-xs ${uiSurfaces.textSecondary}`}>{label}</p>
       <span className={`mt-1 inline-flex items-center gap-1 text-xs font-medium ${uiSurfaces.textInteractive}`}>
         去处理 <ArrowRight className="h-3.5 w-3.5" />
@@ -561,12 +561,12 @@ function TodoCard({ label, count, overdue, href, icon }: { label: string; count:
 
 function KpiCard({ label, value, hint, danger, icon }: { label: string; value: string; hint: string | null; danger: boolean; icon: React.ReactNode }) {
   return (
-    <div className={`rounded-xl p-4 sm:rounded-2xl ${uiSurfaces.panel}`}>
+    <div className={`rounded-brand-lg p-4 sm:rounded-brand-lg ${uiSurfaces.panel}`}>
       <div className="mb-1 flex items-center gap-2">
         <span className={danger ? 'text-[var(--brand-color-error-text)]' : uiSurfaces.textInteractive}>{icon}</span>
-        <span className={`text-xs font-semibold ${uiSurfaces.textSecondary}`}>{label}</span>
+        <span className={`text-xs font-medium ${uiSurfaces.textSecondary}`}>{label}</span>
       </div>
-      <p className={`text-xl font-bold tabular-nums sm:text-2xl ${uiSurfaces.titleText}`}>{value}</p>
+      <p className={`text-xl font-medium tabular-nums sm:text-2xl ${uiSurfaces.titleText}`}>{value}</p>
       {hint && <p className="mt-0.5 text-[11px] tabular-nums text-[var(--brand-color-error-text)]">{hint}</p>}
     </div>
   );

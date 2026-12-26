@@ -22,7 +22,7 @@ function timelineLine(last = false) {
 
 export function TierHistoryTimeline({ history, canReadSpend = true }: { history: TierHistoryRow[]; canReadSpend?: boolean }) {
   if (!history.length) {
-    return <p className={`rounded-xl border p-4 text-sm ${uiSurfaces.border} ${uiSurfaces.textSecondary}`}>暂无等级变更记录。</p>;
+    return <p className={`rounded-brand border p-4 text-sm ${uiSurfaces.border} ${uiSurfaces.textSecondary}`}>暂无等级变更记录。</p>;
   }
   return (
     <ol aria-label="等级历史" className="space-y-5">
@@ -33,7 +33,7 @@ export function TierHistoryTimeline({ history, canReadSpend = true }: { history:
           </span>
           <div className="min-w-0 flex-1 text-sm">
             <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-              <p className={`font-semibold ${uiSurfaces.titleText}`}>
+              <p className={`font-medium ${uiSurfaces.titleText}`}>
                 {item.fromTier || '—'} <span className={uiSurfaces.textSecondary}>→</span> {item.toTier || '—'}
               </p>
               <time dateTime={item.createdAt} className={`text-xs ${uiSurfaces.textSecondary}`}>{formatUserDate(item.createdAt)}</time>
@@ -68,7 +68,7 @@ const auditActionLabels: Record<string, string> = {
 
 export function AuditTimeline({ logs }: { logs: AuditRow[] }) {
   if (!logs.length) {
-    return <p className={`rounded-xl border p-4 text-sm ${uiSurfaces.border} ${uiSurfaces.textSecondary}`}>暂无操作审计记录。</p>;
+    return <p className={`rounded-brand border p-4 text-sm ${uiSurfaces.border} ${uiSurfaces.textSecondary}`}>暂无操作审计记录。</p>;
   }
   return (
     <ol aria-label="操作审计记录" className="space-y-5">
@@ -81,7 +81,7 @@ export function AuditTimeline({ logs }: { logs: AuditRow[] }) {
             </span>
             <div className="min-w-0 flex-1 text-sm">
               <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-                <p className={`break-words font-semibold ${uiSurfaces.titleText}`}>
+                <p className={`break-words font-medium ${uiSurfaces.titleText}`}>
                   {label ?? (item.action || '未命名操作')}
                   {label && item.action && (
                     <span className={`ms-2 font-mono text-xs font-normal ${uiSurfaces.textSecondary}`}>{item.action}</span>
@@ -105,11 +105,11 @@ export function RetentionStatus({ user }: { user: Pick<UserDetail, 'tierBelowSin
   const remaining = user.retentionMonthsRemaining ?? 0;
   const active = Boolean(user.tierBelowSince);
   return (
-    <div className={`rounded-xl border p-4 ${uiSurfaces.border} ${active ? 'bg-[var(--brand-color-warning-bg)]' : uiSurfaces.panel}`}>
+    <div className={`rounded-brand-lg border p-4 ${uiSurfaces.border} ${active ? 'bg-[var(--brand-color-warning-bg)]' : uiSurfaces.panel}`}>
       <div className="flex items-start gap-3">
         <Clock3 size={18} className={active ? 'text-[var(--brand-color-warning)]' : uiSurfaces.textInteractive} aria-hidden="true" />
         <div className="min-w-0 flex-1">
-          <p className={`font-semibold ${uiSurfaces.titleText}`}>{active ? '正在保级期' : '当前不在保级期'}</p>
+          <p className={`font-medium ${uiSurfaces.titleText}`}>{active ? '正在保级期' : '当前不在保级期'}</p>
           <p className={`mt-1 text-sm ${uiSurfaces.textSecondary}`}>
             {active ? `第 ${elapsed}/12 个连续不达标月，还剩 ${remaining} 个月` : '按月评估最近 24 个月的已完成消费。'}
           </p>

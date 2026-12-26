@@ -17,7 +17,7 @@ export function PriceTransition({ before, after }: { before?: number | null; aft
     <span className="inline-flex flex-wrap items-center gap-x-1.5 tabular-nums">
       <span className={uiSurfaces.textSecondary}>{formatPrice(before)}</span>
       <span aria-hidden="true">→</span><span className="sr-only">调整为</span>
-      <strong className={`font-semibold ${uiSurfaces.titleText}`}>{formatPrice(after)}</strong>
+      <strong className={`font-medium ${uiSurfaces.titleText}`}>{formatPrice(after)}</strong>
     </span>
   );
 }

@@ -13,7 +13,7 @@ export default function FinancePreview({ preview, busy, onConfirm, onBack }: {
   const { snapshot } = preview;
   const op = snapshot.operation;
   return <section aria-label="票款操作预览" className={`space-y-2 tabular-nums ${workbenchPreviewBox}`}>
-    <h3 className={`text-base font-semibold ${uiSurfaces.titleText}`}>{actionLabels[op.action]}</h3>
+    <h3 className={`text-base font-medium ${uiSurfaces.titleText}`}>{actionLabels[op.action]}</h3>
     <p>订单 {snapshot.orderId} · 经办人 {snapshot.actor.email}</p>
     {op.action === 'create_plan' && <><p>{op.side === 'customer' ? '客户开票' : '供应商来票'} · {op.issuer} 开给 {op.recipient}</p>
       <p>含税金额 {money(op.grossCents)} · 办理条件 {triggerLabels[op.trigger]} {op.purchaseOrderId && ' · ' + op.purchaseOrderId}</p>

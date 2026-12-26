@@ -399,14 +399,14 @@ export default function NewOrderPage() {
       <section className={`relative space-y-3 rounded-[var(--brand-border-radius-lg)] p-5 ${uiSurfaces.panel} ${showCustomerDropdown ? 'z-30' : 'z-10'}`}>
         <div className="flex items-center gap-2">
           <Users className="h-5 w-5 text-[var(--brand-color-primary)]" />
-          <h2 className={`text-base font-semibold ${uiSurfaces.titleText}`}>1. 选择客户</h2>
+          <h2 className={`text-base font-medium ${uiSurfaces.titleText}`}>1. 选择客户</h2>
         </div>
 
         <div className="customer-dropdown relative">
           <button
             type="button"
             onClick={() => setShowCustomerDropdown((v) => !v)}
-            className={`flex w-full items-center justify-between rounded-xl border border-[var(--border-subtle)] px-4 py-3 text-left transition-colors hover:border-[var(--focus-ring)] ${workbenchControl}`}
+            className={`flex w-full items-center justify-between rounded-brand border border-[var(--border-subtle)] px-4 py-3 text-left transition-colors hover:border-[var(--focus-ring)] ${workbenchControl}`}
           >
             {selectedCustomer ? (
               <span className="text-sm text-[var(--text-title)]">
@@ -421,7 +421,7 @@ export default function NewOrderPage() {
           </button>
 
           {showCustomerDropdown && (
-            <div className="customer-dropdown absolute left-0 right-0 top-full z-50 mt-1 rounded-xl border border-[var(--brand-color-border)] bg-[var(--brand-color-bg-modal)] shadow-xl">
+            <div className="customer-dropdown absolute left-0 right-0 top-full z-50 mt-1 rounded-brand-lg border border-[var(--brand-color-border)] bg-[var(--brand-color-bg-modal)]">
               <div className="border-b border-[var(--border-subtle)] p-2">
                 <input
                   type="text"
@@ -464,7 +464,7 @@ export default function NewOrderPage() {
       <section className={`relative z-0 space-y-3 rounded-[var(--brand-border-radius-lg)] p-5 ${uiSurfaces.panel}`}>
         <div className="flex items-center gap-2">
           <MapPin className="h-5 w-5 text-[var(--brand-color-primary)]" />
-          <h2 className={`text-base font-semibold ${uiSurfaces.titleText}`}>2. 配送地址</h2>
+          <h2 className={`text-base font-medium ${uiSurfaces.titleText}`}>2. 配送地址</h2>
           <span className="text-xs text-[var(--text-secondary)]">（可选）</span>
         </div>
 
@@ -481,7 +481,7 @@ export default function NewOrderPage() {
                   type="button"
                   key={addr.id}
                   onClick={() => setSelectedAddress(active ? null : addr)}
-                  className={`w-full rounded-xl border px-4 py-3 text-left transition-colors ${
+                  className={`w-full rounded-brand border px-4 py-3 text-left transition-colors ${
                     active
                       ? 'border-[var(--focus-ring)] bg-[var(--surface-active)]'
                       : 'border-[var(--border-subtle)] hover:border-[var(--text-secondary)]'
@@ -505,7 +505,7 @@ export default function NewOrderPage() {
       <section className={`relative z-0 space-y-3 rounded-[var(--brand-border-radius-lg)] p-5 ${uiSurfaces.panel}`}>
         <div className="flex items-center gap-2">
           <CreditCard className="h-5 w-5 text-[var(--brand-color-primary)]" />
-          <h2 className={`text-base font-semibold ${uiSurfaces.titleText}`}>3. 付款方式</h2>
+          <h2 className={`text-base font-medium ${uiSurfaces.titleText}`}>3. 付款方式</h2>
         </div>
 
         <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
@@ -516,7 +516,7 @@ export default function NewOrderPage() {
                 type="button"
                 key={pm.value}
                 onClick={() => setPaymentMethod(pm.value)}
-                className={`flex items-center justify-between rounded-xl border px-4 py-3 text-left transition-colors ${
+                className={`flex items-center justify-between rounded-brand border px-4 py-3 text-left transition-colors ${
                   active
                     ? 'border-[var(--focus-ring)] bg-[var(--surface-active)]'
                     : 'border-[var(--border-subtle)] hover:border-[var(--text-secondary)]'
@@ -538,7 +538,7 @@ export default function NewOrderPage() {
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <Package className="h-5 w-5 text-[var(--brand-color-primary)]" />
-            <h2 className={`text-base font-semibold ${uiSurfaces.titleText}`}>4. 订单商品与费用核算</h2>
+            <h2 className={`text-base font-medium ${uiSurfaces.titleText}`}>4. 订单商品与费用核算</h2>
           </div>
           <button
             type="button"
@@ -557,7 +557,7 @@ export default function NewOrderPage() {
           />
         )}
 
-        <div className={`space-y-1 rounded-xl p-3 text-sm ${uiSurfaces.toolbar}`}>
+        <div className={`space-y-1 rounded-brand p-3 text-sm ${uiSurfaces.toolbar}`}>
           <div>
             客户：<strong>{selectedCustomer ? `${selectedCustomer.name || selectedCustomer.email}（${selectedCustomer.email}）` : '未选择客户'}</strong>
           </div>
@@ -570,11 +570,11 @@ export default function NewOrderPage() {
         </div>
 
         {draftLines.length === 0 ? (
-          <div className="rounded-xl border border-dashed border-[var(--border-subtle)] py-10 text-center">
+          <div className="rounded-brand border border-dashed border-[var(--border-subtle)] py-10 text-center">
             <p className="text-sm text-[var(--text-secondary)]">暂无商品，请点击上方「从商品库添加」搜索目录货号和规格</p>
           </div>
         ) : (
-          <div className="divide-y divide-[var(--border-subtle)] rounded-xl border border-[var(--border-subtle)]">
+          <div className="divide-y divide-[var(--border-subtle)] rounded-brand border border-[var(--border-subtle)]">
             {draftLines.map((item, idx) => (
               <div key={`${item.productId}-${item.variantId ?? 'base'}-${idx}`} className="flex flex-wrap items-center gap-3 p-3">
                 <div className="min-w-0 flex-1">
@@ -618,7 +618,7 @@ export default function NewOrderPage() {
                   />
                 </label>
 
-                <div className="w-24 text-right text-sm font-semibold tabular-nums text-[var(--text-title)]">
+                <div className="w-24 text-right text-sm font-medium tabular-nums text-[var(--text-title)]">
                   {formatPrice(item.price * item.quantity)}
                 </div>
 
@@ -696,7 +696,7 @@ export default function NewOrderPage() {
                 <dd className="text-[var(--brand-color-warning-text)]">+{formatPrice(transferFee)}</dd>
               </div>
             )}
-            <div className="flex justify-between pt-1 text-lg font-bold">
+            <div className="flex justify-between pt-1 text-lg font-medium">
               <dt className="text-[var(--text-title)]">应付合计</dt>
               <dd className="text-[var(--text-interactive)]">{formatPrice(grandTotal)}</dd>
             </div>
@@ -719,7 +719,7 @@ export default function NewOrderPage() {
           type="button"
           onClick={() => void submitOrder()}
           disabled={!selectedCustomer || !paymentMethod || draftLines.length === 0 || submitting || manualShippingInvalid}
-          className={`inline-flex flex-1 items-center justify-center gap-2 py-3 text-sm font-semibold disabled:opacity-50 ${uiSurfaces.buttonPrimary} ${workbenchControl}`}
+          className={`inline-flex flex-1 items-center justify-center gap-2 py-3 text-sm font-medium disabled:opacity-50 ${uiSurfaces.buttonPrimary} ${workbenchControl}`}
         >
           {submitting
             ? <span className="h-4 w-4 animate-spin rounded-full border-2 border-white border-t-transparent" />

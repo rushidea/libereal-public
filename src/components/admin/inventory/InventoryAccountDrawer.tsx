@@ -424,9 +424,9 @@ function BatchDetails({ visible, account, batches, canWrite, busy, batchDrafts, 
           const expiryStatus = inferredExpiryStatus(batch);
           const available = batch.availableQuantity ?? (batch.status === 'active' && expiryStatus !== 'expired' ? Math.max(0, batch.quantity - batch.reservedQuantity) : 0);
           return (
-            <article key={batch.id} className={`space-y-3 rounded-xl border p-4 ${batch.status === 'quarantined' ? 'border-[var(--brand-color-warning-border)] bg-[var(--brand-color-warning-bg)]' : uiSurfaces.panel}`}>
+            <article key={batch.id} className={`space-y-3 rounded-brand-lg border p-4 ${batch.status === 'quarantined' ? 'border-[var(--brand-color-warning-border)] bg-[var(--brand-color-warning-bg)]' : uiSurfaces.panel}`}>
               <div className="flex flex-wrap items-start justify-between gap-3">
-                <div><h3 className={`font-semibold ${uiSurfaces.titleText}`}>{visible ? batch.batchNumber : `批次号：${batch.batchNumber}`}</h3><p className={`mt-1 text-xs ${uiSurfaces.textSecondary}`}>收货 {formatDate(batch.receivedAt)}</p></div>
+                <div><h3 className={`font-medium ${uiSurfaces.titleText}`}>{visible ? batch.batchNumber : `批次号：${batch.batchNumber}`}</h3><p className={`mt-1 text-xs ${uiSurfaces.textSecondary}`}>收货 {formatDate(batch.receivedAt)}</p></div>
                 <div className="flex flex-wrap items-center gap-2 text-xs">
                   <span className={expiryStatus === 'expired' ? uiSurfaces.badgeError : expiryStatus === 'expiring_soon' ? uiSurfaces.badgeWarning : uiSurfaces.badgeInfo}>{expiryLabels[expiryStatus] ?? expiryStatus}</span>
                   <span className={batch.status === 'quarantined' ? uiSurfaces.badgeWarning : batch.status === 'depleted' ? uiSurfaces.badge : uiSurfaces.badgeSuccess}>{statusLabel}</span>
@@ -494,8 +494,8 @@ function AdjustmentPanel({ account, canWrite, batches, selectedBatchId, batchDra
   return (
     <div className="space-y-5">
       {selectedBatch && selectedDraft && (
-        <section className={`space-y-3 rounded-xl p-4 ${uiSurfaces.panel}`}>
-          <div><h3 className={`font-semibold ${uiSurfaces.titleText}`}>批次操作</h3><p className={`mt-1 text-sm ${uiSurfaces.textSecondary}`}>出库、报损和盘点会改变该批次数量；隔离会立即影响可售库存。</p></div>
+        <section className={`space-y-3 rounded-brand-lg p-4 ${uiSurfaces.panel}`}>
+          <div><h3 className={`font-medium ${uiSurfaces.titleText}`}>批次操作</h3><p className={`mt-1 text-sm ${uiSurfaces.textSecondary}`}>出库、报损和盘点会改变该批次数量；隔离会立即影响可售库存。</p></div>
           <label className={`block text-sm ${uiSurfaces.textSecondary}`}>选择批次
             <select aria-label="操作批次" disabled={!canWrite || mutationPending} value={selectedBatch.id} onChange={(event) => onSelectedBatchChange(event.target.value)} className={`mt-1 ${inputClass}`}>
               {batches.map((batch) => <option key={batch.id} value={batch.id}>{batch.batchNumber} · 数量 {quantity(batch.quantity)} · {batchStatusLabels[batch.status] ?? batch.status}</option>)}
@@ -515,8 +515,8 @@ function AdjustmentPanel({ account, canWrite, batches, selectedBatchId, batchDra
         </section>
       )}
       {!canWrite && <p className={`rounded-lg px-3 py-2 text-sm ${uiSurfaces.statusInfo}`}>当前账号只有库存读取权限，以下操作为只读。</p>}
-      <section className={`space-y-3 rounded-xl p-4 ${uiSurfaces.panel}`}>
-        <div><h3 className={`font-semibold ${uiSurfaces.titleText}`}>未分批账户调整</h3><p className={`mt-1 text-sm ${uiSurfaces.textSecondary}`}>只有没有批次的账户可以直接调整实际库存；采购在途可单独调整。</p></div>
+      <section className={`space-y-3 rounded-brand-lg p-4 ${uiSurfaces.panel}`}>
+        <div><h3 className={`font-medium ${uiSurfaces.titleText}`}>未分批账户调整</h3><p className={`mt-1 text-sm ${uiSurfaces.textSecondary}`}>只有没有批次的账户可以直接调整实际库存；采购在途可单独调整。</p></div>
         <div className="grid gap-3 sm:grid-cols-2">
           <label className={`text-sm ${uiSurfaces.textSecondary}`}>实际库存<input aria-label="实际库存" type="number" min={0} step={1} disabled={!canWrite || hasBatches || mutationPending} value={adjustment.actualQuantity} onChange={(event) => onChange({ actualQuantity: event.target.value })} className={`mt-1 ${inputClass}`} placeholder={hasBatches ? '已有批次，请改用批次盘点' : '不填则不调整'} /></label>
           <label className={`text-sm ${uiSurfaces.textSecondary}`}>采购在途<input aria-label="采购在途" type="number" min={0} step={1} disabled={!canWrite || mutationPending} value={adjustment.inboundQuantity} onChange={(event) => onChange({ inboundQuantity: event.target.value })} className={`mt-1 ${inputClass}`} placeholder="不填则不调整" /></label>
@@ -524,7 +524,7 @@ function AdjustmentPanel({ account, canWrite, batches, selectedBatchId, batchDra
         <label className={`block text-sm ${uiSurfaces.textSecondary}`}>调整原因（必填）<textarea aria-label="调整原因" rows={3} disabled={!canWrite || mutationPending} value={adjustment.reason} onChange={(event) => onChange({ reason: event.target.value })} className={`mt-1 ${inputClass}`} placeholder="例如：月末盘点、采购单已取消" /></label>
         <button type="button" disabled={!canWrite || mutationPending || !account} className={primaryButtonClass} onClick={onSubmit}>{mutationPending ? '处理中…' : '保存调整'}</button>
       </section>
-      {account && <dl className={`grid grid-cols-2 gap-3 rounded-xl p-4 text-sm sm:grid-cols-5 ${uiSurfaces.toolbar}`}>
+      {account && <dl className={`grid grid-cols-2 gap-3 rounded-brand p-4 text-sm sm:grid-cols-5 ${uiSurfaces.toolbar}`}>
         <div><dt className={uiSurfaces.textSecondary}>实际</dt><dd className="tabular-nums">{quantity(account.actualQuantity)}</dd></div><div><dt className={uiSurfaces.textSecondary}>可售</dt><dd className="tabular-nums">{quantity(account.availableQuantity)}</dd></div><div><dt className={uiSurfaces.textSecondary}>预占</dt><dd className="tabular-nums">{quantity(account.reservedQuantity)}</dd></div><div><dt className={uiSurfaces.textSecondary}>已发货</dt><dd className="tabular-nums">{quantity(account.shippedQuantity)}</dd></div><div><dt className={uiSurfaces.textSecondary}>采购在途</dt><dd className="tabular-nums">{quantity(account.inboundQuantity)}</dd></div>
       </dl>}
     </div>
@@ -549,7 +549,7 @@ function LedgerPanel({ ledger, status, error, type, orderId, onTypeChange, onOrd
   const rows = ledger.transactions ?? [];
   return (
     <div className="space-y-4">
-      <div className={`grid gap-3 rounded-xl p-4 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] sm:items-end ${uiSurfaces.toolbar}`}>
+      <div className={`grid gap-3 rounded-brand p-4 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] sm:items-end ${uiSurfaces.toolbar}`}>
         <label className={`text-sm ${uiSurfaces.textSecondary}`}>流水类型<select aria-label="流水类型" value={type} onChange={(event) => onTypeChange(event.target.value)} className={`mt-1 ${inputClass}`}>
           <option value="">全部流水</option>{Object.entries(transactionLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
         </select></label>
@@ -559,7 +559,7 @@ function LedgerPanel({ ledger, status, error, type, orderId, onTypeChange, onOrd
       {status === 'loading' && <p role="status" className={uiSurfaces.textSecondary}>正在加载台账流水</p>}
       {status === 'error' && <div className="flex flex-wrap items-center gap-3"><p role="alert" className={uiSurfaces.statusError}>{error}</p><button type="button" className={buttonClass} onClick={onRetry}>重新加载</button></div>}
       {status !== 'loading' && status !== 'error' && rows.length === 0 ? <p className={uiSurfaces.textSecondary}>暂无流水。</p> : status !== 'loading' && status !== 'error' && (
-        <div className={`overflow-x-auto rounded-xl border ${uiSurfaces.border}`}>
+        <div className={`overflow-x-auto rounded-brand border ${uiSurfaces.border}`}>
           <table className="w-full min-w-[980px] text-left text-sm">
             <thead className={uiSurfaces.toolbar}><tr><th className="px-3 py-2">时间</th><th className="px-3 py-2">类型 / 批次</th><th className="px-3 py-2">变化</th><th className="px-3 py-2">前后数量</th><th className="px-3 py-2">原因</th><th className="px-3 py-2">订单 / 操作人</th></tr></thead>
             <tbody className="divide-y divide-[var(--line-subtle)]">{rows.map((row) => (

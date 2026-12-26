@@ -106,7 +106,7 @@ export default function BusinessLetterContacts({ onSelect, onChanged, canSelect 
   return (
     <section aria-label="供应商与品牌通讯录" className={`${uiSurfaces.panel} space-y-4 rounded-[var(--brand-border-radius-lg)] p-5`}>
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2 className={`font-semibold ${uiSurfaces.titleText}`}>供应商与品牌通讯录</h2>
+        <h2 className={`font-medium ${uiSurfaces.titleText}`}>供应商与品牌通讯录</h2>
         {canManage && (
           <button
             type="button"

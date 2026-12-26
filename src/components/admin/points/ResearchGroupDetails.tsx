@@ -63,7 +63,7 @@ export function ResearchGroupDetails({ group, saving, error, notice, onClose, on
           <ul className="divide-y divide-[var(--brand-color-hairline)]">
             {group.members.map((member) => (
               <li key={member.id} className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm">
-                <span className="min-w-0 break-all">{member.user.name && `${member.user.name} · `}{member.user.email} · {member.role === 'owner' ? '负责人' : '成员'}</span>
+                <span className="min-w-0 break-all">{member.user.name && `${member.user.name} ·`}{member.user.email} · {member.role === 'owner' ? '负责人' : '成员'}</span>
                 {canWrite && member.role !== 'owner' && <button type="button" className={pointsDangerButton} disabled={saving}
                   aria-label={`移除 ${member.user.email}`} onClick={() => onRemove(member)}>移除</button>}
               </li>

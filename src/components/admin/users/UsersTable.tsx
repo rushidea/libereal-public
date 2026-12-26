@@ -111,14 +111,14 @@ export function UsersTable({
 
   if (users.length === 0) {
     return (
-      <p role="status" className={`rounded-xl p-8 text-center text-sm ${uiSurfaces.panel} ${uiSurfaces.textSecondary}`}>
+      <p role="status" className={`rounded-brand-lg p-8 text-center text-sm ${uiSurfaces.panel} ${uiSurfaces.textSecondary}`}>
         {loading ? '正在加载用户…' : '没有符合条件的用户'}
       </p>
     );
   }
 
   return (
-    <div className={`min-w-0 overflow-x-auto rounded-xl ${uiSurfaces.panel} ${uiSurfaces.focusRing}`} tabIndex={0} role="region" aria-label="用户列表" aria-busy={loading}>
+    <div className={`min-w-0 overflow-x-auto rounded-brand-lg ${uiSurfaces.panel} ${uiSurfaces.focusRing}`} tabIndex={0} role="region" aria-label="用户列表" aria-busy={loading}>
       <table role="table" aria-label="用户" className={`w-full text-left text-[13px] max-md:block md:min-w-[64rem] md:table-fixed ${uiSurfaces.text}`}>
         <thead role="rowgroup" className={`sticky top-0 z-10 text-xs font-medium ${uiSurfaces.textSecondary} ${uiSurfaces.toolbar} ${canSelect ? 'max-md:block' : 'max-md:sr-only'}`}>
           <tr role="row" className="max-md:block">

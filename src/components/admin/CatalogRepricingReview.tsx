@@ -15,7 +15,7 @@ export function CatalogRepricingReview({ inquiryId, quote, onRecorded }: {
     .map((line) => metadata(line).repricingOrderId).filter((id): id is string => typeof id === 'string'))];
   if (!orders.length) return null;
   return <section className="space-y-3 rounded-lg border border-amber-200 bg-amber-50 p-4">
-    <h3 className="font-semibold text-gray-900">原订单价格复核 · 报价第 {quote.version} 版</h3>
+    <h3 className="font-medium text-gray-900">原订单价格复核 · 报价第 {quote.version} 版</h3>
     <p className="text-sm text-gray-700">这些订单由客户提交，尚未由 Libereal 接受。请先向客户确认新价格与供货条件，再登记实际收到的回复。登记后仍需单独审核接受订单。</p>
     {orders.map((orderId) => <OrderReview key={`${quote.id}:${orderId}`} inquiryId={inquiryId} quoteId={quote.id} orderId={orderId}
       lines={quote.items.filter((line) => metadata(line).repricingOrderId === orderId)} onRecorded={onRecorded} />)}

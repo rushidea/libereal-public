@@ -174,8 +174,8 @@ export function OwnReceiptModal({ onClose, onReceived }: OwnReceiptModalProps) {
       <AdminDrawer open width="lg" title="批次入库" subtitle="选择目录商品后新增自有现货批次" onClose={requestClose}>
         <fieldset disabled={saving || mfaPending} className="min-w-0 space-y-5">
           {error && <p role="alert" className={`rounded-lg border px-3 py-2 text-sm ${uiSurfaces.statusError}`}>{error}</p>}
-          <section className={`space-y-3 rounded-xl p-4 ${uiSurfaces.panel}`}>
-            <h3 className={`font-semibold ${uiSurfaces.titleText}`}>选择目录商品</h3>
+          <section className={`space-y-3 rounded-brand-lg p-4 ${uiSurfaces.panel}`}>
+            <h3 className={`font-medium ${uiSurfaces.titleText}`}>选择目录商品</h3>
             <AdminFilterBar
               value={search}
               onSearch={(search) => setQuery((previous) => ({ ...previous, search, page: 1 }))}
@@ -213,8 +213,8 @@ export function OwnReceiptModal({ onClose, onReceived }: OwnReceiptModalProps) {
             {selectedProduct && <div className={`rounded-lg p-3 ${uiSurfaces.toolbar}`}><p className={`font-medium ${uiSurfaces.titleText}`}>{selectedProduct.catalogNumber} · {selectedProduct.name}</p><p className={`text-sm ${uiSurfaces.textSecondary}`}>{selectedProduct.brand}</p></div>}
           </section>
           {selectedProduct && (
-            <section className={`space-y-4 rounded-xl p-4 ${uiSurfaces.panel}`}>
-              <h3 className={`font-semibold ${uiSurfaces.titleText}`}>入库信息</h3>
+            <section className={`space-y-4 rounded-brand-lg p-4 ${uiSurfaces.panel}`}>
+              <h3 className={`font-medium ${uiSurfaces.titleText}`}>入库信息</h3>
               {!hasCatalogDetail && <p role="alert" className={uiSurfaces.statusError}>目录商品缺少规格信息，请刷新后重试。</p>}
               {hasCatalogDetail && variants.length > 0 && <label className={`block text-sm ${uiSurfaces.textSecondary}`}>规格
                 <select aria-label="规格" value={variantId} onChange={(event) => { setVariantId(event.target.value); resetExpiredOverride(); }} className={`mt-1 ${inputClass}`}>

@@ -67,7 +67,7 @@ export default function PurchaseStartReview({ review, permissions, busy, request
   }
 
   return <section className={`space-y-3 tabular-nums ${workbenchCard}`} aria-label="本单采购启动条件">
-    <h3 className={`font-semibold ${uiSurfaces.titleText}`}>本单采购启动条件</h3>
+    <h3 className={`font-medium ${uiSurfaces.titleText}`}>本单采购启动条件</h3>
     {review.acceptance && <p className="text-sm">平台接单凭据 {review.acceptance.id} · {review.acceptance.actor}
       {' · '}{new Date(review.acceptance.at).toLocaleString('zh-CN')}</p>}
     {review.plan && <p className="text-sm">{modes[review.plan.mode]} · 约定预付 {money(review.plan.requiredPrepayCents)}
@@ -145,7 +145,7 @@ export default function PurchaseStartReview({ review, permissions, busy, request
         <button type="button" className={button} onClick={() => setAction(null)}>收起</button></div>
     </form>}
     {pending && <section aria-label="采购启动核对预览" className={`space-y-2 tabular-nums ${workbenchPreviewBox}`}>
-      <h4 className={`font-semibold ${uiSurfaces.titleText}`}>{actionLabels[pending.input.action]}</h4>
+      <h4 className={`font-medium ${uiSurfaces.titleText}`}>{actionLabels[pending.input.action]}</h4>
       <p>客户订单 {pending.preview.snapshot.orderId} · 应付 {money(pending.preview.snapshot.review.principal)}</p>
       <ul>{pending.preview.snapshot.review.orderTerms.lines.map(line =>
         <li key={line.id}>{line.name} · {line.catalogNumber} · {line.quantity} {line.unit} · 单价 {money(Math.round(line.unitPrice * 100))}</li>)}</ul>

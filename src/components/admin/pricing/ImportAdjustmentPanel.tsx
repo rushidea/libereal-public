@@ -22,7 +22,7 @@ function RowErrors({ rows }: { rows: PricingAdjustmentRowError[] }) {
   return (
     <div className="space-y-2">
       <div role="alert" className={pricingAlert}>
-        <h3 className="font-semibold">发现 {rows.length.toLocaleString('zh-CN')} 处表格错误</h3>
+        <h3 className="font-medium">发现 {rows.length.toLocaleString('zh-CN')} 处表格错误</h3>
         <p className="mt-1">请更正下列单元格后重新上传，或选择其他工作表。</p>
       </div>
       <div className={`overflow-x-auto ${pricingPanel}`}>
@@ -34,7 +34,7 @@ function RowErrors({ rows }: { rows: PricingAdjustmentRowError[] }) {
           </tr></thead>
           <tbody>{rows.slice((page - 1) * pageSize, page * pageSize).map((row, index) => (
             <tr key={index} className={`border-t ${uiSurfaces.border}`}>
-              <td className="whitespace-nowrap p-3 font-semibold tabular-nums">第 {row.row} 行</td>
+              <td className="whitespace-nowrap p-3 font-medium tabular-nums">第 {row.row} 行</td>
               <td className="p-3 font-medium">{row.physicalColumn ? `${row.physicalColumn} · ${row.column}` : row.column}</td>
               <td className="p-3 text-[var(--brand-color-error-text)]">{row.message}</td>
             </tr>
@@ -147,7 +147,7 @@ export function ImportAdjustmentPanel({ canWrite, canReadCostPrice, canEditCostP
       <section aria-label="上传调价表格" className={`space-y-4 p-4 sm:p-5 ${pricingPanel}`}>
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="space-y-1">
-            <h2 className={`flex items-center gap-2 text-lg font-semibold ${uiSurfaces.titleText}`}><FileSpreadsheet size={19} aria-hidden="true" />文件导入调价</h2>
+            <h2 className={`flex items-center gap-2 text-lg font-medium ${uiSurfaces.titleText}`}><FileSpreadsheet size={19} aria-hidden="true" />文件导入调价</h2>
             <p className={`text-sm ${uiSurfaces.textSecondary}`}>上传 XLSX 或 UTF-8 CSV（旧版 .xls 请先另存为 .xlsx）。货号使用文本格式，文件最大 5 MiB。</p>
           </div>
           <button type="button" className={pricingButton} disabled={downloading} onClick={() => void downloadTemplate()}>

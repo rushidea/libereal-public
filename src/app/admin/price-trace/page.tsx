@@ -301,7 +301,7 @@ function TraceMatchCard({ match, keyPrefix, copiedId, onCopyJson }: TraceMatchCa
 
   return (
     <article
-      className={`rounded-2xl border p-4 sm:p-5 ${uiSurfaces.border} ${uiSurfaces.panelStrong}`}
+      className={`rounded-brand-lg border p-4 sm:p-5 ${uiSurfaces.border} ${uiSurfaces.panelStrong}`}
     >
       <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[var(--brand-color-border-secondary)] pb-3">
         <div className="flex flex-wrap items-center gap-2">
@@ -331,7 +331,7 @@ function TraceMatchCard({ match, keyPrefix, copiedId, onCopyJson }: TraceMatchCa
       </div>
 
       <div className="mt-4 grid gap-4 md:grid-cols-2 lg:grid-cols-3">
-        <div className="rounded-xl bg-[var(--brand-color-bg-subtle)] p-3">
+        <div className="rounded-brand bg-[var(--brand-color-bg-subtle)] p-3">
           <p className={`text-xs font-medium ${uiSurfaces.textSecondary}`}>访问时账号快照</p>
           <dl className="mt-2 space-y-1 text-xs">
             <div className="flex justify-between gap-2">
@@ -355,7 +355,7 @@ function TraceMatchCard({ match, keyPrefix, copiedId, onCopyJson }: TraceMatchCa
           </dl>
         </div>
 
-        <div className="rounded-xl bg-[var(--brand-color-bg-subtle)] p-3">
+        <div className="rounded-brand bg-[var(--brand-color-bg-subtle)] p-3">
           <p className={`text-xs font-medium ${uiSurfaces.textSecondary}`}>当前账户档案状态</p>
           {match.currentUser ? (
             <dl className="mt-2 space-y-1 text-xs">
@@ -398,7 +398,7 @@ function TraceMatchCard({ match, keyPrefix, copiedId, onCopyJson }: TraceMatchCa
           )}
         </div>
 
-        <div className="rounded-xl bg-[var(--brand-color-bg-subtle)] p-3">
+        <div className="rounded-brand bg-[var(--brand-color-bg-subtle)] p-3">
           <p className={`text-xs font-medium ${uiSurfaces.textSecondary}`}>页面访问上下文</p>
           <dl className="mt-2 space-y-1 text-xs">
             <div className="flex justify-between gap-2">
@@ -426,7 +426,7 @@ function TraceMatchCard({ match, keyPrefix, copiedId, onCopyJson }: TraceMatchCa
         </div>
       </div>
 
-      <div className={`mt-4 rounded-xl border bg-[var(--brand-color-bg-subtle)] p-3.5 ${uiSurfaces.border}`}>
+      <div className={`mt-4 rounded-brand border bg-[var(--brand-color-bg-subtle)] p-3.5 ${uiSurfaces.border}`}>
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="space-y-1">
             <p className={`text-xs font-medium ${uiSurfaces.titleText}`}>
@@ -1107,13 +1107,13 @@ export default function AdminPriceTracePage() {
       />
 
       {overviewError && (
-        <div role="alert" className={`rounded-xl border p-4 text-sm ${ALERT_TONE_CLASSES.error}`}>
+        <div role="alert" className={`rounded-brand border p-4 text-sm ${ALERT_TONE_CLASSES.error}`}>
           {overviewError}
         </div>
       )}
 
       {overview && !overview.keyRingConfigured && (
-        <div role="alert" className={`rounded-xl border p-4 text-sm ${ALERT_TONE_CLASSES.warning}`}>
+        <div role="alert" className={`rounded-brand border p-4 text-sm ${ALERT_TONE_CLASSES.warning}`}>
           当前环境变量尚未配置有效签名密钥（<code className="font-mono">PRICE_TRACE_HMAC_KEY_V1</code>），台账签发、链校验与区块封存均处于安全阻断状态。
         </div>
       )}
@@ -1144,7 +1144,7 @@ export default function AdminPriceTracePage() {
           <div className="relative flex-1">
             <Search
               aria-hidden="true"
-              className={`pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 ${uiSurfaces.textQuaternary}`}
+              className={`pointer-events-none absolute left-3.5 top-1/2 h-4 w-4/2 ${uiSurfaces.textQuaternary}`}
             />
             <input
               type="text"
@@ -1152,7 +1152,7 @@ export default function AdminPriceTracePage() {
               onChange={(event) => setQuery(event.target.value)}
               placeholder="例如：9K2M4T8P（或输入模糊占位如 9K?M4T8P）"
               aria-label="8 位追溯编码或 6 位主批次码"
-              className={`min-h-11 w-full rounded-xl pl-10 pr-4 font-mono text-sm uppercase tracking-wider ${uiSurfaces.input} ${uiSurfaces.focusRing}`}
+              className={`min-h-11 w-full rounded-brand pl-10 pr-4 font-mono text-sm uppercase tracking-wider ${uiSurfaces.input} ${uiSurfaces.focusRing}`}
             />
           </div>
           <button
@@ -1173,7 +1173,7 @@ export default function AdminPriceTracePage() {
 
         {lookupResult && (
           <div className="mt-5 space-y-4">
-            <div className={`flex flex-wrap items-center gap-2 rounded-xl border px-3.5 py-2.5 text-xs ${uiSurfaces.border} ${'bg-[var(--brand-color-bg-subtle)]'}`}>
+            <div className={`flex flex-wrap items-center gap-2 rounded-brand border px-3.5 py-2.5 text-xs ${uiSurfaces.border} ${'bg-[var(--brand-color-bg-subtle)]'}`}>
               <span className={uiSurfaces.semantic.badge[LOOKUP_MODE_LABELS[lookupResult.mode].tone]}>
                 {LOOKUP_MODE_LABELS[lookupResult.mode].label}
               </span>
@@ -1191,7 +1191,7 @@ export default function AdminPriceTracePage() {
             </div>
 
             {lookupResult.matches.length === 0 ? (
-              <div className={`rounded-xl border border-dashed p-6 text-center text-sm ${uiSurfaces.border} ${uiSurfaces.textSecondary}`}>
+              <div className={`rounded-brand-lg border border-dashed p-6 text-center text-sm ${uiSurfaces.border} ${uiSurfaces.textSecondary}`}>
                 未在当前追踪台账中匹配到对应记录；请核对字符或先在下方「离线 2D 水印自动解码器」载入原图自动解码。
               </div>
             ) : (
@@ -1237,7 +1237,7 @@ export default function AdminPriceTracePage() {
           }}
           onDragLeave={() => setDraggingFile(false)}
           onDrop={handleDrop}
-          className={`flex flex-col items-center justify-center gap-3 rounded-2xl border-2 border-dashed p-6 text-center transition-colors ${
+          className={`flex flex-col items-center justify-center gap-3 rounded-brand-lg border-2 border-dashed p-6 text-center transition-colors ${
             draggingFile
               ? 'border-[var(--brand-color-primary)] bg-[var(--surface-active)]'
               : `${uiSurfaces.border} bg-[var(--brand-color-bg-subtle)]`
@@ -1276,7 +1276,7 @@ export default function AdminPriceTracePage() {
         {forensicDimensions && (
           <div className="mt-5 space-y-4">
             {/* Auto-decoder status, telemetry, candidate pills & inline ledger evidence */}
-            <div className={`rounded-2xl border p-4 ${uiSurfaces.border} bg-[var(--brand-color-bg-subtle)]`}>
+            <div className={`rounded-brand-lg border p-4 ${uiSurfaces.border} bg-[var(--brand-color-bg-subtle)]`}>
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex flex-wrap items-center gap-2">
                   <ScanSearch className="h-4 w-4 text-[var(--brand-color-primary)]" />
@@ -1400,7 +1400,7 @@ export default function AdminPriceTracePage() {
             </div>
 
             {/* Region / 4-corner Perspective Rectification Toolbar */}
-            <div className={`flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-[var(--brand-color-bg-subtle)] p-3.5 ${uiSurfaces.border}`}>
+            <div className={`flex flex-wrap items-center justify-between gap-3 rounded-brand border bg-[var(--brand-color-bg-subtle)] p-3.5 ${uiSurfaces.border}`}>
               <div role="group" aria-label="解码区域与透视校正模式" className="flex flex-wrap items-center gap-2">
                 {([
                   { id: 'auto', label: '整图自动' },
@@ -1480,7 +1480,7 @@ export default function AdminPriceTracePage() {
             </div>
 
             {/* Visual High-Pass Filters Toolbar */}
-            <div className={`flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-[var(--brand-color-bg-subtle)] p-3.5 ${uiSurfaces.border}`}>
+            <div className={`flex flex-wrap items-center justify-between gap-3 rounded-brand border bg-[var(--brand-color-bg-subtle)] p-3.5 ${uiSurfaces.border}`}>
               <div role="group" aria-label="局部高通可视通道" className="flex flex-wrap gap-2">
                 {([
                   { id: 'local-chroma', label: '局部高通 · 蓝黄差 (相机默认)' },
@@ -1582,7 +1582,7 @@ export default function AdminPriceTracePage() {
 
             <div className={`grid gap-4 ${forensicView === 'split' ? 'lg:grid-cols-2' : 'grid-cols-1'}`}>
               {forensicView === 'split' && (
-                <div className={`overflow-hidden rounded-xl border bg-[var(--brand-color-bg-subtle)] p-3 ${uiSurfaces.border}`}>
+                <div className={`overflow-hidden rounded-brand border bg-[var(--brand-color-bg-subtle)] p-3 ${uiSurfaces.border}`}>
                   <p className={`mb-2 text-xs font-medium ${uiSurfaces.textSecondary}`}>
                     {rectifiedActive ? '透视拉正后工作图像' : '原始上传图像'}
                     {regionTool === 'roi' ? '（拖拽框选局部区域）' : regionTool === 'perspective' ? '（依次点选 4 角）' : ''}
@@ -1606,7 +1606,7 @@ export default function AdminPriceTracePage() {
                 </div>
               )}
 
-              <div className={`overflow-hidden rounded-xl border bg-[var(--brand-color-bg-subtle)] p-3 ${uiSurfaces.border}`}>
+              <div className={`overflow-hidden rounded-brand border bg-[var(--brand-color-bg-subtle)] p-3 ${uiSurfaces.border}`}>
                 <p className={`mb-2 text-xs font-medium ${uiSurfaces.titleText}`}>
                   高通取证增强图（增益 {forensicGain}× · {visualMode}）
                 </p>
@@ -1658,7 +1658,7 @@ export default function AdminPriceTracePage() {
         </div>
 
         {verifyError && (
-          <div role="alert" className={`mt-4 rounded-xl border p-3.5 text-sm ${ALERT_TONE_CLASSES.error}`}>
+          <div role="alert" className={`mt-4 rounded-brand border p-3.5 text-sm ${ALERT_TONE_CLASSES.error}`}>
             {verifyError}
           </div>
         )}
@@ -1666,7 +1666,7 @@ export default function AdminPriceTracePage() {
         {sealFeedback && (
           <div
             role="status"
-            className={`mt-4 rounded-xl border p-3.5 text-sm ${ALERT_TONE_CLASSES[sealFeedback.tone]}`}
+            className={`mt-4 rounded-brand border p-3.5 text-sm ${ALERT_TONE_CLASSES[sealFeedback.tone]}`}
           >
             {sealFeedback.text}
           </div>
@@ -1674,7 +1674,7 @@ export default function AdminPriceTracePage() {
 
         {verifyReport && (
           <div
-            className={`mt-4 rounded-xl border p-4 text-sm ${
+            className={`mt-4 rounded-brand border p-4 text-sm ${
               verifyReport.intact ? ALERT_TONE_CLASSES.success : ALERT_TONE_CLASSES.error
             }`}
           >

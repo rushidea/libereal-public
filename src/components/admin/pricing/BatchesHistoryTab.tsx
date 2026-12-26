@@ -74,7 +74,7 @@ function BatchRow({ batch, canReadCostPrice, onOpen }: {
       <td className="px-3 py-4 sm:px-4">
         <button
           type="button"
-          className={`${uiSurfaces.textInteractive} ${uiSurfaces.textInteractiveHover} text-left font-semibold ${uiSurfaces.focusRing}`}
+          className={`${uiSurfaces.textInteractive} ${uiSurfaces.textInteractiveHover} text-left font-medium ${uiSurfaces.focusRing}`}
           onClick={() => onOpen(batch.id)}
           aria-label={`查看批次 ${batch.id}`}
         >
@@ -175,7 +175,7 @@ export function BatchesHistoryTab({
             <div className={`${pricingPanel} overflow-hidden`}>
               <div className={`flex flex-wrap items-center justify-between gap-3 border-b px-4 py-3 ${uiSurfaces.border}`}>
                 <div>
-                  <h2 className={`font-semibold ${uiSurfaces.titleText}`}>调价批次历史</h2>
+                  <h2 className={`font-medium ${uiSurfaces.titleText}`}>调价批次历史</h2>
                 </div>
                 <p className={`text-sm tabular-nums ${uiSurfaces.textSecondary}`}>共 {list.total.toLocaleString('zh-CN')} 个批次</p>
               </div>

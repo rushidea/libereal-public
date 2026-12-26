@@ -33,7 +33,7 @@ export type StatusActionKind = 'approve' | 'pending' | 'reject' | 'freeze' | 'un
 
 function Panel({ title, description, children }: { title: string; description?: string; children: ReactNode }) {
   return (
-    <section className={`space-y-3 rounded-xl p-4 ${uiSurfaces.panel}`}>
+    <section className={`space-y-3 rounded-brand-lg p-4 ${uiSurfaces.panel}`}>
       <h3 className={`text-sm font-medium ${uiSurfaces.titleText}`}>{title}</h3>
       {description && <p className={`text-xs leading-5 ${uiSurfaces.textSecondary}`}>{description}</p>}
       {children}
@@ -337,7 +337,7 @@ export function TierTab({
         )}
         {recalculation && (
           <div role="status" className={`space-y-1 ${uiSurfaces.statusInfo}`}>
-            <p className="font-semibold">本次重算 {userLabel(tierActions, recalculation.action)}（{recalculation.action}）</p>
+            <p className="font-medium">本次重算 {userLabel(tierActions, recalculation.action)}（{recalculation.action}）</p>
             <p>{recalculation.previousTier} → {recalculation.newTier} · 合格等级 {recalculation.qualifiedTier}{canReadSpend && <> · 24 月消费 {formatUserMoney(recalculation.spend24m)}</>}</p>
           </div>
         )}

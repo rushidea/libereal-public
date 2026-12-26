@@ -242,7 +242,7 @@ export function BatchDetailDrawer({
             <section aria-label="批次商品明细" className="space-y-3">
               <div className="flex flex-wrap items-end justify-between gap-2">
                 <div>
-                  <h3 className={`font-semibold ${uiSurfaces.titleText}`}>价格变更明细</h3>
+                  <h3 className={`font-medium ${uiSurfaces.titleText}`}>价格变更明细</h3>
                 </div>
               </div>
               <div className={`${pricingPanel} overflow-hidden`}>

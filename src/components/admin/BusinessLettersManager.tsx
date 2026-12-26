@@ -737,7 +737,7 @@ export default function BusinessLettersManager({
 
             <section className={`${uiSurfaces.panel} space-y-4 rounded-[var(--brand-border-radius-lg)] p-5`}>
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <h2 className={`font-semibold ${uiSurfaces.titleText}`}>可用信函模板</h2>
+                <h2 className={`font-medium ${uiSurfaces.titleText}`}>可用信函模板</h2>
                 {rights.canManage && (
                   <button type="button" className={buttonClass} onClick={() => setActiveTab('templates')}>
                     管理全部模板
@@ -778,7 +778,7 @@ export default function BusinessLettersManager({
 
             {rights.canSend && (
               <section className={`${uiSurfaces.panel} space-y-4 rounded-[var(--brand-border-radius-lg)] p-5`}>
-                <h2 className={`font-semibold ${uiSurfaces.titleText}`}>填写信函</h2>
+                <h2 className={`font-medium ${uiSurfaces.titleText}`}>填写信函</h2>
                 <form
                   className="grid gap-4 sm:grid-cols-2"
                   onSubmit={(event) => {
@@ -894,7 +894,7 @@ export default function BusinessLettersManager({
             {preview && snapshot && (
               <section className={`${uiSurfaces.panel} space-y-4 rounded-[var(--brand-border-radius-lg)] p-5`}>
                 <div className="flex flex-wrap justify-between gap-2">
-                  <h2 className={`font-semibold ${uiSurfaces.titleText}`}>发送前预览</h2>
+                  <h2 className={`font-medium ${uiSurfaces.titleText}`}>发送前预览</h2>
                   <span className={`text-sm ${uiSurfaces.textSecondary}`}>
                     {LETTER_STATUS_LABELS[preview.status] || preview.status}
                   </span>
@@ -1009,7 +1009,7 @@ export default function BusinessLettersManager({
         {activeTab === 'templates' && (
           <section className={`${uiSurfaces.panel} space-y-4 rounded-[var(--brand-border-radius-lg)] p-5`}>
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <h2 className={`font-semibold ${uiSurfaces.titleText}`}>信函模板</h2>
+              <h2 className={`font-medium ${uiSurfaces.titleText}`}>信函模板</h2>
               {rights.canManage && (
                 <div className="flex flex-wrap gap-2">
                   {LETTER_STARTERS.map((starter) => (

@@ -631,7 +631,7 @@ function OrderDetailContent({
           取消并归档
         </button>
       </div>
-      <span className={`text-sm font-semibold tabular-nums ${uiSurfaces.titleText}`}>
+      <span className={`text-sm font-medium tabular-nums ${uiSurfaces.titleText}`}>
         合计 {formatCurrency(displayedGrandTotal)}
       </span>
     </div>
@@ -824,7 +824,7 @@ function OrderDetailContent({
               {/* Recipient & address & payment */}
               <section className={`space-y-3 rounded-[var(--brand-border-radius-lg)] p-4 ${uiSurfaces.toolbar}`}>
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h3 className={`text-sm font-semibold ${uiSurfaces.titleText}`}>客户与收货信息</h3>
+              <h3 className={`text-sm font-medium ${uiSurfaces.titleText}`}>客户与收货信息</h3>
               {canWriteOrders && !archivedTab && !['completed', 'cancelled', 'closed'].includes(order.status) && !editingAddress && (
                 <button
                   type="button"
@@ -1049,7 +1049,7 @@ function OrderDetailContent({
                           : 'text-[var(--brand-color-warning-text)]'
                         : 'text-[var(--brand-color-success-text)]'
                     }`} />
-                    <h3 className="text-sm font-semibold text-[var(--brand-color-text)]">
+                    <h3 className="text-sm font-medium text-[var(--brand-color-text)]">
                       {detailCreditReview.needsReview
                         ? detailCreditReview.suspended
                           ? '授信账户不可用，暂不能按账期接单'
@@ -1087,29 +1087,29 @@ function OrderDetailContent({
               <div className="grid grid-cols-2 gap-2 rounded-lg border border-[var(--brand-color-border-secondary)] bg-[var(--brand-color-bg-container)] p-2.5 text-xs tabular-nums sm:grid-cols-3 lg:grid-cols-6">
                 <div>
                   <div className="text-[var(--brand-color-text-secondary)]">客户等级 / 默认</div>
-                  <div className="mt-0.5 font-semibold text-[var(--brand-color-text)]">
+                  <div className="mt-0.5 font-medium text-[var(--brand-color-text)]">
                     {detailCreditReview.tier || '—'} · {formatCurrency(detailCreditReview.summary.tierDefaultLimit)}
                   </div>
                 </div>
                 <div>
                   <div className="text-[var(--brand-color-text-secondary)]">当前生效总额度</div>
-                  <div className="mt-0.5 font-semibold text-[var(--brand-color-text)]">{formatCurrency(detailCreditReview.summary.effectiveLimit)}</div>
+                  <div className="mt-0.5 font-medium text-[var(--brand-color-text)]">{formatCurrency(detailCreditReview.summary.effectiveLimit)}</div>
                 </div>
                 <div>
                   <div className="text-[var(--brand-color-text-secondary)]">已用额度</div>
-                  <div className="mt-0.5 font-semibold text-[var(--brand-color-text)]">{formatCurrency(detailCreditReview.summary.usedAmount)}</div>
+                  <div className="mt-0.5 font-medium text-[var(--brand-color-text)]">{formatCurrency(detailCreditReview.summary.usedAmount)}</div>
                 </div>
                 <div>
                   <div className="text-[var(--brand-color-text-secondary)]">当前可用额度</div>
-                  <div className="mt-0.5 font-semibold text-[var(--brand-color-text)]">{formatCurrency(detailCreditReview.summary.availableAmount)}</div>
+                  <div className="mt-0.5 font-medium text-[var(--brand-color-text)]">{formatCurrency(detailCreditReview.summary.availableAmount)}</div>
                 </div>
                 <div>
                   <div className="text-[var(--brand-color-text-secondary)]">本单金额</div>
-                  <div className="mt-0.5 font-semibold text-[var(--brand-color-text)]">{formatCurrency(detailCreditReview.orderTotal)}</div>
+                  <div className="mt-0.5 font-medium text-[var(--brand-color-text)]">{formatCurrency(detailCreditReview.orderTotal)}</div>
                 </div>
                 <div>
                   <div className="text-[var(--brand-color-text-secondary)]">{detailCreditReview.shortfall > 0 ? '授信缺口' : '审核结果'}</div>
-                  <div className={`mt-0.5 font-semibold ${detailCreditReview.shortfall > 0 ? 'text-[var(--brand-color-warning-text)]' : 'text-[var(--brand-color-success-text)]'}`}>
+                  <div className={`mt-0.5 font-medium ${detailCreditReview.shortfall > 0 ? 'text-[var(--brand-color-warning-text)]' : 'text-[var(--brand-color-success-text)]'}`}>
                     {detailCreditReview.shortfall > 0 ? `超额 ${formatCurrency(detailCreditReview.shortfall)}` : '额度充足'}
                   </div>
                 </div>
@@ -1346,7 +1346,7 @@ function OrderDetailContent({
           <section className="space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
-                <h3 className={`text-sm font-semibold ${uiSurfaces.titleText}`}>订单商品明细</h3>
+                <h3 className={`text-sm font-medium ${uiSurfaces.titleText}`}>订单商品明细</h3>
                 {unsavedItems && (
                   <span className={uiSurfaces.badgeWarning}>
                     有未保存修改
@@ -1519,7 +1519,7 @@ function OrderDetailContent({
           {/* Fee adjustments & accurate amount breakdown */}
           <section className={`space-y-3 rounded-[var(--brand-border-radius-lg)] p-4 ${uiSurfaces.toolbar}`}>
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h3 className={`text-sm font-semibold ${uiSurfaces.titleText}`}>费用构成与金额调整</h3>
+              <h3 className={`text-sm font-medium ${uiSurfaces.titleText}`}>费用构成与金额调整</h3>
               {canAdjustAmount && !archivedTab && !['completed', 'cancelled', 'closed'].includes(order.status) && !(normalizeOrderPaymentMethod(order.paymentMethod) === 'alipay' && order.paidAt) && (
                 <button
                   type="button"
@@ -1576,7 +1576,7 @@ function OrderDetailContent({
                     : `-${formatCurrency(pointsDiscount)}`}</dd>
                 </div>
               )}
-              <div className="flex justify-between border-t border-[var(--border-subtle)] pt-2 text-base font-semibold">
+              <div className="flex justify-between border-t border-[var(--border-subtle)] pt-2 text-base font-medium">
                 <dt className="text-[var(--text-title)]">订单总计</dt>
                 <dd className="text-[var(--text-interactive)]">{formatCurrency(displayedGrandTotal)}</dd>
               </div>
@@ -1758,14 +1758,14 @@ function MerchantOrderApproval({
   const payment = formatOrderPaymentMethod(snapshot.paymentMethod ?? '') || '付款方式待确认';
   return (
     <section aria-label="订单确认明细" className="space-y-2 rounded-lg border border-[var(--focus-ring)] bg-[var(--surface-panel)] p-4 text-sm text-[var(--text-title)]">
-      <p className="font-semibold">{title} · 订单 {snapshot.orderId}</p>
+      <p className="font-medium">{title} · 订单 {snapshot.orderId}</p>
       <p>客户 {snapshot.customerEmail}{snapshot.organizationId && ` · 组织 ${snapshot.organizationId}`}</p>
       <p>收款方 {snapshot.payee} · {payment}</p>
       {snapshot.paidAt && <p>已付款 {new Date(snapshot.paidAt).toLocaleString('zh-CN')}</p>}
       {snapshot.alipay && <p>支付宝 {formatCurrency(snapshot.alipay.amount)} · {snapshot.alipay.tradeNo || snapshot.alipay.outTradeNo}</p>}
       {snapshot.credit && (
         <p>
-          {snapshot.credit.debtorId && `授信客户 ${snapshot.credit.debtorId} · `}
+          {snapshot.credit.debtorId && `授信客户 ${snapshot.credit.debtorId} ·`}
           {snapshot.credit.paymentTermDays != null && `账期 ${snapshot.credit.paymentTermDays} 天`}
           {snapshot.credit.availableAmount != null && ` · 可用授信 ${formatCurrency(snapshot.credit.availableAmount)}`}
           {snapshot.credit.status && ` · ${CREDIT_STATUS_LABELS[snapshot.credit.status] || snapshot.credit.status}`}
@@ -1788,7 +1788,7 @@ function MerchantOrderApproval({
       <p>商品金额 {formatCurrency(snapshot.subtotal)}</p>
       {snapshot.adjustments.map((row) => <p key={row.id}>{row.label} {formatCurrency(row.amount)}</p>)}
       {snapshot.pointsDiscount > 0 && <p>积分抵扣 {formatCurrency(snapshot.pointsDiscount)}</p>}
-      <p className="font-semibold">订单合计 {formatCurrency(snapshot.total)}</p>
+      <p className="font-medium">订单合计 {formatCurrency(snapshot.total)}</p>
       {stale && <p role="alert" className="text-[var(--brand-color-warning-text)]">订单明细已更新，请关闭后重新核对。</p>}
       <div className="flex flex-wrap gap-2">
         <button type="button" disabled={stale || submitting || disabled} onClick={onConfirm}

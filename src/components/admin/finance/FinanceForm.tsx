@@ -170,7 +170,7 @@ export default function FinanceForm({ view, action, initialPlanId, busy, onPrevi
       await onPreview({ orderId: view.orderId, version: view.version, requestId: crypto.randomUUID(), action, data });
     } catch (error) { onError(error instanceof Error ? error.message : '请核对填写内容'); }
   }}>
-    <h3 className={`font-semibold ${uiSurfaces.titleText}`}>{actionLabels[action]}</h3>
+    <h3 className={`font-medium ${uiSurfaces.titleText}`}>{actionLabels[action]}</h3>
     <fieldset className="grid gap-3 sm:grid-cols-2" disabled={busy}>
       {action === 'verify_receivable_principal' && <>
         <Amount name="amountCents" label="原凭证记载的应收金额"/>

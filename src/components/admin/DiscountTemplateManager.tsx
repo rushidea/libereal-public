@@ -797,7 +797,7 @@ export default function DiscountTemplateManager() {
                 <Tag className="h-4 w-4" aria-hidden="true" />
               </span>
               <div>
-                <h2 className={`text-base font-semibold ${uiSurfaces.titleText}`}>折扣模板库</h2>
+                <h2 className={`text-base font-medium ${uiSurfaces.titleText}`}>折扣模板库</h2>
                 <p className={`text-xs tabular-nums ${uiSurfaces.textSecondary}`}>
                   共 {templates.length} 个模板（当前显示 {filteredTemplates.length} 个）
                 </p>
@@ -826,7 +826,7 @@ export default function DiscountTemplateManager() {
                   >
                     <div className="min-w-0 flex-1 space-y-1">
                       <div className="flex flex-wrap items-center gap-2">
-                        <span className={`truncate text-sm font-semibold ${uiSurfaces.titleText}`}>{t.name}</span>
+                        <span className={`truncate text-sm font-medium ${uiSurfaces.titleText}`}>{t.name}</span>
                         {fold !== '—' && (
                           <span className={`tabular-nums ${uiSurfaces.badgeSuccess}`}>统一 {fold}</span>
                         )}

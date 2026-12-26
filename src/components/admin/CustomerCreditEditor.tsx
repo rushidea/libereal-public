@@ -141,7 +141,7 @@ function CreditEditorForm({
     <div className="min-w-0 space-y-3 rounded-lg border border-[var(--brand-color-border)] bg-[var(--brand-color-bg-container)] p-3 sm:p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="min-w-0">
-          <h4 className="text-sm font-semibold text-[var(--brand-color-text)]">
+          <h4 className="text-sm font-medium text-[var(--brand-color-text)]">
             授信额度与账期调整{userName ? ` · ${userName}` : ''}
           </h4>
           <p className="text-xs text-[var(--brand-color-text-secondary)]">
@@ -163,25 +163,25 @@ function CreditEditorForm({
       <div className="grid min-w-0 grid-cols-2 gap-2 rounded-lg border border-[var(--brand-color-border-secondary)] bg-[var(--brand-color-bg-subtle)] p-2.5 text-xs tabular-nums sm:grid-cols-5">
         <div>
           <div className="text-[var(--brand-color-text-secondary)]">等级默认</div>
-          <div className="mt-0.5 font-semibold text-[var(--brand-color-text)]">{formatCurrency(summary.tierDefaultLimit)}</div>
+          <div className="mt-0.5 font-medium text-[var(--brand-color-text)]">{formatCurrency(summary.tierDefaultLimit)}</div>
         </div>
         <div>
           <div className="text-[var(--brand-color-text-secondary)]">当前生效总额度</div>
-          <div className="mt-0.5 font-semibold text-[var(--brand-color-text)]">{formatCurrency(summary.effectiveLimit)}</div>
+          <div className="mt-0.5 font-medium text-[var(--brand-color-text)]">{formatCurrency(summary.effectiveLimit)}</div>
         </div>
         <div>
           <div className="text-[var(--brand-color-text-secondary)]">已用额度</div>
-          <div className="mt-0.5 font-semibold text-[var(--brand-color-text)]">{formatCurrency(summary.usedAmount)}</div>
+          <div className="mt-0.5 font-medium text-[var(--brand-color-text)]">{formatCurrency(summary.usedAmount)}</div>
         </div>
         <div>
           <div className="text-[var(--brand-color-text-secondary)]">当前可用</div>
-          <div className={`mt-0.5 font-semibold ${summary.availableAmount <= 0 ? 'text-[var(--brand-color-warning-text)]' : 'text-[var(--brand-color-success-text)]'}`}>
+          <div className={`mt-0.5 font-medium ${summary.availableAmount <= 0 ? 'text-[var(--brand-color-warning-text)]' : 'text-[var(--brand-color-success-text)]'}`}>
             {formatCurrency(summary.availableAmount)}
           </div>
         </div>
         <div>
           <div className="text-[var(--brand-color-text-secondary)]">保存后预计生效</div>
-          <div className={`mt-0.5 font-semibold ${uiSurfaces.textInteractive}`}>{formatCurrency(previewLimit)}</div>
+          <div className={`mt-0.5 font-medium ${uiSurfaces.textInteractive}`}>{formatCurrency(previewLimit)}</div>
         </div>
       </div>
 

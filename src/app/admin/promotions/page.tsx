@@ -1150,7 +1150,7 @@ export default function PromotionsPage() {
                 return (
                   <div key={choiceKey(binding)} className={`flex items-center justify-between gap-3 border-b py-2 text-sm ${uiSurfaces.border}`}>
                     <span className="min-w-0 break-words">
-                      {!legacy && `商品组 ${groupOrder} · `}
+                      {!legacy && `商品组 ${groupOrder} ·`}
                       {binding.label}
                     </span>
                     <button
