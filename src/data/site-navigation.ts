@@ -4,6 +4,8 @@ import { researchTrendNavigation } from './research-trends-navigation';
 import { scenesNavGroups } from './scenes-navigation';
 import { PROTOCOL_DISCIPLINE_GROUPS } from './protocol-taxonomy';
 import { BUFFER_CATEGORY_ORDER } from './buffer-categories';
+import { CALCULATOR_NAV_GROUPS, type CalculatorNavGroupId } from './calculator-navigation';
+import { experimentFaqCategories } from './experiment-faqs';
 import { getUniquePublicTools, groupPublicTools, type ToolGroupId } from '@/lib/public-tools';
 
 export type SiteNavigationAction = 'quick-order';
@@ -145,11 +147,31 @@ const publicToolCategoryLinks: SiteNavigationLink[] = groupPublicTools(getUnique
   })),
 }));
 
+const CALCULATOR_GROUP_ICON: Record<CalculatorNavGroupId, SiteNavigationIcon> = {
+  solution: 'flask',
+  molecular: 'dna',
+  protein: 'atom',
+  cell: 'microscope',
+  bench: 'table',
+};
+
+const calculatorCategoryLinks: SiteNavigationLink[] = CALCULATOR_NAV_GROUPS.map((group) => ({
+  id: `calc-group-${group.id}`,
+  label: group.label,
+  children: group.items.map((item) => ({
+    id: `calc-tool-${item.type}`,
+    label: item.name,
+    href: item.href,
+    icon: CALCULATOR_GROUP_ICON[group.id],
+  })),
+}));
+
 const researchToolLinks: SiteNavigationLink[] = [
   {
     id: 'calculators',
     label: '计算工具',
     href: '/research-tools/calculators',
+    children: calculatorCategoryLinks,
   },
   {
     id: 'spectra',
@@ -215,35 +237,34 @@ const academicLinks: SiteNavigationLink[] = [
   {
     id: 'journals',
     label: '期刊论文',
-    href: '/discoveries?tab=journals',
+    href: '/academic-support/journals',
     children: [
-      { id: 'journal-jbr', label: 'Journal of Biomedical Research', href: '/discoveries?tab=journals&journal=jbr' },
-      { id: 'journal-cmi', label: 'Cellular & Molecular Immunology', href: '/discoveries?tab=journals&journal=cmi' },
-      { id: 'journal-cjnm', label: 'Chinese Journal of Natural Medicines', href: '/discoveries?tab=journals&journal=cjnm' },
+      { id: 'journal-jbr', label: 'Journal of Biomedical Research', href: '/academic-support/journals?journal=jbr' },
+      { id: 'journal-cmi', label: 'Cellular & Molecular Immunology', href: '/academic-support/journals?journal=cmi' },
+      { id: 'journal-cjnm', label: 'Chinese Journal of Natural Medicines', href: '/academic-support/journals?journal=cjnm' },
     ],
   },
   {
     id: 'wechat-articles',
     label: '服务号文章',
-    href: '/discoveries',
-    children: [
-      { id: 'wechat-archive', label: '文章归档', href: '/discoveries/articles' },
-    ],
+    href: '/academic-support/articles',
   },
   {
     id: 'faqs',
     label: '常见问题',
     href: '/faq',
-    children: [
-      { id: 'help-center', label: '帮助与采购支持', href: '/help' },
-    ],
+    children: experimentFaqCategories.map((category) => ({
+      id: `faq-${category.id}`,
+      label: category.name,
+      href: `/faq#faq-${category.id}`,
+    })),
   },
   {
     id: 'technical-support',
-    label: '技术支持',
-    href: '/contact',
+    label: '帮助与支持',
+    href: '/help',
     children: [
-      { id: 'support-center', label: '帮助与支持', href: '/help' },
+      { id: 'contact-advisor', label: '联系技术顾问', href: '/contact' },
     ],
   },
 ];

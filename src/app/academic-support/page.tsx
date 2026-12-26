@@ -20,26 +20,20 @@ const ACADEMIC_SUPPORT_GROUPS: SiteOverviewGroup[] = [
       {
         id: 'research-trends',
         label: '研究热点专题',
-        description: '48 个生命科学前沿方向方法学与关联工具综述',
+        description: '生命科学前沿方向方法学与关联工具综述',
         href: '/research/trends',
       },
       {
         id: 'journals',
         label: '期刊论文速递',
         description: 'JBR、CMI、CJNM 等期刊精选论文速读',
-        href: '/discoveries?tab=journals',
+        href: '/academic-support/journals',
       },
       {
-        id: 'discoveries',
+        id: 'articles',
         label: '服务号科普文章',
         description: '实验室选型经验、避坑指南与技术专栏',
-        href: '/discoveries',
-      },
-      {
-        id: 'articles-archive',
-        label: '全部文章归档',
-        description: '按时间与主题浏览历史技术文章',
-        href: '/discoveries/articles',
+        href: '/academic-support/articles',
       },
     ],
   },
@@ -77,6 +71,11 @@ export default function AcademicSupportPage() {
         navigationId="academic-support"
         title="学术支持"
         subtitle="前沿研究热点综述、期刊论文速递、科普文章与实验技术答疑"
+        heroMedia={{
+          eyebrow: 'LIBEREAL 学术支持',
+          imageSrc: '/images/home/resource-methods.webp',
+          imageAlt: '查阅科研文献与学术资料',
+        }}
         groups={ACADEMIC_SUPPORT_GROUPS}
       />
       <SiteFooter />

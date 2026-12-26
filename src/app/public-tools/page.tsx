@@ -1,7 +1,5 @@
 import { Suspense } from 'react';
 import type { Metadata } from 'next';
-import Link from 'next/link';
-import { ArrowRight, Compass, Library } from 'lucide-react';
 import AdaptiveHeaderWithProductSearch from '@/components/AdaptiveHeaderWithProductSearch';
 import Breadcrumb from '@/components/Breadcrumb';
 import MobileBottomNav from '@/components/mobile/MobileBottomNav';
@@ -27,11 +25,11 @@ export default function PublicToolsPage() {
           items={[
             { label: '首页', href: '/' },
             { label: '研究工具', href: '/research-tools' },
-            { label: '公共分析工具' },
+            { label: '公共工具与分析软件' },
           ]}
         />
 
-        <header className="mb-6 flex flex-col gap-5 border-b border-[var(--brand-color-border)] pb-6 lg:flex-row lg:items-end lg:justify-between">
+        <header className="mb-6 border-b border-[var(--brand-color-border)] pb-6">
           <div className="min-w-0">
             <p className={`text-[length:var(--type-meta)] font-medium ${uiSurfaces.textInteractive}`}>
               研究工具导航
@@ -44,24 +42,6 @@ export default function PublicToolsPage() {
             <p className={`mt-2.5 max-w-2xl text-[length:var(--type-body)] leading-relaxed ${uiSurfaces.textSecondary}`}>
               覆盖抗体验证、分子与序列分析、生信数据库、实验图像量化与文献管理等常用免费或开源工具。
             </p>
-          </div>
-
-          <div className="flex flex-wrap gap-2.5">
-            <Link
-              href="/scenes"
-              className={`inline-flex min-h-[44px] items-center gap-2 rounded-brand px-4 text-[length:var(--type-button)] font-medium ${uiSurfaces.buttonSecondary} ${uiSurfaces.focusRing}`}
-            >
-              <Compass className="h-4 w-4" aria-hidden="true" />
-              实验场景
-              <ArrowRight className="h-4 w-4" aria-hidden="true" />
-            </Link>
-            <Link
-              href="/protocols"
-              className={`inline-flex min-h-[44px] items-center gap-2 rounded-brand px-4 text-[length:var(--type-button)] font-medium ${uiSurfaces.buttonSecondary} ${uiSurfaces.focusRing}`}
-            >
-              <Library className="h-4 w-4" aria-hidden="true" />
-              标准实验方法
-            </Link>
           </div>
         </header>
 

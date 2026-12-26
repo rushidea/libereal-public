@@ -50,7 +50,8 @@ export default async function ProtocolDetailLayout({ children, params }: LayoutP
       <JsonLd
         data={buildBreadcrumbListJsonLd([
           { name: '首页', path: '/' },
-          { name: '实验方案库', path: '/protocols' },
+          { name: '资源中心', path: '/resources' },
+          { name: '标准实验方法', path: '/protocols' },
           { name: protocol.title, path: `/protocols/${protocol.id}` },
         ])}
       />

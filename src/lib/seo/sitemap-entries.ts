@@ -165,7 +165,7 @@ export async function buildPagesSitemapEntries(): Promise<SitemapUrlEntry[]> {
 
   for (const article of articles) {
     entries.push({
-      loc: canonicalSiteUrl(`/discoveries/${article.slug}`),
+      loc: canonicalSiteUrl(`/academic-support/articles/${article.slug}`),
       lastModified: article.publishedDate ?? article.date,
     });
   }

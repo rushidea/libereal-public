@@ -19,9 +19,9 @@ export const metadata: Metadata = buildSeoPageMetadata({
 
 const SELF_SERVICE_LINKS = [
   {
-    href: '/support',
-    title: '实验与支持',
-    desc: '实验方案、缓冲液配方与光谱工具',
+    href: '/research-tools',
+    title: '研究工具',
+    desc: '实验计算器、荧光光谱、CD 分子与公共分析软件',
   },
   {
     href: '/help',

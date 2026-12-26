@@ -107,7 +107,7 @@ export default function ProtocolDetailPage() {
               href="/protocols"
               className={`${uiSurfaces.buttonPrimary} hover:bg-[var(--brand-color-primary-active)]! ${uiSurfaces.focusRing}`}
             >
-              返回实验方案库
+              返回标准实验方法
             </Link>
           </div>
         </div>
@@ -157,7 +157,8 @@ export default function ProtocolDetailPage() {
             <Breadcrumb
               items={[
                 { label: '首页', href: '/' },
-                { label: '实验方案库', href: backHref },
+                { label: '资源中心', href: '/resources' },
+                { label: '标准实验方法', href: backHref },
                 { label: protocol.title },
               ]}
             />

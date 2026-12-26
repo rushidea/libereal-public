@@ -29,7 +29,13 @@ export default function HelpPage() {
       <JsonLd data={buildFaqPageJsonLd(helpFaqs)} />
       <AdaptiveHeader />
       <main className="mx-auto w-full max-w-6xl flex-1 px-4 pb-24 pt-4 sm:px-6 lg:pb-12">
-        <Breadcrumb items={[{ label: '首页', href: '/' }, { label: '帮助与支持' }]} />
+        <Breadcrumb
+          items={[
+            { label: '首页', href: '/' },
+            { label: '学术支持', href: '/academic-support' },
+            { label: '帮助与支持' },
+          ]}
+        />
 
         <header className="mb-6 border-b border-[var(--brand-color-border)] pb-4 pt-1">
           <h1 className="libereal-heading-balance text-[length:var(--type-display-mobile)] font-medium leading-[1.15] tracking-[-0.03em] text-[var(--brand-color-text)] sm:text-[length:var(--type-display)]">

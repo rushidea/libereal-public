@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { BUFFER_CATEGORY_ORDER } from '@/data/buffer-categories';
+import { CALCULATOR_NAV_GROUPS } from '@/data/calculator-navigation';
 import { PROTOCOL_DISCIPLINE_GROUPS } from '@/data/protocol-taxonomy';
+import { CALCULATOR_GROUPS, calculators } from '@/components/calculators/CalculatorSelector';
 import { mobileSiteNavigation, siteNavigation } from '@/data/site-navigation';
 import { getUniquePublicTools, groupPublicTools } from '@/lib/public-tools';
 import { getToolFaviconSrc } from '@/lib/tool-favicon';
@@ -50,7 +52,12 @@ describe('site navigation', () => {
     const resources = siteNavigation.find((item) => item.id === 'resources');
     const academicSupport = siteNavigation.find((item) => item.id === 'academic-support');
 
-    expect(researchTools?.groups[0]?.links.filter((link) => link.id !== 'public-tools').every((link) => !link.children?.length)).toBe(true);
+    expect(
+      researchTools?.groups[0]?.links
+        .filter((link) => link.id !== 'public-tools' && link.id !== 'calculators')
+        .every((link) => !link.children?.length),
+    ).toBe(true);
+    expect(researchTools?.groups[0]?.links.find((link) => link.id === 'calculators')?.children?.every((link) => link.children?.length)).toBe(true);
     expect(researchTools?.groups[0]?.links.find((link) => link.id === 'public-tools')?.children?.every((link) => link.children?.length)).toBe(true);
     expect(resources?.groups[0]?.links.find((link) => link.id === 'scenes')?.children?.length).toBeGreaterThan(8);
     expect(resources?.groups[0]?.links.find((link) => link.id === 'protocol-library')?.children).toEqual(
@@ -70,11 +77,50 @@ describe('site navigation', () => {
       })),
     );
     expect(resources?.groups[0]?.links.filter((link) => link.label === '实验方案库')).toHaveLength(0);
-    expect(academicSupport?.groups[0]?.links.every((link) => link.children?.length)).toBe(true);
+    expect(
+      academicSupport?.groups[0]?.links
+        .filter((link) => link.id !== 'wechat-articles')
+        .every((link) => link.children?.length),
+    ).toBe(true);
     expect(researchTools?.groups[0]?.links.find((link) => link.id === 'calculators')?.href)
       .toBe('/research-tools/calculators');
     expect(academicSupport?.groups[0]?.links.find((link) => link.id === 'journals')?.children?.[0]?.href)
-      .toBe('/discoveries?tab=journals&journal=jbr');
+      .toBe('/academic-support/journals?journal=jbr');
+    expect(academicSupport?.groups[0]?.links.find((link) => link.id === 'wechat-articles')?.href)
+      .toBe('/academic-support/articles');
+
+    const academicHrefs: string[] = [];
+    const collectHrefs = (links: typeof siteNavigation[number]['groups'][number]['links']) => {
+      for (const link of links) {
+        if (link.href) academicHrefs.push(link.href);
+        collectHrefs(link.children ?? []);
+      }
+    };
+    collectHrefs(academicSupport?.groups[0]?.links ?? []);
+    expect(academicHrefs.some((href) => href.startsWith('/discoveries'))).toBe(false);
+    expect(academicHrefs.filter((href) => href === '/help')).toHaveLength(1);
+  });
+
+  it('keeps calculator navigation groups synced with CalculatorSelector', () => {
+    const calcNav = siteNavigation
+      .find((item) => item.id === 'research-tools')
+      ?.groups[0]?.links.find((link) => link.id === 'calculators');
+    const navGroups = calcNav?.children ?? [];
+    const navItems = navGroups.flatMap((group) => group.children ?? []);
+
+    expect(CALCULATOR_NAV_GROUPS.map((g) => [g.id, g.label])).toEqual(
+      CALCULATOR_GROUPS.map((g) => [g.id, g.label]),
+    );
+    expect(navGroups.map((group) => group.label)).toEqual(CALCULATOR_GROUPS.map((g) => g.label));
+    expect(navItems).toHaveLength(calculators.length);
+    expect(navItems.map((item) => [item.id, item.label, item.href])).toEqual(
+      calculators.map((calc) => [
+        `calc-tool-${calc.type}`,
+        calc.name,
+        `/research-tools/calculators?calculator=${calc.type}`,
+      ]),
+    );
+    expect(navItems.every((item) => Boolean(item.icon))).toBe(true);
   });
 
   it('keeps public tools at three levels synced with homepage resource groups and local favicons', () => {

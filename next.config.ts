@@ -41,6 +41,16 @@ const nextConfig: NextConfig = {
         destination: 'https://libereal.cn/:path*',
         permanent: true,
       },
+      {
+        source: '/discoveries/articles',
+        destination: '/academic-support/articles',
+        statusCode: 301,
+      },
+      {
+        source: '/discoveries/:slug',
+        destination: '/academic-support/articles/:slug',
+        statusCode: 301,
+      },
     ];
   },
   // 关闭 dev 浮层 (右下角 ⚡ 图标) — 已知在 Mac WebKit/Edge + Turbopack 模式下会拦截 input keydown
@@ -140,8 +150,7 @@ const nextConfig: NextConfig = {
           '/protocols/:path((?!user(?:/|$)|buffers/user(?:/|$)).+)',
           '/scenes',
           '/scenes/:path*',
-          '/discoveries',
-          '/discoveries/:path*',
+          '/academic-support/:path*',
           '/research/trends',
           '/research/trends/:path((?!trac-engineering-components(?:/|$)).+)',
           '/brands',

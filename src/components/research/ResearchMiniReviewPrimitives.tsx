@@ -37,6 +37,10 @@ export function MiniReviewBreadcrumb({
         <li><Link href="/" className={miniReviewStyles.link}>首页</Link></li>
         <li className="flex items-center gap-2">
           <span aria-hidden="true">/</span>
+          <Link href="/academic-support" className={miniReviewStyles.link}>学术支持</Link>
+        </li>
+        <li className="flex items-center gap-2">
+          <span aria-hidden="true">/</span>
           <Link href="/research/trends" className={miniReviewStyles.link}>研究热点</Link>
         </li>
         {[groupLabel, sectionLabel].map((label) => (

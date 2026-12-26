@@ -6,11 +6,11 @@ import {
   ArrowRight,
   BookOpen,
   Compass,
+  FlaskConical,
   Library,
   PackageCheck,
   Route,
   Search,
-  Wrench,
   X,
 } from 'lucide-react';
 import HomeSectionHeader from '@/components/home/HomeSectionHeader';
@@ -44,8 +44,8 @@ type ScenesDirectoryExplorerProps = {
 };
 
 const quickLinks = [
+  { label: '标准实验方法', href: '/protocols', icon: Library },
   { label: '研究工具', href: '/research-tools', icon: BookOpen },
-  { label: '实验方案', href: '/protocols', icon: Library },
   { label: '产品目录', href: '/products/catalog', icon: Search },
 ] as const;
 
@@ -161,14 +161,14 @@ export default function ScenesDirectoryExplorer({
             </a>
 
             <Link
-              href="/public-tools"
+              href="/protocols?tab=buffers"
               className={`group flex min-h-[48px] items-center gap-2.5 rounded-brand border border-[var(--surface-border)] bg-[var(--surface-muted)] px-3.5 py-2.5 transition-colors hover:border-[var(--brand-color-primary-border-hover)] hover:bg-[var(--surface-hover)] ${uiSurfaces.focusRing}`}
             >
               <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-brand-sm bg-[var(--surface-panel)] text-[var(--brand-color-text-interactive)]">
-                <Wrench className="h-4 w-4" aria-hidden="true" />
+                <FlaskConical className="h-4 w-4" aria-hidden="true" />
               </span>
               <span className={`min-w-0 text-[length:var(--type-card-button)] font-medium ${uiSurfaces.titleText}`}>
-                公共工具
+                缓冲液配制
               </span>
             </Link>
 

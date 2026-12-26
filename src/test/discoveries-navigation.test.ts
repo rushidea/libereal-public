@@ -1,21 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { discoveriesNavItems, discoveriesNavOverview } from '@/data/discoveries';
 import { researchTrendNavigation, researchTrendTopics } from '@/data/research-trends-navigation';
 
-describe('discoveries navigation', () => {
-  it('keeps the overview and discovery menu structure available', () => {
-    expect(discoveriesNavOverview.href).toBe('/discoveries');
-    expect(discoveriesNavItems.map((item) => item.id)).toEqual(['articles', 'journals', 'trends']);
-    expect(discoveriesNavItems.every((item) => item.label)).toBe(true);
-    expect(discoveriesNavOverview).not.toHaveProperty('description');
-    expect(discoveriesNavItems.every((item) => !('description' in item))).toBe(true);
-    expect(discoveriesNavItems[0].href).toBe('/discoveries');
-    expect(discoveriesNavItems[1].href).toBe('/discoveries?tab=journals');
-    expect(discoveriesNavItems[2]).toMatchObject({ id: 'trends', label: '研究热点' });
-    expect(discoveriesNavItems[2]).not.toHaveProperty('href');
-    expect(discoveriesNavItems[2].groups).toBe(researchTrendNavigation);
-  });
-
+describe('research trends navigation', () => {
   it('organizes all 48 topics into a three-level navigation tree', () => {
     const sections = researchTrendNavigation.flatMap((group) => group.sections);
     const topics = sections.flatMap((section) => section.topics);
