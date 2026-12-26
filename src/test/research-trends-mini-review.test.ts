@@ -1,7 +1,10 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
 import ResearchTopicPage, { generateStaticParams } from '@/app/research/trends/[slug]/page';
 import ResearchTopicMiniReview from '@/components/research/ResearchTopicMiniReview';
+import { researchTrendsSnapshot } from '@/data/knowledge/research-trends';
 import { b01Snapshot } from '@/data/knowledge/research-trends-b01';
 import { b06Snapshot } from '@/data/knowledge/research-trends-b06';
 import { b07Snapshot } from '@/data/knowledge/research-trends-b07';
@@ -94,16 +97,19 @@ describe('mini-review rollout', () => {
 });
 
 describe('method extras', () => {
-  it('detects all templated fields in H025 and H001', () => {
+  it('treats rewritten H025 and H001 method fields as non-templated and still flags synthetic legacy boilerplate', () => {
     for (const topic of [h025, h001]) {
       expect(topic.methods.length).toBeGreaterThan(0);
       for (const method of topic.methods) {
         for (const field of methodFields) {
           expect(method[field]?.trim(), `${method.method_id} ${field}`).toBeTruthy();
-          expect(isTemplatedMethodExtra(field, method[field]), `${method.method_id} ${field}`).toBe(true);
+          expect(isTemplatedMethodExtra(field, method[field]), `${method.method_id} ${field}`).toBe(false);
         }
       }
     }
+    expect(isTemplatedMethodExtra('workflow', '设计阶段先确定：样本层级。')).toBe(true);
+    expect(isTemplatedMethodExtra('quality_control', '用空白、阴性或基线对照界定背景；')).toBe(true);
+    expect(isTemplatedMethodExtra('result_interpretation', '解读时，应确认结果与预先定义的研究问题、样本层级和对照相符。')).toBe(true);
   });
 
   it('keeps all hand-written fields in H003 and H022', () => {
@@ -334,5 +340,48 @@ describe('corpus metrics', () => {
     }
     expect(metricsByTopicId.H022.sectionCount).toBe(tumorSpatialImmunitySnapshot.spatialThemes.length);
     expect(Object.values(metricsByTopicId).reduce((sum, topic) => sum + topic.referenceCount, 0)).toBe(totalReferenceRecords);
+  });
+});
+
+describe('Chinese academic editorial guardrails', () => {
+  const forbiddenTerms = /联邦临床数据|联邦数据|联邦基础设施|联邦协议|联邦分析|联邦训练|联邦方法|联邦构想|联邦多模态|理赔|招募框|务实研究|务实试验|常规环境|被采纳|组织准备|实施结局|实施策略汇编|患者名单|站点漂移|单站点|多站点|跨站点|表型组关联扫描|读出指标|读出范围|面板覆盖|脑细胞普查|多模态普查|严重急性呼吸综合征冠状病毒 2|真正的长期随访|坚持治疗/;
+  const boilerplateTerms = /设计阶段先确定：|这项方法的直接测量或计算依据是|用空白、阴性或基线对照界定背景|解读时，应确认结果与预先定义的研究问题|结果可用于判断|特别要注意：/;
+
+  it('keeps titles aligned across navigation, overview snapshot, and detail pages', () => {
+    const overviewById = new Map(researchTrendsSnapshot.hotspots.map((item) => [item.id, item.nameZh]));
+    for (const topic of publishedTopics) {
+      expect(overviewById.get(topic.id), topic.id).toBe(topic.label);
+      if (hasDedicatedResearchTrendRoute(topic.slug)) {
+        expect(tumorSpatialImmunitySnapshot.title, topic.id).toBe(topic.label);
+      } else {
+        const entry = getResearchDeepDiveTopicBySlug(topic.slug);
+        expect(entry?.topic.title, topic.id).toBe(topic.label);
+      }
+    }
+  });
+
+  it('contains zero forbidden translationese or legacy method-card boilerplate across all 48 topics', () => {
+    for (const item of researchTrendsSnapshot.hotspots) {
+      expect(JSON.stringify(item), item.id).not.toMatch(forbiddenTerms);
+    }
+    for (const topic of publishedTopics) {
+      if (hasDedicatedResearchTrendRoute(topic.slug)) {
+        const h22Prose = JSON.stringify({ ...tumorSpatialImmunitySnapshot, references: undefined });
+        expect(h22Prose, topic.id).not.toMatch(forbiddenTerms);
+        expect(h22Prose, topic.id).not.toMatch(boilerplateTerms);
+        continue;
+      }
+      const entry = getResearchDeepDiveTopicBySlug(topic.slug)!;
+      const prose = JSON.stringify({ ...entry.topic, references: undefined });
+      expect(prose, topic.id).not.toMatch(forbiddenTerms);
+      expect(prose, topic.id).not.toMatch(boilerplateTerms);
+    }
+  });
+
+  it('redirects the legacy H045 federated slug to the localized multicenter slug with 301', () => {
+    const nextConfigText = readFileSync(join(process.cwd(), 'next.config.ts'), 'utf8');
+    expect(nextConfigText).toContain("source: '/research/trends/federated-clinical-data-precision-cohorts'");
+    expect(nextConfigText).toContain("destination: '/research/trends/multicenter-clinical-data-precision-cohorts'");
+    expect(nextConfigText).toContain('statusCode: 301');
   });
 });

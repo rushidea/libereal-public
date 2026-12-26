@@ -71,7 +71,7 @@ describe('discoveries navigation', () => {
         expect.objectContaining({ id: 'H038', href: '/research/trends/multiplex-ultrasensitive-molecular-diagnostics' }),
         expect.objectContaining({ id: 'H043', href: '/research/trends/decentralized-clinical-trials-digital-endpoints' }),
         expect.objectContaining({ id: 'H044', href: '/research/trends/real-world-evidence-target-trial-emulation' }),
-        expect.objectContaining({ id: 'H045', href: '/research/trends/federated-clinical-data-precision-cohorts' }),
+        expect.objectContaining({ id: 'H045', href: '/research/trends/multicenter-clinical-data-precision-cohorts' }),
       ]),
     );
     expect(researchTrendTopics.filter((topic) => topic.status === 'published')).toHaveLength(48);
