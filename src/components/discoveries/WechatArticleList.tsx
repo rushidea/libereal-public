@@ -19,9 +19,9 @@ function formatDate(date: string): string {
 export default function WechatArticleList({ articles, showAllHref }: WechatArticleListProps) {
   if (articles.length === 0) {
     return (
-      <div className={`rounded-lg p-8 text-center ${uiSurfaces.panel}`}>
-        <BookOpenText className={`mx-auto h-8 w-8 ${uiSurfaces.textSecondary}`} />
-        <p className={`mt-3 ${uiSurfaces.mutedText}`}>暂无服务号文章</p>
+      <div className={`rounded-brand-lg p-8 text-center ${uiSurfaces.panel}`}>
+        <BookOpenText className={`mx-auto h-8 w-8 ${uiSurfaces.textSecondary}`} aria-hidden="true" />
+        <p className={`mt-3 text-[length:var(--type-body)] ${uiSurfaces.mutedText}`}>暂无服务号文章</p>
       </div>
     );
   }
@@ -33,26 +33,26 @@ export default function WechatArticleList({ articles, showAllHref }: WechatArtic
           <Link
             key={article.slug}
             href={`/discoveries/${article.slug}`}
-            className={`group flex flex-col overflow-hidden rounded-lg transition duration-200 hover:-translate-y-0.5 hover:shadow-[0_20px_45px_rgba(71,85,105,0.16)] ${uiSurfaces.panel} ${uiSurfaces.focusRing}`}
+            className={`group flex flex-col overflow-hidden rounded-brand-lg transition-colors hover:border-[var(--brand-color-primary-border-hover)] ${uiSurfaces.panel} ${uiSurfaces.focusRing}`}
           >
-            <div className="relative aspect-[16/9] w-full overflow-hidden bg-slate-200/60">
+            <div className="relative aspect-[16/9] w-full overflow-hidden border-b border-[var(--brand-color-border)] bg-[var(--brand-color-bg-subtle)]">
               <Image
                 src={article.cover}
                 alt={article.title}
                 fill
                 sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 33vw"
-                className="object-cover transition-transform duration-300 group-hover:scale-[1.03]"
+                className="object-cover"
               />
             </div>
             <div className="flex flex-1 flex-col px-5 py-4">
-              <div className={`flex items-center gap-2 text-xs ${uiSurfaces.textSecondary}`}>
-                {article.issue ? <span className={`font-semibold ${uiSurfaces.textInteractive}`}>{article.issue}</span> : null}
+              <div className={`flex items-center gap-2 text-[length:var(--type-meta)] ${uiSurfaces.textSecondary}`}>
+                {article.issue ? <span className={`font-medium ${uiSurfaces.textInteractive}`}>{article.issue}</span> : null}
                 <time dateTime={article.publishedDate ?? article.date} className="font-mono tabular-nums">{formatDate(article.publishedDate ?? article.date)}</time>
               </div>
-              <h3 className={`mt-2 line-clamp-2 text-pretty text-base font-semibold leading-6 ${uiSurfaces.titleText}`}>
+              <h3 className={`mt-2 line-clamp-2 libereal-heading-balance text-[length:var(--type-card-title)] font-medium leading-6 ${uiSurfaces.titleText}`}>
                 {article.title}
               </h3>
-              <p className={`mt-2 line-clamp-3 flex-1 text-pretty text-sm leading-6 ${uiSurfaces.mutedText}`}>
+              <p className={`mt-2 line-clamp-3 flex-1 text-pretty text-[length:var(--type-body)] leading-6 ${uiSurfaces.mutedText}`}>
                 {article.summary}
               </p>
             </div>
@@ -62,9 +62,9 @@ export default function WechatArticleList({ articles, showAllHref }: WechatArtic
 
       {showAllHref ? (
         <div className="flex justify-center">
-          <Link href={showAllHref} className={uiSurfaces.linkButton}>
+          <Link href={showAllHref} className={`inline-flex min-h-[44px] items-center gap-2 rounded-brand px-5 text-[length:var(--type-button)] font-medium ${uiSurfaces.buttonSecondary} ${uiSurfaces.focusRing}`}>
             查看全部文章
-            <ArrowRight size={16} />
+            <ArrowRight size={16} aria-hidden="true" />
           </Link>
         </div>
       ) : null}

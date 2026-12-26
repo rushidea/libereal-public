@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { ArrowLeft } from 'lucide-react';
 import AdaptiveHeader from '@/components/AdaptiveHeader';
+import Breadcrumb from '@/components/Breadcrumb';
 import MobileBottomNav from '@/components/mobile/MobileBottomNav';
 import SiteFooter from '@/components/SiteFooter';
 import WechatArticleList from '@/components/discoveries/WechatArticleList';
@@ -22,15 +23,21 @@ export default function WechatArticlesArchivePage() {
   return (
     <div className={`min-h-screen pb-16 lg:pb-0 ${uiSurfaces.servicePage}`}>
       <AdaptiveHeader showNav />
-      <main className="mx-auto max-w-6xl px-4 pb-14 sm:px-6">
-        <Link
-          href="/discoveries"
-          className="mb-6 inline-flex items-center gap-1.5 text-sm font-semibold text-[var(--brand-color-text-secondary)] transition hover:text-[var(--brand-color-text)]"
-        >
-          <ArrowLeft size={16} />
-          返回发现
-        </Link>
-        <h1 className="mb-6 text-2xl font-semibold text-[var(--brand-color-text)] sm:text-3xl">全部文章</h1>
+      <main className="mx-auto w-full max-w-6xl px-4 pb-14 pt-6 sm:px-6">
+        <Breadcrumb items={[{ label: '首页', href: '/' }, { label: '发现', href: '/discoveries' }, { label: '全部文章' }]} />
+        <header className="mb-6 flex flex-wrap items-end justify-between gap-4 border-b border-[var(--brand-color-border)] pb-5">
+          <div>
+            <p className={`text-[length:var(--type-meta)] font-medium ${uiSurfaces.textInteractive}`}>实验室科普专栏</p>
+            <h1 className={`mt-1 libereal-heading-balance text-[length:var(--type-display-mobile)] font-medium leading-[var(--type-leading-display)] tracking-[var(--type-tracking-display)] sm:text-[length:var(--type-display)] ${uiSurfaces.titleText}`}>全部文章</h1>
+          </div>
+          <Link
+            href="/discoveries"
+            className={`inline-flex min-h-[44px] items-center gap-1.5 rounded-brand px-3 text-[length:var(--type-button)] font-medium ${uiSurfaces.textSecondary} hover:text-[var(--brand-color-text)] ${uiSurfaces.focusRing}`}
+          >
+            <ArrowLeft size={16} aria-hidden="true" />
+            返回发现
+          </Link>
+        </header>
         <WechatArticleList articles={articles} />
       </main>
       <SiteFooter />

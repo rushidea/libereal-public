@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import Image from 'next/image';
 import AdaptiveHeader from '@/components/AdaptiveHeader';
+import Breadcrumb from '@/components/Breadcrumb';
 import DiscoveriesClient from '@/components/discoveries/DiscoveriesClient';
 import DiscoveriesTabs, { type DiscoveriesTab } from '@/components/discoveries/DiscoveriesTabs';
 import WechatArticleList from '@/components/discoveries/WechatArticleList';
@@ -36,19 +37,26 @@ export default async function DiscoveriesPage({
   return (
     <div className={`min-h-screen pb-16 lg:pb-0 ${uiSurfaces.servicePage}`}>
       <AdaptiveHeader showNav />
-      <main className="mx-auto max-w-6xl px-4 pb-14 sm:px-6">
-        <header data-light-tier="hero" className={`relative mb-7 h-40 overflow-hidden rounded-lg sm:h-52 ${uiSurfaces.lightHero}`}>
-          <Image
-            src="/images/home/resource-methods.webp"
-            alt="查阅科研资料"
-            fill
-            priority
-            sizes="(max-width: 768px) 100vw, 1152px"
-            className={`object-cover object-center ${uiSurfaces.lightMediaHero}`}
-          />
-          <div className="absolute inset-0 bg-gradient-to-r from-slate-950/72 via-slate-900/28 to-transparent" />
-          <div className="absolute inset-x-0 bottom-0 p-5 sm:p-7">
-            <h1 className="text-3xl font-semibold text-white sm:text-4xl">发现</h1>
+      <main className="mx-auto w-full max-w-6xl px-4 pb-14 pt-6 sm:px-6">
+        <Breadcrumb items={[{ label: '首页', href: '/' }, { label: '发现' }]} />
+
+        <header className={`mb-8 grid gap-6 overflow-hidden rounded-brand-lg p-6 sm:p-8 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,0.85fr)] lg:items-center ${uiSurfaces.panelStrong}`}>
+          <div>
+            <p className={`text-[length:var(--type-meta)] font-medium ${uiSurfaces.textInteractive}`}>LIBEREAL 发现</p>
+            <h1 className={`mt-2 libereal-heading-balance text-[length:var(--type-display-mobile)] font-medium leading-[var(--type-leading-display)] tracking-[var(--type-tracking-display)] sm:text-[length:var(--type-display)] ${uiSurfaces.titleText}`}>发现</h1>
+            <p className={`mt-3 max-w-xl text-[length:var(--type-body)] leading-relaxed ${uiSurfaces.textSecondary}`}>
+              汇集实验室科普实践文章与生物医药期刊近期论文动态，覆盖抗体保存、细胞培养、Western Blot 与常见排查经验。
+            </p>
+          </div>
+          <div className="relative aspect-[16/9] w-full overflow-hidden rounded-brand border border-[var(--brand-color-border)] bg-[var(--brand-color-bg-subtle)]">
+            <Image
+              src="/images/home/resource-methods.webp"
+              alt="查阅科研资料"
+              fill
+              priority
+              sizes="(max-width: 1024px) 100vw, 460px"
+              className={`object-cover object-center ${uiSurfaces.lightMediaHero}`}
+            />
           </div>
         </header>
 

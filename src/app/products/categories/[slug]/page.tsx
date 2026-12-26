@@ -60,15 +60,15 @@ export default async function ProductSeoCategoryPage({ params }: CategoryPagePro
           />
         </div>
 
-        <header className={`rounded-3xl p-6 sm:p-9 ${uiSurfaces.panelStrong}`}>
-          <p className={`text-sm font-medium ${uiSurfaces.textInteractive}`}>LIBEREAL 产品分类</p>
-          <h1 className={`mt-2 text-3xl font-bold leading-tight ${uiSurfaces.titleText}`}>{category.heading}</h1>
-          <p className={`mt-4 max-w-3xl leading-relaxed ${uiSurfaces.textSecondary}`}>{category.intro}</p>
+        <header className={`rounded-brand-lg p-6 sm:p-8 ${uiSurfaces.panelStrong}`}>
+          <p className={`text-[length:var(--type-meta)] font-medium ${uiSurfaces.textInteractive}`}>LIBEREAL 产品分类</p>
+          <h1 className={`mt-2 libereal-heading-balance text-[length:var(--type-display-mobile)] font-medium leading-[var(--type-leading-display)] tracking-[var(--type-tracking-display)] sm:text-[length:var(--type-display)] ${uiSurfaces.titleText}`}>{category.heading}</h1>
+          <p className={`mt-3 max-w-3xl text-[length:var(--type-body)] leading-relaxed ${uiSurfaces.textSecondary}`}>{category.intro}</p>
         </header>
 
         <section aria-labelledby="catalog-heading" className="mt-8">
-          <h2 id="catalog-heading" className={`text-xl font-semibold ${uiSurfaces.titleText}`}>浏览对应产品目录</h2>
-          <p className={`mt-2 text-sm ${uiSurfaces.textSecondary}`}>选择分类后可在目录中继续筛选产品；具体产品信息请以各产品详情为准。</p>
+          <h2 id="catalog-heading" className={`libereal-heading-balance text-[length:var(--type-section-mobile)] font-medium leading-[var(--type-leading-section)] tracking-[var(--type-tracking-section)] sm:text-[length:var(--type-section)] ${uiSurfaces.titleText}`}>浏览对应产品目录</h2>
+          <p className={`mt-2 text-[length:var(--type-body)] ${uiSurfaces.textSecondary}`}>选择分类后可在目录中继续筛选产品；具体产品信息请以各产品详情为准。</p>
           <div className="mt-4 flex flex-wrap gap-3">
             {category.catalogFilters.map((filter) => {
               const label = filter.productType ?? filter.subcategory ?? filter.category;
@@ -76,7 +76,7 @@ export default async function ProductSeoCategoryPage({ params }: CategoryPagePro
                 <Link
                   key={`${filter.category}-${filter.subcategory ?? ''}`}
                   href={productCategoryCatalogHref(filter)}
-                  className={`inline-flex min-h-11 items-center rounded-xl px-4 py-2.5 text-sm font-medium ${uiSurfaces.buttonSecondary}`}
+                  className={`inline-flex min-h-[44px] items-center rounded-brand px-4 py-2.5 text-[length:var(--type-button)] font-medium ${uiSurfaces.buttonSecondary} ${uiSurfaces.focusRing}`}
                 >
                   {label} →
                 </Link>
@@ -85,59 +85,63 @@ export default async function ProductSeoCategoryPage({ params }: CategoryPagePro
           </div>
         </section>
 
-        <section aria-labelledby="selection-heading" className={`mt-10 rounded-2xl p-6 ${uiSurfaces.panel}`}>
-          <h2 id="selection-heading" className={`text-xl font-semibold ${uiSurfaces.titleText}`}>{category.selectionTitle}</h2>
-          <ul className={`mt-4 space-y-3 text-sm leading-relaxed ${uiSurfaces.textSecondary}`}>
-            {category.selection.map((item) => (
-              <li key={item} className="flex gap-3">
-                <span aria-hidden="true" className="mt-2 h-1.5 w-1.5 flex-none rounded-full bg-[var(--brand-color-primary)]" />
-                <span>{item}</span>
-              </li>
-            ))}
-          </ul>
-        </section>
-
-        {category.brandNote ? (
-          <aside className={`mt-8 rounded-2xl border border-[var(--brand-color-info-border)] bg-[var(--brand-color-info-bg)] p-5 text-sm leading-relaxed ${uiSurfaces.text}`}>
-            <p>{category.brandNote}</p>
-            <Link href="/inquiry" className={`mt-3 inline-flex font-medium ${uiSurfaces.textInteractive} ${uiSurfaces.textInteractiveHover}`}>
-              提交询价需求 →
-            </Link>
-          </aside>
-        ) : null}
-
-        {category.relatedBrands.length || category.inquiryBrands?.length ? (
-          <section aria-labelledby="brands-heading" className="mt-8">
-            <h2 id="brands-heading" className={`text-xl font-semibold ${uiSurfaces.titleText}`}>相关品牌与询价</h2>
-            <div className="mt-3 flex flex-wrap gap-3">
-              {category.relatedBrands.map((brand) => (
-                <Link
-                  key={brand}
-                  href={brandPageHref(brand)}
-                  className={`inline-flex min-h-11 items-center rounded-xl px-4 py-2 text-sm transition hover:border-[var(--brand-color-primary-border-hover)] ${uiSurfaces.panel} ${uiSurfaces.text} ${uiSurfaces.textInteractiveHover}`}
-                >
-                  {brand} 品牌目录
-                </Link>
+        <div className="mt-8 grid gap-6 lg:grid-cols-[minmax(0,1.45fr)_minmax(0,1fr)] lg:items-start">
+          <section aria-labelledby="selection-heading" className={`rounded-brand-lg p-6 ${uiSurfaces.panel}`}>
+            <h2 id="selection-heading" className={`libereal-heading-balance text-[length:var(--type-section-mobile)] font-medium leading-[var(--type-leading-section)] tracking-[var(--type-tracking-section)] sm:text-[length:var(--type-section)] ${uiSurfaces.titleText}`}>{category.selectionTitle}</h2>
+            <ul className={`mt-4 space-y-3 text-[length:var(--type-body)] leading-relaxed ${uiSurfaces.textSecondary}`}>
+              {category.selection.map((item) => (
+                <li key={item} className="flex gap-3">
+                  <span aria-hidden="true" className="mt-2 h-1.5 w-1.5 flex-none rounded-full bg-[var(--brand-color-primary)]" />
+                  <span>{item}</span>
+                </li>
               ))}
-              {category.inquiryBrands?.map((brand) => (
-                <Link
-                  key={brand}
-                  href={brandPageHref(brand)}
-                  className="inline-flex min-h-11 items-center rounded-xl border border-[var(--brand-color-info-border)] bg-[var(--brand-color-info-bg)] px-4 py-2 text-sm text-[var(--brand-color-info-text)] transition hover:border-[var(--brand-color-primary-border-hover)]"
-                >
-                  {brand} 品牌与询价
-                </Link>
-              ))}
-            </div>
+            </ul>
           </section>
-        ) : null}
+
+          <div className="space-y-6">
+            {category.brandNote ? (
+              <aside className={`rounded-brand-lg border border-[var(--brand-color-info-border)] bg-[var(--brand-color-info-bg)] p-5 text-[length:var(--type-body)] leading-relaxed ${uiSurfaces.text}`}>
+                <p>{category.brandNote}</p>
+                <Link href="/inquiry" className={`mt-3 inline-flex min-h-[44px] items-center font-medium ${uiSurfaces.textInteractive} ${uiSurfaces.textInteractiveHover} ${uiSurfaces.focusRing}`}>
+                  提交询价需求 →
+                </Link>
+              </aside>
+            ) : null}
+
+            {category.relatedBrands.length || category.inquiryBrands?.length ? (
+              <section aria-labelledby="brands-heading" className={`rounded-brand-lg p-5 ${uiSurfaces.panel}`}>
+                <h2 id="brands-heading" className={`text-[length:var(--type-card-title)] font-medium ${uiSurfaces.titleText}`}>相关品牌与询价</h2>
+                <div className="mt-3 flex flex-wrap gap-2.5">
+                  {category.relatedBrands.map((brand) => (
+                    <Link
+                      key={brand}
+                      href={brandPageHref(brand)}
+                      className={`inline-flex min-h-[44px] items-center rounded-brand border border-[var(--brand-color-border)] bg-[var(--brand-color-bg-subtle)] px-4 py-2 text-[length:var(--type-button)] transition-colors hover:border-[var(--brand-color-primary-border-hover)] ${uiSurfaces.text} ${uiSurfaces.textInteractiveHover} ${uiSurfaces.focusRing}`}
+                    >
+                      {brand} 品牌目录
+                    </Link>
+                  ))}
+                  {category.inquiryBrands?.map((brand) => (
+                    <Link
+                      key={brand}
+                      href={brandPageHref(brand)}
+                      className={`inline-flex min-h-[44px] items-center rounded-brand border border-[var(--brand-color-info-border)] bg-[var(--brand-color-info-bg)] px-4 py-2 text-[length:var(--type-button)] text-[var(--brand-color-info-text)] transition-colors hover:border-[var(--brand-color-primary-border-hover)] ${uiSurfaces.focusRing}`}
+                    >
+                      {brand} 品牌与询价
+                    </Link>
+                  ))}
+                </div>
+              </section>
+            ) : null}
+          </div>
+        </div>
 
         {relatedCategories.length ? (
           <nav aria-label="相关产品分类" className={`mt-10 border-t pt-6 ${uiSurfaces.border}`}>
-            <h2 className={`text-lg font-semibold ${uiSurfaces.titleText}`}>相关分类</h2>
-            <div className="mt-3 flex flex-wrap gap-x-5 gap-y-2">
+            <h2 className={`text-[length:var(--type-card-title)] font-medium ${uiSurfaces.titleText}`}>相关分类</h2>
+            <div className="mt-3 flex flex-wrap gap-x-5 gap-y-1">
               {relatedCategories.map((related) => (
-                <Link key={related.slug} href={`/products/categories/${related.slug}`} className={`text-sm hover:underline ${uiSurfaces.textInteractive}`}>
+                <Link key={related.slug} href={`/products/categories/${related.slug}`} className={`inline-flex min-h-[44px] items-center text-[length:var(--type-button)] hover:underline hover:underline-offset-4 ${uiSurfaces.textInteractive} ${uiSurfaces.focusRing}`}>
                   {related.heading}
                 </Link>
               ))}
