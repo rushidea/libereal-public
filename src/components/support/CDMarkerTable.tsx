@@ -145,11 +145,6 @@ export default function CDMarkerTable({ searchQuery }: CDMarkerTableProps) {
                     <h3 className={`text-[length:var(--type-card-title)] font-medium tabular-nums ${uiSurfaces.titleText}`}>
                       {m.id}
                     </h3>
-                    {m.mw ? (
-                      <span className={`shrink-0 font-mono text-[length:var(--type-card-meta)] tabular-nums ${uiSurfaces.textSecondary}`}>
-                        MW: {m.mw}
-                      </span>
-                    ) : null}
                   </div>
                   {m.aliases ? (
                     <p className={`mt-1 text-[length:var(--type-card-meta)] leading-relaxed ${uiSurfaces.textSecondary}`}>
@@ -176,7 +171,7 @@ export default function CDMarkerTable({ searchQuery }: CDMarkerTableProps) {
                       })}
                     </div>
                   ) : (
-                    <p className={`mt-2 text-[11px] ${uiSurfaces.textTertiary}`}>暂无阳性谱系标记</p>
+                    <p className={`mt-2 text-[11px] ${uiSurfaces.mutedText}`}>暂无阳性谱系标记</p>
                   )}
                 </article>
               );
@@ -193,9 +188,6 @@ export default function CDMarkerTable({ searchQuery }: CDMarkerTableProps) {
                   </th>
                   <th className={`min-w-[160px] border-b border-[var(--brand-color-border)] px-3 py-2.5 font-medium ${uiSurfaces.text}`}>
                     别名 / 说明
-                  </th>
-                  <th className={`whitespace-nowrap border-b border-[var(--brand-color-border)] px-3 py-2.5 font-medium ${uiSurfaces.text}`}>
-                    MW
                   </th>
                   {CD_MARKER_CELL_TYPES.map((ct) => (
                     <th
@@ -219,9 +211,6 @@ export default function CDMarkerTable({ searchQuery }: CDMarkerTableProps) {
                     <td className={`px-3 py-2 ${uiSurfaces.textSecondary}`}>
                       {m.aliases}
                     </td>
-                    <td className={`whitespace-nowrap px-3 py-2 font-mono text-[11px] tabular-nums ${uiSurfaces.textSecondary}`}>
-                      {m.mw}
-                    </td>
                     {CD_MARKER_CELL_TYPES.map((ct) => {
                       const val = m.expr[ct.key];
                       const style = EXPR_STYLES[val];
@@ -233,7 +222,7 @@ export default function CDMarkerTable({ searchQuery }: CDMarkerTableProps) {
                               className={`mx-auto inline-block h-3.5 w-3.5 rounded-sm ${style.bg}`}
                             />
                           ) : (
-                            <span className={uiSurfaces.textTertiary}>·</span>
+                            <span className={uiSurfaces.mutedText}>·</span>
                           )}
                         </td>
                       );

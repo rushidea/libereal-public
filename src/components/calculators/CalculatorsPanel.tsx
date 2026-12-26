@@ -177,14 +177,13 @@ export default function CalculatorsPanel({ onSave, initialType }: CalculatorsPan
                 </button>
               </div>
               <div className="max-h-60 space-y-2 overflow-y-auto">
-                {history.map((item) => (
+                {history.map((item, idx) => (
                   <div
-                    key={item.id}
+                    key={`${item.type}-${item.timestamp}-${idx}`}
                     className={`flex items-center justify-between rounded-brand p-2.5 text-xs ${uiSurfaces.panelStrong}`}
                   >
                     <div>
-                      <span className={`font-medium ${uiSurfaces.text}`}>{item.name}</span>
-                      <span className={`ml-2 ${uiSurfaces.mutedText}`}>({calculatorNames[item.type] ?? item.type})</span>
+                      <span className={`font-medium ${uiSurfaces.text}`}>{calculatorNames[item.type] ?? item.type}</span>
                       <p className={`mt-0.5 ${uiSurfaces.textInteractive}`}>{getHistoryResult(item)}</p>
                     </div>
                     <span className={uiSurfaces.mutedText}>{formatTime(item.timestamp)}</span>

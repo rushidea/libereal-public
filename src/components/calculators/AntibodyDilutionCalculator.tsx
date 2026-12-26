@@ -85,11 +85,11 @@ export default function AntibodyDilutionCalculator() {
         <p className={`text-[length:var(--type-card-meta)] font-medium ${uiSurfaces.textSecondary}`}>原液分装规划</p>
         <div className="grid grid-cols-2 gap-3">
           <label className="block space-y-1.5">
-            <span className={`text-xs ${uiSurfaces.textTertiary}`}>总原液体积 (μL)</span>
+            <span className={`text-xs ${uiSurfaces.mutedText}`}>总原液体积 (μL)</span>
             <input type="number" inputMode="decimal" value={totalStockUl} onChange={(e) => setTotalStockUl(e.target.value)} className={calculatorInputClass} />
           </label>
           <label className="block space-y-1.5">
-            <span className={`text-xs ${uiSurfaces.textTertiary}`}>每管分装 (μL)</span>
+            <span className={`text-xs ${uiSurfaces.mutedText}`}>每管分装 (μL)</span>
             <input type="number" inputMode="decimal" value={aliquotUl} onChange={(e) => setAliquotUl(e.target.value)} className={calculatorInputClass} />
           </label>
         </div>

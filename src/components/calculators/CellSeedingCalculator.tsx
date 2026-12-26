@@ -82,7 +82,7 @@ export default function CellSeedingCalculator() {
             <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
               {squares.map((val, i) => (
                 <label key={i} className="block space-y-1">
-                  <span className={`text-xs ${uiSurfaces.textTertiary}`}>第 {i + 1} 大格</span>
+                  <span className={`text-xs ${uiSurfaces.mutedText}`}>第 {i + 1} 大格</span>
                   <input
                     type="number"
                     inputMode="numeric"
