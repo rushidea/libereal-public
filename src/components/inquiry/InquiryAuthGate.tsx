@@ -80,7 +80,7 @@ export default function InquiryAuthGate({ variant, onClose, onNavigateAuth }: In
   }
 
   return (
-    <div className="rounded-xl border border-amber-300 bg-amber-50 px-4 py-4 text-amber-950 shadow-sm dark:border-amber-400/60 dark:bg-amber-950/30 dark:text-amber-100">
+    <div className="rounded-brand border border-amber-300 bg-amber-50 px-4 py-4 text-amber-950 dark:border-amber-400/60 dark:bg-amber-950/30 dark:text-amber-100">
       <p className="text-[length:var(--type-body)] font-medium leading-relaxed">
         提交询价需要先登录或注册；也可以咨询人工客服
       </p>
