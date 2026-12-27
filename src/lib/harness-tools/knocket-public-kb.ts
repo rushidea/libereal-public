@@ -1,3 +1,4 @@
+import type { Prisma } from '@prisma/client';
 import { z } from 'zod';
 import { experimentFaqCategories } from '@/data/experiment-faqs';
 import { helpFaqs } from '@/data/help-faqs';
@@ -5,6 +6,8 @@ import { LEGAL_DOCUMENT_SEEDS } from '@/data/legal-documents';
 import { ORDER_PAYMENT_METHODS } from '@/data/payment-methods';
 import { SERVICE_EMAILS } from '@/data/serviceEmails';
 import { supportFaqs } from '@/data/support-faqs';
+import { prisma } from '@/lib/prisma';
+import { assertPublicKbContentClean, listPublicKbCustomFaqs } from './brain-v2-wave3-helpers';
 
 export const knocketPublicKbQuerySchema = z.strictObject({
   q: z.string().max(120).trim().optional(),
@@ -59,12 +62,18 @@ function extractFallbackTokens(query: string): string[] {
   return [...tokens];
 }
 
-export function queryPublicCustomerKb(input: z.input<typeof knocketPublicKbQuerySchema>) {
+type KbItem = { category: string; question: string; answer: string } & Record<string, unknown>;
+type IndexedKbEntry = { item: KbItem; category: string; question: string; answer: string };
+
+function scoreAndFormatEntries(
+  entries: IndexedKbEntry[],
+  input: z.input<typeof knocketPublicKbQuerySchema>,
+) {
   const { q, category, limit } = knocketPublicKbQuerySchema.parse(input);
   const terms = [...new Set(q?.toLowerCase().split(/\s+/).filter(Boolean))];
   const categoryFilter = category?.toLowerCase();
-  const scoped = publicEntries.filter(entry => !categoryFilter || entry.category === categoryFilter);
-  const scoreTerm = (entry: (typeof publicEntries)[number], term: string) =>
+  const scoped = entries.filter(entry => !categoryFilter || entry.category === categoryFilter);
+  const scoreTerm = (entry: IndexedKbEntry, term: string) =>
     entry.question.includes(term) ? 3
       : entry.category.includes(term) ? 2
       : entry.answer.includes(term) ? 1 : 0;
@@ -91,4 +100,32 @@ export function queryPublicCustomerKb(input: z.input<typeof knocketPublicKbQuery
     })),
     total: matches.length,
   };
+}
+
+export function queryPublicCustomerKb(input: z.input<typeof knocketPublicKbQuerySchema>) {
+  return scoreAndFormatEntries(publicEntries, input);
+}
+
+export async function queryPublicCustomerKbWithCustom(
+  input: z.input<typeof knocketPublicKbQuerySchema>,
+  db: Pick<Prisma.TransactionClient, 'transientEntry'> = prisma,
+) {
+  const custom = (await listPublicKbCustomFaqs(db, { includeUnpublished: false })).filter(faq => {
+    try {
+      assertPublicKbContentClean({ category: faq.category, question: faq.question, answer: faq.answer });
+      return true;
+    } catch {
+      return false;
+    }
+  });
+  const merged: IndexedKbEntry[] = [
+    ...custom.map(faq => ({
+      item: { category: faq.category, question: faq.question, answer: faq.answer, id: faq.id, source: 'custom_faq' },
+      category: faq.category.toLowerCase(),
+      question: faq.question.toLowerCase(),
+      answer: faq.answer.toLowerCase(),
+    })),
+    ...publicEntries,
+  ];
+  return scoreAndFormatEntries(merged, input);
 }

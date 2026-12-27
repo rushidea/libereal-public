@@ -172,6 +172,8 @@ export type BrainV2Policy = {
   catalogExecute?: boolean;
   inventoryExecute?: boolean;
   pricingExecute?: boolean;
+  marketingExecute?: boolean;
+  contentExecute?: boolean;
   approval?: BrainApprovalPolicy;
 };
 export type BrainWriteTarget = { subjectKind: 'inquiry' | 'order'; subjectId: string; afterSaleCaseId?: string };
@@ -263,7 +265,7 @@ function parseBrainV2Policy(value: unknown): BrainV2Policy | null {
     'fulfillmentExecute', 'financeExecute', 'afterSaleExecute', 'afterSaleCaseIds',
     'supplierContactIds', 'supplierCreate', 'supplierExecute',
     'userIds', 'userReview', 'userFreeze', 'organizationReview', 'researchGroupReview',
-    'catalogExecute', 'inventoryExecute', 'pricingExecute', 'approval',
+    'catalogExecute', 'inventoryExecute', 'pricingExecute', 'marketingExecute', 'contentExecute', 'approval',
   ]) || !isMonitorId(value.actorId)) return null;
   if (value.inquiryExecute !== undefined && typeof value.inquiryExecute !== 'boolean') return null;
   if (value.orderExecute !== undefined && typeof value.orderExecute !== 'boolean') return null;
@@ -280,6 +282,8 @@ function parseBrainV2Policy(value: unknown): BrainV2Policy | null {
   if (value.catalogExecute !== undefined && typeof value.catalogExecute !== 'boolean') return null;
   if (value.inventoryExecute !== undefined && typeof value.inventoryExecute !== 'boolean') return null;
   if (value.pricingExecute !== undefined && typeof value.pricingExecute !== 'boolean') return null;
+  if (value.marketingExecute !== undefined && typeof value.marketingExecute !== 'boolean') return null;
+  if (value.contentExecute !== undefined && typeof value.contentExecute !== 'boolean') return null;
   const policy: BrainV2Policy = {
     actorId: value.actorId,
     inquiryExecute: value.inquiryExecute,
@@ -297,6 +301,8 @@ function parseBrainV2Policy(value: unknown): BrainV2Policy | null {
     catalogExecute: value.catalogExecute,
     inventoryExecute: value.inventoryExecute,
     pricingExecute: value.pricingExecute,
+    marketingExecute: value.marketingExecute,
+    contentExecute: value.contentExecute,
   };
   for (const field of ['inquiryIds', 'orderIds', 'afterSaleCaseIds', 'supplierContactIds', 'userIds'] as const) {
     if (value[field] === undefined) continue;
@@ -328,6 +334,8 @@ function parseBrainV2Policy(value: unknown): BrainV2Policy | null {
     || policy.catalogExecute
     || policy.inventoryExecute
     || policy.pricingExecute
+    || policy.marketingExecute
+    || policy.contentExecute
     ? policy
     : null;
 }
@@ -475,6 +483,8 @@ function parseHarnessToolsConfig(raw: unknown): HarnessToolsConfig | null {
   const catalogWriteRegions = new Set<MonitorRegion>();
   const inventoryWriteRegions = new Set<MonitorRegion>();
   const pricingWriteRegions = new Set<MonitorRegion>();
+  const marketingWriteRegions = new Set<MonitorRegion>();
+  const contentWriteRegions = new Set<MonitorRegion>();
   let hasDynamicInquiryWrites = false;
   let hasDynamicOrderWrites = false;
   let hasDynamicSupplierWrites = false;
@@ -482,6 +492,8 @@ function parseHarnessToolsConfig(raw: unknown): HarnessToolsConfig | null {
   let hasDynamicCatalogWrites = false;
   let hasDynamicInventoryWrites = false;
   let hasDynamicPricingWrites = false;
+  let hasDynamicMarketingWrites = false;
+  let hasDynamicContentWrites = false;
   for (const { brainWrite, brainV2, allowedRegions } of clients) {
     if ((!brainWrite && !brainV2) || !allowedRegions) continue;
     const region = allowedRegions[0];
@@ -506,6 +518,8 @@ function parseHarnessToolsConfig(raw: unknown): HarnessToolsConfig | null {
     const dynamicCatalog = brainV2?.catalogExecute === true;
     const dynamicInventory = brainV2?.inventoryExecute === true;
     const dynamicPricing = brainV2?.pricingExecute === true;
+    const dynamicMarketing = brainV2?.marketingExecute === true;
+    const dynamicContent = brainV2?.contentExecute === true;
     if (dynamicInquiry || allowlists.inquiryIds?.length) inquiryWriteRegions.add(region);
     if (dynamicOrder || allowlists.orderIds?.length || allowlists.afterSaleCaseIds?.length) orderWriteRegions.add(region);
     if (dynamicSupplier || allowlists.supplierContactIds?.length) supplierWriteRegions.add(region);
@@ -513,6 +527,8 @@ function parseHarnessToolsConfig(raw: unknown): HarnessToolsConfig | null {
     if (dynamicCatalog) catalogWriteRegions.add(region);
     if (dynamicInventory) inventoryWriteRegions.add(region);
     if (dynamicPricing) pricingWriteRegions.add(region);
+    if (dynamicMarketing) marketingWriteRegions.add(region);
+    if (dynamicContent) contentWriteRegions.add(region);
     hasDynamicInquiryWrites ||= dynamicInquiry;
     hasDynamicOrderWrites ||= dynamicOrder;
     hasDynamicSupplierWrites ||= dynamicSupplier;
@@ -520,6 +536,8 @@ function parseHarnessToolsConfig(raw: unknown): HarnessToolsConfig | null {
     hasDynamicCatalogWrites ||= dynamicCatalog;
     hasDynamicInventoryWrites ||= dynamicInventory;
     hasDynamicPricingWrites ||= dynamicPricing;
+    hasDynamicMarketingWrites ||= dynamicMarketing;
+    hasDynamicContentWrites ||= dynamicContent;
 
     for (const [field, ids] of Object.entries(allowlists)) {
       for (const id of ids ?? []) {
@@ -537,7 +555,9 @@ function parseHarnessToolsConfig(raw: unknown): HarnessToolsConfig | null {
     || (hasDynamicCustomerAdminWrites && customerAdminWriteRegions.size > 1)
     || (hasDynamicCatalogWrites && catalogWriteRegions.size > 1)
     || (hasDynamicInventoryWrites && inventoryWriteRegions.size > 1)
-    || (hasDynamicPricingWrites && pricingWriteRegions.size > 1)) return null;
+    || (hasDynamicPricingWrites && pricingWriteRegions.size > 1)
+    || (hasDynamicMarketingWrites && marketingWriteRegions.size > 1)
+    || (hasDynamicContentWrites && contentWriteRegions.size > 1)) return null;
   return {
     enabled: obj.enabled,
     environment: obj.environment,

@@ -1,6 +1,10 @@
+import { readdirSync } from 'node:fs';
+import { join } from 'node:path';
 import type { Prisma } from '@prisma/client';
 import { z } from 'zod';
 import { isAdminEmail } from '@/lib/auth-helpers';
+import { recordWithdrawalsAwaitingAlipayReview } from '@/lib/admin-order-withdrawal';
+import { afterSaleIssues } from '@/lib/after-sale-options';
 import { buildLegacyInstitution, buildLegacySchoolFields } from '@/data/institution-profile';
 import { normalizeOrderPaymentMethod } from '@/data/payment-methods';
 import {
@@ -47,6 +51,7 @@ import { applyOrderAmountAdjustment } from '@/lib/order-amount-adjustment';
 import { orderApprovalConflict } from '@/lib/order-approval';
 import { jsonObject } from '@/lib/order-catalog-repricing';
 import { fulfillmentStatus, validateShipmentItems } from '@/lib/order-domain';
+import { receivableOccupiesCredit } from '@/lib/order-finance-access';
 import { validateCorporateInvoiceInput } from '@/lib/order-invoice';
 import { OrganizationRbacError, organizationRbacErrorStatus, reviewOrganizationCreation } from '@/lib/organization-service';
 import { assertBrandDiscountPricesCurrent, CustomerUnavailableProductError, discountPricingFailure, verifyAndPriceItems } from '@/lib/pricing';
@@ -101,6 +106,28 @@ import {
   validateExternalDocumentUrl,
   validateExternalImageUrl,
 } from './brain-v2-catalog-helpers';
+import {
+  allocateNextWechatSlug,
+  assertPublicKbContentClean,
+  brainV2CouponInstanceVersion,
+  brainV2CouponVersion,
+  brainV2OrderShippingVersion,
+  brainV2PointsRedemptionVersion,
+  brainV2PublicKbFaqVersion,
+  brainV2WechatDraftVersion,
+  getPublicKbCustomFaq,
+  getWechatDraftRecord,
+  isHighRiskCoupon,
+  isValidIsoCalendarDate,
+  PUBLIC_KB_FAQ_ID_RE,
+  savePublicKbCustomFaq,
+  saveWechatDraftRecord,
+  setPromotionStatusInTx,
+  upsertPromotionDraftInTx,
+  validateWechatArticleUrl,
+  validateWechatCoverPath,
+  WECHAT_SLUG_RE,
+} from './brain-v2-wave3-helpers';
 import { brainV2Privacy, redactBrainV2 } from './brain-v2-redaction';
 import { BrainV2Error, brainV2BrandId, brainV2Id, brainV2Parse, brainV2Version, type BrainV2Identity } from './brain-v2-route';
 
@@ -478,6 +505,108 @@ const l2Schemas = [
     quarantined: z.boolean().optional(),
     targetQuantity: z.number().int().min(0).max(1_000_000).optional(),
   }),
+  z.strictObject({
+    idempotencyKey: common.idempotencyKey,
+    expectedVersion: brainV2Version.optional(),
+    reason: note.optional(),
+    action: z.literal('marketing.upsert_promotion_draft'),
+    promotionId: brainV2Id.optional(),
+    code: z.string().trim().max(40).nullable().optional(),
+    name: z.string().trim().min(1).max(200).optional(),
+    type: z.enum(['fixed_price', 'discount_rate', 'amount_off', 'rule']).optional(),
+    value: z.number().finite().min(0).max(1_000_000_000).optional(),
+    startsAt: z.string().trim().min(1).max(64).refine(v => Number.isFinite(Date.parse(v)), 'Invalid startsAt').optional(),
+    endsAt: z.string().trim().min(1).max(64).refine(v => Number.isFinite(Date.parse(v)), 'Invalid endsAt').optional(),
+    priority: z.number().int().min(-1000).max(1000).optional(),
+    exclusive: z.boolean().optional(),
+    ruleDefinition: z.record(z.string(), z.unknown()).nullable().optional(),
+    products: z.array(z.strictObject({
+      productId: brainV2Id,
+      variantId: brainV2Id.nullable().default(null),
+      groupKey: z.string().trim().min(1).max(64).default('main'),
+    })).max(200).optional(),
+  }),
+  z.strictObject({
+    ...common,
+    action: z.literal('marketing.set_promotion_status'),
+    promotionId: brainV2Id,
+    status: z.enum(['draft', 'active', 'paused', 'ended']),
+  }),
+  z.strictObject({
+    ...common,
+    action: z.literal('marketing.review_standard_coupon'),
+    targetKind: z.enum(['template', 'instance']),
+    couponId: brainV2Id,
+    instanceId: brainV2Id.optional(),
+    decision: z.enum(['approve', 'reject']),
+  }),
+  z.strictObject({
+    ...common,
+    action: z.literal('marketing.fulfill_points_redemption'),
+    redemptionId: brainV2Id,
+    status: z.enum(['processing', 'shipped', 'completed', 'cancelled']).optional(),
+    trackingNumber: z.string().trim().max(120).nullable().optional(),
+    adminNote: z.string().trim().max(500).nullable().optional(),
+  }),
+  z.strictObject({
+    idempotencyKey: common.idempotencyKey,
+    expectedVersion: brainV2Version.optional(),
+    reason: note.optional(),
+    action: z.literal('marketing.upsert_wechat_article_draft'),
+    slug: z.string().trim().regex(WECHAT_SLUG_RE).optional(),
+    title: z.string().trim().min(1).max(200).optional(),
+    summary: z.string().trim().max(500).optional(),
+    bodyMarkdown: z.string().max(20_000).optional(),
+    cover: z.string().trim().max(500).optional(),
+    issue: z.string().trim().max(40).optional(),
+    scheduledDate: z.string().trim().max(10).nullable().optional(),
+    publishedDate: z.string().trim().max(10).nullable().optional(),
+    wechatUrl: z.string().trim().max(500).optional(),
+    wechatFirst: z.boolean().optional(),
+  }),
+  z.strictObject({
+    ...common,
+    action: z.literal('order.update_shipping_info'),
+    orderId: brainV2Id,
+    name: z.string().trim().min(1).max(120),
+    phone: z.string().trim().min(1).max(40),
+    address: z.string().trim().min(1).max(400),
+    institution: z.string().trim().max(160).nullable().optional(),
+  }),
+  z.strictObject({
+    ...common,
+    action: z.literal('order.archive_settled'),
+    orderId: brainV2Id,
+  }),
+  z.strictObject({
+    ...common,
+    action: z.literal('after_sale.create_case'),
+    orderId: brainV2Id,
+    orderItemId: brainV2Id,
+    quantity: positiveQuantity,
+    issue: z.enum(Object.keys(afterSaleIssues) as [keyof typeof afterSaleIssues, ...(keyof typeof afterSaleIssues)[]]),
+    channel: z.enum(['email', 'koncket', 'handoff', 'fulfillment']),
+    note,
+    relatedCents: z.number().int().min(0).max(1_000_000_000).nullable().optional(),
+    shortfallId: brainV2Id.nullable().optional(),
+    originalParcelLineId: brainV2Id.nullable().optional(),
+    reference: note.optional(),
+    sha256: brainV2Version.optional(),
+    occurredAt: z.string().trim().min(1).max(64).optional(),
+    documentRow: z.number().int().positive().optional(),
+  }),
+  z.strictObject({
+    idempotencyKey: common.idempotencyKey,
+    expectedVersion: brainV2Version.optional(),
+    reason: note.optional(),
+    action: z.literal('support.upsert_public_kb_faq'),
+    faqId: z.string().trim().regex(PUBLIC_KB_FAQ_ID_RE),
+    category: z.string().trim().min(1).max(60),
+    question: z.string().trim().min(1).max(240),
+    answer: z.string().trim().min(1).max(800),
+    published: z.boolean().optional(),
+    sortOrder: z.number().int().min(0).max(9_999).optional(),
+  }),
 ] as const;
 
 const tier3CashPostingSchema = z.strictObject({ ...common, action: z.literal('finance.record_cash_posting'), orderId: brainV2Id,
@@ -584,6 +713,16 @@ const tier3BrandDiscountSchema = z.strictObject({
   reason: note,
 });
 
+const tier3ApproveCouponSchema = z.strictObject({
+  ...common,
+  action: z.literal('marketing.approve_coupon'),
+  targetKind: z.enum(['template', 'instance']),
+  couponId: brainV2Id,
+  instanceId: brainV2Id.optional(),
+  decision: z.enum(['approve', 'reject']),
+  reason: note,
+});
+
 const tier3BaseSchemas = [
   tier3CashPostingSchema,
   tier3PurchaseApproveSchema,
@@ -595,6 +734,7 @@ const tier3BaseSchemas = [
   tier3CatalogPublishOrRepriceSchema,
   tier3InventoryWriteoffSchema,
   tier3BrandDiscountSchema,
+  tier3ApproveCouponSchema,
 ] as const;
 
 const tier3ChallengeSchema = z.discriminatedUnion('action', tier3BaseSchemas);
@@ -609,6 +749,7 @@ const tier3ExecuteSchemas = [
   tier3CatalogPublishOrRepriceSchema.extend({ yubikeyAssertion: yubikeyAssertionSchema }),
   tier3InventoryWriteoffSchema.extend({ yubikeyAssertion: yubikeyAssertionSchema }),
   tier3BrandDiscountSchema.extend({ yubikeyAssertion: yubikeyAssertionSchema }),
+  tier3ApproveCouponSchema.extend({ yubikeyAssertion: yubikeyAssertionSchema }),
 ] as const;
 
 const inputSchema = z.discriminatedUnion('action', [
@@ -662,6 +803,16 @@ const permissions = {
   'inventory.adjust_stock_batch': ['inventory.write'],
   'inventory.writeoff_stock_batch': ['inventory.write'],
   'pricing.apply_brand_discount': ['pricing.write'],
+  'marketing.upsert_promotion_draft': ['pricing.write'],
+  'marketing.set_promotion_status': ['pricing.write'],
+  'marketing.review_standard_coupon': ['pricing.write'],
+  'marketing.approve_coupon': ['pricing.write'],
+  'marketing.fulfill_points_redemption': ['points.write'],
+  'marketing.upsert_wechat_article_draft': ['content.write'],
+  'order.update_shipping_info': ['orders.read', 'orders.write'],
+  'order.archive_settled': ['orders.read', 'orders.write'],
+  'after_sale.create_case': ['orders.read', 'orders.write'],
+  'support.upsert_public_kb_faq': ['content.write'],
 } as const satisfies Record<Input['action'], readonly AdminPermissionKey[]>;
 
 const transaction = { isolationLevel: 'Serializable', timeout: 15_000, maxWait: 5_000 } as const;
@@ -695,6 +846,11 @@ const receiptData = z.strictObject({
     'catalog.upsert_product_draft', 'catalog.publish_or_reprice_product',
     'inventory.adjust_stock_batch', 'inventory.writeoff_stock_batch',
     'pricing.apply_brand_discount',
+    'marketing.upsert_promotion_draft', 'marketing.set_promotion_status',
+    'marketing.review_standard_coupon', 'marketing.approve_coupon',
+    'marketing.fulfill_points_redemption', 'marketing.upsert_wechat_article_draft',
+    'order.update_shipping_info', 'order.archive_settled',
+    'after_sale.create_case', 'support.upsert_public_kb_faq',
   ]),
   subjectId: z.union([brainV2Id, brainV2BrandId]),
   status: z.enum([
@@ -703,6 +859,8 @@ const receiptData = z.strictObject({
     'claimed', 'closed', 'adjusted', 'rejected', 'frozen', 'active',
     'updated', 'synced', 'created', 'published', 'unlisted', 'repriced',
     'quarantined', 'written_off',
+    'paused', 'ended', 'processing', 'shipped', 'completed', 'cancelled',
+    'archived', 'opened',
   ]),
   newVersion: brainV2Version,
   quoteId: brainV2Id.optional(), quoteVersion: z.number().int().positive().optional(),
@@ -739,6 +897,13 @@ const receiptData = z.strictObject({
   inventoryAccountId: brainV2Id.optional(),
   batchId: brainV2Id.optional(),
   repricedQuoteCount: z.number().int().nonnegative().optional(),
+  promotionId: brainV2Id.optional(),
+  couponId: brainV2Id.optional(),
+  couponInstanceId: brainV2Id.optional(),
+  redemptionId: brainV2Id.optional(),
+  slug: z.string().max(120).optional(),
+  faqId: z.string().max(80).optional(),
+  linkedUndispatchedPurchaseOrderIds: z.array(brainV2Id).optional(),
   inquiryId: brainV2Id.optional(), inquiryItemId: brainV2Id.optional(),
   reviewId: brainV2Id.optional(), replyHash: brainV2Version.optional(), readyToPublish: z.boolean().optional(),
   postingId: brainV2Id.optional(), invoiceId: brainV2Id.optional(), caseId: brainV2Id.optional(),
@@ -813,6 +978,39 @@ function validateActionCrossFields(parsed: AnyActionInput) {
     if (parsed.op === 'stocktake_loss') {
       if (parsed.targetQuantity === undefined || parsed.quantity !== undefined) throw new BrainV2Error(400, 'INVALID_BRAIN_V2_REQUEST');
     } else if (parsed.quantity === undefined || parsed.targetQuantity !== undefined) {
+      throw new BrainV2Error(400, 'INVALID_BRAIN_V2_REQUEST');
+    }
+  }
+  if (parsed.action === 'marketing.upsert_promotion_draft') {
+    if (parsed.promotionId) {
+      if (!parsed.expectedVersion) throw new BrainV2Error(400, 'INVALID_BRAIN_V2_REQUEST');
+    } else if (!parsed.name || !parsed.startsAt || !parsed.endsAt) {
+      throw new BrainV2Error(400, 'INVALID_BRAIN_V2_REQUEST');
+    } else if (!parsed.ruleDefinition && (parsed.type === undefined || parsed.value === undefined)) {
+      throw new BrainV2Error(400, 'INVALID_BRAIN_V2_REQUEST');
+    }
+  }
+  if (parsed.action === 'marketing.review_standard_coupon' || parsed.action === 'marketing.approve_coupon') {
+    if (parsed.targetKind === 'instance' && !parsed.instanceId) {
+      throw new BrainV2Error(400, 'INVALID_BRAIN_V2_REQUEST');
+    }
+    if (parsed.targetKind === 'template' && parsed.instanceId !== undefined) {
+      throw new BrainV2Error(400, 'INVALID_BRAIN_V2_REQUEST');
+    }
+  }
+  if (parsed.action === 'marketing.fulfill_points_redemption') {
+    if (parsed.status === undefined && parsed.trackingNumber === undefined && parsed.adminNote === undefined) {
+      throw new BrainV2Error(400, 'INVALID_BRAIN_V2_REQUEST');
+    }
+  }
+  if (parsed.action === 'marketing.upsert_wechat_article_draft') {
+    if (!parsed.slug && !parsed.title) {
+      throw new BrainV2Error(400, 'INVALID_BRAIN_V2_REQUEST');
+    }
+    if (parsed.scheduledDate && !isValidIsoCalendarDate(parsed.scheduledDate)) {
+      throw new BrainV2Error(400, 'INVALID_BRAIN_V2_REQUEST');
+    }
+    if (parsed.publishedDate && !isValidIsoCalendarDate(parsed.publishedDate)) {
       throw new BrainV2Error(400, 'INVALID_BRAIN_V2_REQUEST');
     }
   }
@@ -924,6 +1122,24 @@ function authorization(input: AnyActionInput, identity: BrainV2Identity) {
     case 'pricing.apply_brand_discount':
       allowed = Boolean(policy.pricingExecute);
       break;
+    case 'marketing.upsert_promotion_draft':
+    case 'marketing.set_promotion_status':
+    case 'marketing.review_standard_coupon':
+    case 'marketing.approve_coupon':
+    case 'marketing.fulfill_points_redemption':
+    case 'marketing.upsert_wechat_article_draft':
+      allowed = Boolean(policy.marketingExecute);
+      break;
+    case 'order.update_shipping_info':
+    case 'order.archive_settled':
+      allowed = Boolean(policy.orderExecute || policy.orderIds?.includes(input.orderId));
+      break;
+    case 'after_sale.create_case':
+      allowed = Boolean(policy.afterSaleExecute || policy.orderExecute || policy.orderIds?.includes(input.orderId));
+      break;
+    case 'support.upsert_public_kb_faq':
+      allowed = Boolean(policy.contentExecute);
+      break;
   }
   if (!allowed) throw new BrainV2Error(403, 'BRAIN_V2_TARGET_FORBIDDEN');
   return policy.actorId;
@@ -1016,6 +1232,7 @@ const TIER3_ACTION_LABELS: Record<Tier3Action, string> = {
   'catalog.publish_or_reprice_product': '商品上架/下架或调价',
   'inventory.writeoff_stock_batch': '自有库存出库/报损/盘亏核销',
   'pricing.apply_brand_discount': '调整品牌默认折扣与询价阈值',
+  'marketing.approve_coupon': '优惠券二次授权审批',
 };
 
 async function buildTier3HumanSummary(
@@ -1182,6 +1399,33 @@ async function buildTier3HumanSummary(
       ...base,
       headline: `签批后执行：${brand?.name ?? input.brandId} 默认折扣 ${beforeRate} → ${afterRate}${quoteLimitPart}（影响 ${products.length} 个商品 / ${impact.quoteIds.length} 份报价 / ${impact.pendingOrderIds.length} 笔待审订单）`,
       partyName: brand?.name ?? input.brandId,
+    };
+  }
+  if (input.action === 'marketing.approve_coupon') {
+    const coupon = await tx.coupon.findUnique({
+      where: { id: input.couponId },
+      select: { id: true, name: true, type: true, threshold: true, discount: true, maxUses: true },
+    });
+    const inst = input.targetKind === 'instance' && input.instanceId
+      ? await tx.couponInstance.findFirst({
+          where: { id: input.instanceId, couponId: input.couponId },
+          select: { id: true, code: true, status: true },
+        })
+      : null;
+    const decisionLabel = input.decision === 'approve' ? '授权生效' : '驳回';
+    const typeLabel = coupon?.type === 'unrestricted' ? '无门槛券' : '满减券';
+    const valueText = coupon
+      ? `${typeLabel} 减 ¥${coupon.discount.toFixed(2)}${coupon.threshold > 0 ? `（满 ¥${coupon.threshold.toFixed(2)}）` : ''}`
+      : input.couponId;
+    const maxText = coupon && coupon.maxUses > 0 ? ` · 上限 ${coupon.maxUses} 张` : '';
+    const targetText = input.targetKind === 'instance'
+      ? `券实例 ${inst?.code ?? input.instanceId}`
+      : `券模板「${coupon?.name ?? input.couponId}」`;
+    return {
+      ...base,
+      headline: `签批后执行：${decisionLabel}${targetText} · ${valueText}${maxText}`,
+      partyName: coupon?.name ?? input.couponId,
+      ...(coupon ? { amountCents: Math.round(coupon.discount * 100) } : {}),
     };
   }
   const adjustOp = 'op' in input ? input.op : 'create';
@@ -4609,6 +4853,550 @@ async function applyBrandDiscountAction(
   };
 }
 
+async function upsertPromotionDraftAction(
+  tx: Db,
+  input: Extract<AnyActionInput, { action: 'marketing.upsert_promotion_draft' }>,
+  actor: PurchaseActor,
+): Promise<Effect> {
+  const outcome = await upsertPromotionDraftInTx(tx, {
+    promotionId: input.promotionId,
+    code: input.code,
+    name: input.name,
+    type: input.type,
+    value: input.value,
+    startsAt: input.startsAt,
+    endsAt: input.endsAt,
+    priority: input.priority,
+    exclusive: input.exclusive,
+    ruleDefinition: input.ruleDefinition,
+    products: input.products,
+  }, actor.id, input.expectedVersion);
+  return {
+    before: outcome.before,
+    after: outcome.after,
+    result: {
+      action: input.action,
+      subjectId: outcome.promotion.id,
+      promotionId: outcome.promotion.id,
+      status: outcome.created ? 'created' : 'updated',
+      newVersion: outcome.newVersion,
+    },
+  };
+}
+
+async function setPromotionStatusAction(
+  tx: Db,
+  input: Extract<AnyActionInput, { action: 'marketing.set_promotion_status' }>,
+): Promise<Effect> {
+  const outcome = await setPromotionStatusInTx(tx, input.promotionId, input.status, input.expectedVersion);
+  if (outcome.touchedActive) {
+    await advanceSearchIndexVersion(tx);
+  }
+  const statusMap = {
+    draft: 'draft',
+    active: 'active',
+    paused: 'paused',
+    ended: 'ended',
+  } as const;
+  return {
+    before: outcome.before,
+    after: outcome.after,
+    result: {
+      action: input.action,
+      subjectId: outcome.promotion.id,
+      promotionId: outcome.promotion.id,
+      status: statusMap[input.status],
+      newVersion: outcome.newVersion,
+    },
+  };
+}
+
+async function executeCouponDecision(
+  tx: Db,
+  input: Extract<AnyActionInput, { action: 'marketing.review_standard_coupon' | 'marketing.approve_coupon' }>,
+  actor: PurchaseActor,
+  options: { requireStandard: boolean },
+): Promise<Effect> {
+  const coupon = await tx.coupon.findUnique({
+    where: { id: input.couponId },
+    select: {
+      id: true, name: true, type: true, threshold: true, discount: true, stackable: true,
+      requiresApproval: true, approvalStatus: true, maxUses: true, usedCount: true,
+      scopeType: true, scopeTargets: true, validFrom: true, validUntil: true,
+    },
+  });
+  if (!coupon) throw new BrainV2Error(404, 'COUPON_NOT_FOUND');
+  if (options.requireStandard && isHighRiskCoupon(coupon)) {
+    throw new BrainV2Error(403, 'UNRESTRICTED_COUPON_REQUIRES_TIER3');
+  }
+  const now = new Date();
+  if (input.targetKind === 'instance') {
+    const inst = await tx.couponInstance.findFirst({
+      where: { id: input.instanceId!, couponId: coupon.id },
+      select: {
+        id: true, couponId: true, code: true, userId: true, status: true, issueApprovalStatus: true, expiresAt: true,
+      },
+    });
+    if (!inst) throw new BrainV2Error(404, 'COUPON_INSTANCE_NOT_FOUND');
+    const currentVersion = brainV2CouponInstanceVersion(inst);
+    version(currentVersion, input.expectedVersion);
+    if (input.decision === 'approve') {
+      if (inst.issueApprovalStatus === 'approved' || inst.status !== 'pending') {
+        throw new BrainV2Error(409, 'COUPON_INSTANCE_NOT_PENDING');
+      }
+    } else if (inst.status === 'used') {
+      throw new BrainV2Error(409, 'COUPON_ALREADY_USED');
+    } else if (inst.issueApprovalStatus === 'rejected' && inst.status === 'revoked') {
+      throw new BrainV2Error(400, 'NO_EFFECTIVE_CHANGE');
+    }
+    const updated = await tx.couponInstance.update({
+      where: { id: inst.id },
+      data: {
+        issueApprovalStatus: input.decision === 'approve' ? 'approved' : 'rejected',
+        status: input.decision === 'approve' ? 'active' : 'revoked',
+        ...(input.decision === 'approve' ? { approvedBy: actor.id, approvedAt: now } : {}),
+      },
+      select: {
+        id: true, couponId: true, code: true, userId: true, status: true, issueApprovalStatus: true, expiresAt: true,
+      },
+    });
+    return {
+      before: { ...inst, expectedVersion: currentVersion },
+      after: { ...updated, expectedVersion: brainV2CouponInstanceVersion(updated) },
+      result: {
+        action: input.action,
+        subjectId: inst.id,
+        couponId: coupon.id,
+        couponInstanceId: inst.id,
+        status: input.decision === 'approve' ? 'approved' : 'rejected',
+        approvalStatus: input.decision === 'approve' ? 'approved' : 'rejected',
+        newVersion: brainV2CouponInstanceVersion(updated),
+      },
+    };
+  }
+
+  const currentVersion = brainV2CouponVersion(coupon);
+  version(currentVersion, input.expectedVersion);
+  const nextApproval = input.decision === 'approve' ? 'approved' : 'rejected';
+  if (coupon.approvalStatus === nextApproval) {
+    throw new BrainV2Error(400, 'NO_EFFECTIVE_CHANGE');
+  }
+  const updated = await tx.coupon.update({
+    where: { id: coupon.id },
+    data: {
+      approvalStatus: nextApproval,
+      approvedBy: actor.id,
+      approvedAt: now,
+    },
+    select: {
+      id: true, name: true, type: true, threshold: true, discount: true, stackable: true,
+      requiresApproval: true, approvalStatus: true, maxUses: true, usedCount: true,
+      scopeType: true, scopeTargets: true, validFrom: true, validUntil: true,
+    },
+  });
+  return {
+    before: { ...coupon, expectedVersion: currentVersion },
+    after: { ...updated, expectedVersion: brainV2CouponVersion(updated) },
+    result: {
+      action: input.action,
+      subjectId: coupon.id,
+      couponId: coupon.id,
+      status: nextApproval,
+      approvalStatus: nextApproval,
+      newVersion: brainV2CouponVersion(updated),
+    },
+  };
+}
+
+async function fulfillPointsRedemptionAction(
+  tx: Db,
+  input: Extract<AnyActionInput, { action: 'marketing.fulfill_points_redemption' }>,
+): Promise<Effect> {
+  const existing = await tx.pointsRedemption.findUnique({
+    where: { id: input.redemptionId },
+    include: { user: { select: { email: true } } },
+  });
+  if (!existing) throw new BrainV2Error(404, 'POINTS_REDEMPTION_NOT_FOUND');
+  const currentVersion = brainV2PointsRedemptionVersion(existing);
+  version(currentVersion, input.expectedVersion);
+  if (existing.pointsReturned && input.status && input.status !== 'cancelled') {
+    throw new BrainV2Error(409, 'POINTS_REDEMPTION_LOCKED');
+  }
+  const nextStatus = input.status ?? existing.status;
+  const nextTracking = input.trackingNumber !== undefined ? (input.trackingNumber || null) : existing.trackingNumber;
+  const nextNote = input.adminNote !== undefined ? (input.adminNote || null) : existing.adminNote;
+  if (
+    nextStatus === existing.status
+    && nextTracking === existing.trackingNumber
+    && nextNote === existing.adminNote
+  ) {
+    throw new BrainV2Error(400, 'NO_EFFECTIVE_CHANGE');
+  }
+  const returningPoints = nextStatus === 'cancelled' && !existing.pointsReturned;
+  const updated = await tx.pointsRedemption.updateMany({
+    where: { id: existing.id, status: existing.status, pointsReturned: existing.pointsReturned },
+    data: {
+      ...(input.status !== undefined ? { status: nextStatus } : {}),
+      ...(input.trackingNumber !== undefined ? { trackingNumber: nextTracking } : {}),
+      ...(input.adminNote !== undefined ? { adminNote: nextNote } : {}),
+      ...(returningPoints ? { pointsReturned: true } : {}),
+    },
+  });
+  if (updated.count !== 1) throw new BrainV2Error(409, 'BRAIN_V2_VERSION_CONFLICT');
+  if (returningPoints) {
+    if (existing.pointsCost > 0) {
+      await tx.user.update({
+        where: { id: existing.userId },
+        data: { rebatePoints: { increment: existing.pointsCost } },
+      });
+      await tx.pointsLog.create({
+        data: {
+          userId: existing.userId,
+          delta: existing.pointsCost,
+          type: 'redemption_refund',
+          walletType: 'rebate_points',
+          expiresAt: null,
+          reason: `取消兑换退回绿色积分：${existing.productName}`,
+          relatedId: existing.id,
+        },
+      });
+    }
+    await tx.pointsProduct.updateMany({
+      where: { id: existing.productId, stock: { gte: 0 } },
+      data: { stock: { increment: 1 } },
+    });
+    if (existing.user?.email) {
+      await tx.notification.create({
+        data: {
+          email: existing.user.email,
+          role: 'user',
+          type: 'points_redemption_refund',
+          title: '兑换已取消',
+          content: `兑换「${existing.productName}」已取消，${existing.pointsCost} 绿色积分已退回。`,
+          linkUrl: '/account/points',
+        },
+      });
+    }
+  }
+  const refreshed = await tx.pointsRedemption.findUniqueOrThrow({ where: { id: existing.id } });
+  const newVersion = brainV2PointsRedemptionVersion(refreshed);
+  const receiptStatus = (['processing', 'shipped', 'completed', 'cancelled'] as const)
+    .find(s => s === refreshed.status) ?? 'updated';
+  return {
+    before: { status: existing.status, trackingNumber: existing.trackingNumber, adminNote: existing.adminNote, pointsReturned: existing.pointsReturned, expectedVersion: currentVersion },
+    after: { status: refreshed.status, trackingNumber: refreshed.trackingNumber, adminNote: refreshed.adminNote, pointsReturned: refreshed.pointsReturned, expectedVersion: newVersion },
+    result: {
+      action: input.action,
+      subjectId: refreshed.id,
+      redemptionId: refreshed.id,
+      status: receiptStatus,
+      newVersion,
+    },
+  };
+}
+
+function listRepoWechatSlugs(): string[] {
+  try {
+    return readdirSync(join(process.cwd(), 'content', 'wechat'))
+      .filter(f => /^\d{3,}-[a-z0-9-]+\.md$/.test(f))
+      .map(f => f.slice(0, -3));
+  } catch {
+    return [];
+  }
+}
+
+async function upsertWechatArticleDraftAction(
+  tx: Db,
+  input: Extract<AnyActionInput, { action: 'marketing.upsert_wechat_article_draft' }>,
+  actor: PurchaseActor,
+): Promise<Effect> {
+  const existing = input.slug ? await getWechatDraftRecord(tx, input.slug) : null;
+  const repoSlugs = listRepoWechatSlugs();
+  if (existing) {
+    const currentVersion = brainV2WechatDraftVersion(existing.slug, existing);
+    if (!input.expectedVersion || input.expectedVersion !== currentVersion) {
+      throw new BrainV2Error(409, 'BRAIN_V2_VERSION_CONFLICT');
+    }
+  } else {
+    if (input.expectedVersion !== undefined) {
+      throw new BrainV2Error(409, 'BRAIN_V2_VERSION_CONFLICT');
+    }
+    if (input.slug && repoSlugs.includes(input.slug)) {
+      throw new BrainV2Error(409, 'WECHAT_REPO_SLUG_CONFLICT');
+    }
+  }
+  const slug = input.slug ?? await allocateNextWechatSlug(tx, repoSlugs, input.title ?? 'draft');
+  const title = (input.title ?? existing?.title ?? '').trim();
+  if (!title) throw new BrainV2Error(400, 'INVALID_BRAIN_V2_REQUEST');
+  const cover = input.cover !== undefined
+    ? (input.cover ? validateWechatCoverPath(input.cover) : '')
+    : (existing?.cover ?? '');
+  const wechatUrl = input.wechatUrl !== undefined
+    ? validateWechatArticleUrl(input.wechatUrl)
+    : (existing?.wechatUrl ?? '');
+  const nextRecord = {
+    slug,
+    title,
+    summary: input.summary !== undefined ? input.summary : (existing?.summary ?? ''),
+    bodyMarkdown: input.bodyMarkdown !== undefined ? input.bodyMarkdown : (existing?.bodyMarkdown ?? ''),
+    cover,
+    issue: input.issue !== undefined ? input.issue : (existing?.issue ?? ''),
+    scheduledDate: input.scheduledDate !== undefined ? (input.scheduledDate || null) : (existing?.scheduledDate ?? null),
+    publishedDate: input.publishedDate !== undefined ? (input.publishedDate || null) : (existing?.publishedDate ?? null),
+    wechatUrl,
+    wechatFirst: input.wechatFirst !== undefined ? input.wechatFirst : (existing?.wechatFirst ?? true),
+    updatedBy: actor.id,
+    updatedAt: new Date().toISOString(),
+  };
+  if (existing) {
+    const beforeVer = brainV2WechatDraftVersion(existing.slug, existing);
+    const afterVer = brainV2WechatDraftVersion(nextRecord.slug, nextRecord);
+    if (beforeVer === afterVer) throw new BrainV2Error(400, 'NO_EFFECTIVE_CHANGE');
+  }
+  await saveWechatDraftRecord(tx, nextRecord);
+  const newVersion = brainV2WechatDraftVersion(slug, nextRecord);
+  return {
+    before: existing ? { ...existing, expectedVersion: brainV2WechatDraftVersion(existing.slug, existing) } : null,
+    after: { ...nextRecord, expectedVersion: newVersion },
+    result: {
+      action: input.action,
+      subjectId: slug,
+      slug,
+      status: existing ? 'updated' : 'created',
+      newVersion,
+    },
+  };
+}
+
+async function updateOrderShippingInfoAction(
+  tx: Db,
+  input: Extract<AnyActionInput, { action: 'order.update_shipping_info' }>,
+  actor: PurchaseActor,
+): Promise<Effect> {
+  await brainV2OrderBounds(tx, input.orderId);
+  const [order, allParcels, allShipments, activePos] = await Promise.all([
+    tx.order.findUnique({
+      where: { id: input.orderId },
+      select: { id: true, status: true, archivedAt: true, addressSnapshot: true },
+    }),
+    tx.fulfillmentParcel.findMany({
+      where: { orderId: input.orderId },
+      select: { id: true, route: true, status: true, lines: { select: { purchaseOrderId: true } } },
+    }),
+    tx.shipment.findMany({
+      where: { orderId: input.orderId },
+      select: { id: true },
+    }),
+    tx.purchaseOrder.findMany({
+      where: { orderId: input.orderId, status: { notIn: ['cancelled', 'closed'] } },
+      select: { id: true },
+      orderBy: { id: 'asc' },
+    }),
+  ]);
+  if (!order) throw new BrainV2Error(404, 'ORDER_NOT_FOUND');
+  const dispatchedCustomerParcelIds = allParcels
+    .filter(p => p.route !== 'supplier_to_libereal' && p.status !== 'cancelled')
+    .map(p => p.id);
+  const shipmentIds = allShipments.map(s => s.id);
+  const currentVersion = brainV2OrderShippingVersion(order, dispatchedCustomerParcelIds, shipmentIds);
+  version(currentVersion, input.expectedVersion);
+  if (order.archivedAt || ['completed', 'cancelled', 'closed'].includes(order.status)) {
+    throw new BrainV2Error(409, 'ORDER_ADDRESS_LOCKED');
+  }
+  if (['partially_shipped', 'shipped'].includes(order.status) || dispatchedCustomerParcelIds.length > 0 || shipmentIds.length > 0) {
+    throw new BrainV2Error(409, 'ORDER_ALREADY_DISPATCHED');
+  }
+  const nextInst = input.institution === undefined ? (order.addressSnapshot?.institution ?? null) : (input.institution || null);
+  if (
+    order.addressSnapshot
+    && order.addressSnapshot.name === input.name
+    && order.addressSnapshot.phone === input.phone
+    && order.addressSnapshot.address === input.address
+    && (order.addressSnapshot.institution ?? null) === nextInst
+  ) {
+    throw new BrainV2Error(400, 'NO_EFFECTIVE_CHANGE');
+  }
+  const snapshot = await tx.orderAddressSnapshot.upsert({
+    where: { orderId: order.id },
+    create: { orderId: order.id, name: input.name, phone: input.phone, address: input.address, institution: nextInst },
+    update: { name: input.name, phone: input.phone, address: input.address, institution: nextInst },
+  });
+  await tx.orderEvent.create({
+    data: {
+      orderId: order.id,
+      type: 'address_updated',
+      actorId: actor.id,
+      actorEmail: actor.email,
+      message: '收货地址已通过管理助手更新',
+    },
+  });
+  const dispatchedPoIds = new Set<string>();
+  for (const parcel of allParcels) {
+    if (parcel.status === 'cancelled') continue;
+    for (const line of parcel.lines) {
+      if (line.purchaseOrderId) dispatchedPoIds.add(line.purchaseOrderId);
+    }
+  }
+  const linkedUndispatchedPurchaseOrderIds = activePos
+    .map(po => po.id)
+    .filter(poId => !dispatchedPoIds.has(poId));
+  const newVersion = brainV2OrderShippingVersion({ ...order, addressSnapshot: snapshot }, dispatchedCustomerParcelIds, shipmentIds);
+  return {
+    before: { addressSnapshot: order.addressSnapshot, expectedVersion: currentVersion },
+    after: { addressSnapshot: snapshot, linkedUndispatchedPurchaseOrderIds, expectedVersion: newVersion },
+    result: {
+      action: input.action,
+      subjectId: order.id,
+      orderId: order.id,
+      status: 'updated',
+      linkedUndispatchedPurchaseOrderIds,
+      newVersion,
+    },
+  };
+}
+
+async function archiveSettledOrderAction(
+  tx: Db,
+  input: Extract<AnyActionInput, { action: 'order.archive_settled' }>,
+  actor: PurchaseActor,
+): Promise<Effect> {
+  await brainV2OrderBounds(tx, input.orderId);
+  const current = await brainV2OrderAcceptance(tx, input.orderId);
+  version(current.expectedVersion, input.expectedVersion);
+  const order = await tx.order.findUnique({
+    where: { id: input.orderId },
+    select: { id: true, status: true, archivedAt: true, receivable: { select: { status: true } } },
+  });
+  if (!order) throw new BrainV2Error(404, 'ORDER_NOT_FOUND');
+  if (order.archivedAt) throw new BrainV2Error(400, 'NO_EFFECTIVE_CHANGE');
+  const alipayBlocked = await recordWithdrawalsAwaitingAlipayReview(tx, [order.id], actor, 'archived');
+  if (alipayBlocked) throw new BrainV2Error(409, 'ALIPAY_REVIEW_PENDING');
+  if (!['completed', 'cancelled', 'closed'].includes(order.status) || receivableOccupiesCredit(order.receivable?.status)) {
+    throw new BrainV2Error(409, 'ORDER_ARCHIVE_BLOCKED');
+  }
+  const now = new Date();
+  await tx.order.update({
+    where: { id: order.id },
+    data: { archivedAt: now, autoCloseAt: null },
+  });
+  await tx.orderEvent.create({
+    data: {
+      orderId: order.id,
+      type: 'archived',
+      actorId: actor.id,
+      actorEmail: actor.email,
+      message: '已结订单已归档',
+    },
+  });
+  const refreshed = await brainV2OrderAcceptance(tx, order.id);
+  return {
+    before: { status: order.status, archivedAt: null, expectedVersion: current.expectedVersion },
+    after: { status: order.status, archivedAt: now.toISOString(), expectedVersion: refreshed.expectedVersion },
+    result: {
+      action: input.action,
+      subjectId: order.id,
+      orderId: order.id,
+      status: 'archived',
+      newVersion: refreshed.expectedVersion,
+    },
+  };
+}
+
+async function createAfterSaleCaseAction(
+  tx: Db,
+  input: Extract<AnyActionInput, { action: 'after_sale.create_case' }>,
+  actor: PurchaseActor,
+  identity: BrainV2Identity,
+  requestKey: string,
+): Promise<Effect> {
+  await brainV2OrderBounds(tx, input.orderId);
+  const current = await brainV2OrderAcceptance(tx, input.orderId);
+  version(current.expectedVersion, input.expectedVersion);
+  const order = await tx.order.findUnique({ where: { id: input.orderId }, select: { id: true, archivedAt: true } });
+  if (!order) throw new BrainV2Error(404, 'ORDER_NOT_FOUND');
+  if (order.archivedAt) throw new BrainV2Error(409, 'ORDER_ARCHIVED');
+
+  const data: Record<string, unknown> = {
+    orderItemId: input.orderItemId,
+    quantity: input.quantity,
+    issue: input.issue,
+    channel: input.channel,
+    note: input.note,
+    reference: input.reference ?? input.reason ?? 'HARNESS-V2-AFTER-SALE-OPEN',
+    sha256: input.sha256 ?? pricingContentHash({ action: input.action, orderId: input.orderId, requestKey }),
+    occurredAt: input.occurredAt ?? new Date().toISOString(),
+    documentRow: input.documentRow ?? 1,
+    ...(input.relatedCents !== undefined ? { relatedCents: input.relatedCents } : {}),
+    ...(input.shortfallId ? { shortfallId: input.shortfallId } : {}),
+    ...(input.originalParcelLineId ? { originalParcelLineId: input.originalParcelLineId } : {}),
+  };
+  const openInput = { orderId: input.orderId, caseId: '', action: 'open' as const, requestId: requestKey, data };
+  const preview = await afterSaleAction(tx, openInput, actor);
+  const auth = buildAdminAuthorization('orders.write', actor.id, identity.client.clientId);
+  const created = await afterSaleAction(tx, openInput, actor, { hash: preview.actionHash, authorization: auth });
+  if (!created.caseId) throw new BrainV2Error(500, 'AFTER_SALE_CREATE_FAILED');
+  const newVersion = await brainV2AfterSaleVersion(tx, created.caseId);
+  return {
+    before: { orderId: input.orderId, expectedVersion: current.expectedVersion },
+    after: { caseId: created.caseId, orderId: input.orderId, orderItemId: input.orderItemId, quantity: input.quantity, issue: input.issue },
+    result: {
+      action: input.action,
+      subjectId: created.caseId,
+      caseId: created.caseId,
+      orderId: input.orderId,
+      status: 'opened',
+      customerState: 'reported',
+      supplierState: 'unreviewed',
+      newVersion,
+    },
+  };
+}
+
+async function upsertPublicKbFaqAction(
+  tx: Db,
+  input: Extract<AnyActionInput, { action: 'support.upsert_public_kb_faq' }>,
+  actor: PurchaseActor,
+): Promise<Effect> {
+  assertPublicKbContentClean({ category: input.category, question: input.question, answer: input.answer });
+  const existing = await getPublicKbCustomFaq(tx, input.faqId);
+  if (existing) {
+    const currentVersion = brainV2PublicKbFaqVersion(existing);
+    if (!input.expectedVersion || input.expectedVersion !== currentVersion) {
+      throw new BrainV2Error(409, 'BRAIN_V2_VERSION_CONFLICT');
+    }
+  } else if (input.expectedVersion !== undefined) {
+    throw new BrainV2Error(409, 'BRAIN_V2_VERSION_CONFLICT');
+  }
+  const nextEntry = {
+    id: input.faqId,
+    category: input.category,
+    question: input.question,
+    answer: input.answer,
+    published: input.published !== undefined ? input.published : (existing?.published ?? true),
+    sortOrder: input.sortOrder !== undefined ? input.sortOrder : (existing?.sortOrder ?? 100),
+    updatedBy: actor.id,
+    updatedAt: new Date().toISOString(),
+  };
+  if (existing) {
+    if (brainV2PublicKbFaqVersion(existing) === brainV2PublicKbFaqVersion(nextEntry)) {
+      throw new BrainV2Error(400, 'NO_EFFECTIVE_CHANGE');
+    }
+  }
+  await savePublicKbCustomFaq(tx, nextEntry);
+  const newVersion = brainV2PublicKbFaqVersion(nextEntry);
+  return {
+    before: existing ? { ...existing, expectedVersion: brainV2PublicKbFaqVersion(existing) } : null,
+    after: { ...nextEntry, expectedVersion: newVersion },
+    result: {
+      action: input.action,
+      subjectId: input.faqId,
+      faqId: input.faqId,
+      status: existing ? 'updated' : 'created',
+      newVersion,
+    },
+  };
+}
+
 export async function executeBrainV2(raw: unknown, identity: BrainV2Identity) {
   const parsed = parseInput(raw);
   const isTier3 = TIER3_ACTIONS.has(parsed.action);
@@ -4718,6 +5506,36 @@ export async function executeBrainV2(raw: unknown, identity: BrainV2Identity) {
         case 'pricing.apply_brand_discount':
           effect = await applyBrandDiscountAction(tx, cleanActionInput, actor, identity, binding);
           break;
+        case 'marketing.upsert_promotion_draft':
+          effect = await upsertPromotionDraftAction(tx, cleanActionInput, actor);
+          break;
+        case 'marketing.set_promotion_status':
+          effect = await setPromotionStatusAction(tx, cleanActionInput);
+          break;
+        case 'marketing.review_standard_coupon':
+          effect = await executeCouponDecision(tx, cleanActionInput, actor, { requireStandard: true });
+          break;
+        case 'marketing.approve_coupon':
+          effect = await executeCouponDecision(tx, cleanActionInput, actor, { requireStandard: false });
+          break;
+        case 'marketing.fulfill_points_redemption':
+          effect = await fulfillPointsRedemptionAction(tx, cleanActionInput);
+          break;
+        case 'marketing.upsert_wechat_article_draft':
+          effect = await upsertWechatArticleDraftAction(tx, cleanActionInput, actor);
+          break;
+        case 'order.update_shipping_info':
+          effect = await updateOrderShippingInfoAction(tx, cleanActionInput, actor);
+          break;
+        case 'order.archive_settled':
+          effect = await archiveSettledOrderAction(tx, cleanActionInput, actor);
+          break;
+        case 'after_sale.create_case':
+          effect = await createAfterSaleCaseAction(tx, cleanActionInput, actor, identity, auditId);
+          break;
+        case 'support.upsert_public_kb_faq':
+          effect = await upsertPublicKbFaqAction(tx, cleanActionInput, actor);
+          break;
       }
       identity.assertCurrent();
       const secrets = [identity.client.tokenSha256, process.env.AUTH_SECRET, process.env.NEXTAUTH_SECRET];
@@ -4727,6 +5545,13 @@ export async function executeBrainV2(raw: unknown, identity: BrainV2Identity) {
         : cleanActionInput.action === 'catalog.upsert_product_draft' || cleanActionInput.action === 'catalog.publish_or_reprice_product' ? 'Product'
         : cleanActionInput.action === 'inventory.adjust_stock_batch' || cleanActionInput.action === 'inventory.writeoff_stock_batch' ? 'InventoryBatch'
         : cleanActionInput.action === 'pricing.apply_brand_discount' ? 'Brand'
+        : cleanActionInput.action === 'marketing.upsert_promotion_draft' || cleanActionInput.action === 'marketing.set_promotion_status' ? 'Promotion'
+        : cleanActionInput.action === 'marketing.review_standard_coupon' || cleanActionInput.action === 'marketing.approve_coupon'
+          ? (cleanActionInput.targetKind === 'instance' ? 'CouponInstance' : 'Coupon')
+        : cleanActionInput.action === 'marketing.fulfill_points_redemption' ? 'PointsRedemption'
+        : cleanActionInput.action === 'marketing.upsert_wechat_article_draft' ? 'WechatArticle'
+        : cleanActionInput.action === 'support.upsert_public_kb_faq' ? 'PublicKbFaq'
+        : cleanActionInput.action === 'after_sale.create_case' ? 'AfterSaleCase'
         : 'inquiryId' in cleanActionInput ? 'Inquiry'
         : 'caseId' in cleanActionInput ? 'AfterSaleCase'
         : 'orderId' in cleanActionInput ? 'Order'
@@ -4757,6 +5582,7 @@ export async function executeBrainV2(raw: unknown, identity: BrainV2Identity) {
       || cleanActionInput.action === 'inventory.adjust_stock_batch'
       || cleanActionInput.action === 'inventory.writeoff_stock_batch'
       || cleanActionInput.action === 'pricing.apply_brand_discount'
+      || cleanActionInput.action === 'marketing.set_promotion_status'
     )) {
       try {
         invalidateProductFilters();

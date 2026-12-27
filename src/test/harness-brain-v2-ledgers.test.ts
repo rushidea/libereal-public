@@ -415,6 +415,7 @@ it('includes the other dated calendar sources, keeps the latest invoice review, 
   vi.spyOn(ledgerSource, 'readLedgerWechat').mockResolvedValue([{
     slug: '001-synthetic-calendar-article', title: '测试公众号推文',
     status: 'scheduled', scheduledDate: '2040-06-11', publishedDate: null,
+    source: 'repo_file', summary: '', issue: '', cover: '', wechatUrl: '', expectedVersion: null,
   }]);
   await seedV2Records();
   await seedV2Order();
