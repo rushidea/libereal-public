@@ -28,31 +28,38 @@ function readWebpAnimMeta(publicUrl: string) {
   let pos = 12;
   let frames = 0;
   let totalMs = 0;
+  let hasXmp = false;
   while (pos + 8 <= data.length) {
     const fourcc = data.subarray(pos, pos + 4).toString('ascii');
     const size = data.readUInt32LE(pos + 4);
     if (fourcc === 'ANMF' && pos + 8 + 16 <= data.length) {
       frames += 1;
       totalMs += data.readUIntLE(pos + 8 + 12, 3);
+    } else if (fourcc === 'XMP ') {
+      hasXmp = true;
     }
     pos += 8 + size + (size & 1);
   }
-  return { frames, totalMs, bytes: data.length };
+  return { frames, totalMs, bytes: data.length, hasXmp };
 }
 
 describe('topic-card-media registry and live-photo assets', () => {
-  it('maps all 48 published research trends to existing static and animated WebP assets', () => {
+  it('maps all 48 published research trends 1-to-1 to unique static and animated WebP assets', () => {
     expect(researchTrendTopics.length).toBe(48);
-    expect(UNIQUE_RESEARCH_TREND_STEMS.length).toBe(24);
+    expect(UNIQUE_RESEARCH_TREND_STEMS.length).toBe(48);
+    const seenLive = new Set<string>();
     for (const topic of researchTrendTopics) {
       const artwork = getResearchTrendArtwork(topic.id);
       expect(artwork, `Missing artwork mapping for ${topic.id}`).toBeDefined();
+      expect(seenLive.has(artwork!.liveWebp), `Shared trend liveWebp ${artwork!.liveWebp} for ${topic.id}`).toBe(false);
+      seenLive.add(artwork!.liveWebp);
       expect(fs.existsSync(path.join(PUBLIC_ROOT, artwork!.webp.replace(/^\/+/, '')))).toBe(true);
       expect(fs.existsSync(path.join(PUBLIC_ROOT, artwork!.avif.replace(/^\/+/, '')))).toBe(true);
     }
     for (const stem of UNIQUE_RESEARCH_TREND_STEMS) {
       const meta = readWebpAnimMeta(`/images/live-photo/trends/${stem}.webp`);
       expect(meta.frames, `Expected animated WebP frames for trend ${stem}`).toBeGreaterThanOrEqual(24);
+      expect(meta.hasXmp, `Expected XMP copyright chunk for trend ${stem}`).toBe(true);
     }
   });
 
