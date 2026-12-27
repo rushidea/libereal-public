@@ -12,7 +12,7 @@ const RESPONSE_HEADERS = {
 function parseLimit(searchParams: URLSearchParams): number {
   const parsed = Number.parseInt(searchParams.get('limit') ?? '', 10);
   if (!Number.isFinite(parsed)) return DISCOVERY_PAGE_SIZE;
-  return Math.min(100, Math.max(1, parsed));
+  return Math.min(200, Math.max(1, parsed));
 }
 
 function response(

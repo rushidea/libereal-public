@@ -232,7 +232,7 @@ describe('refreshDiscoveries PubMed fallback', () => {
     vi.restoreAllMocks();
   });
 
-  it('falls back to PubMed when CMI RSS returns 503 and refreshes all 9 journals', async () => {
+  it('falls back to PubMed when CMI RSS returns 503 and refreshes all 18 journals', async () => {
     vi.spyOn(console, 'warn').mockImplementation(() => {});
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
       const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
@@ -281,18 +281,36 @@ describe('refreshDiscoveries PubMed fallback', () => {
           },
         });
       }
+      if (url.includes('api.crossref.org/journals/2522-8552/works')) {
+        return Response.json({
+          message: {
+            items: [{
+              DOI: '10.1631/bdm.2600191',
+              title: ['BDM study'],
+              published: { 'date-parts': [[2026, 12, 22]] },
+            }],
+          },
+        });
+      }
       if (url.includes('esearch.fcgi')) {
-        if (url.includes('Cell%20Mol%20Immunol')) {
-          return Response.json({ esearchresult: { idlist: ['43228843'] } });
-        }
-        if (url.includes('Chinese%20Journal%20of%20Natural%20Medicines')) {
-          return Response.json({ esearchresult: { idlist: ['43072981'] } });
-        }
-        if (url.includes('Smart%20Medicine')) {
-          return Response.json({ esearchresult: { idlist: ['43067906'] } });
-        }
-        if (url.includes('BioDesign%20Research')) {
-          return Response.json({ esearchresult: { idlist: ['42960151'] } });
+        const pmMap: Array<[string, string]> = [
+          ['Cell%20Mol%20Immunol', '43228843'],
+          ['Chinese%20Journal%20of%20Natural%20Medicines', '43072981'],
+          ['Smart%20Medicine', '43067906'],
+          ['BioDesign%20Research', '42960151'],
+          ['J%20Zhejiang%20Univ%20Sci%20B', '43115096'],
+          ['Eye%20Vis', '43173467'],
+          ['World%20J%20Pediatr', '43228945'],
+          ['Phenomics', '42999755'],
+          ['Life%20Metab', '43115449'],
+          ['Transl%20Neurodegener', '43218553'],
+          ['Med-X', '43206487'],
+          ['J%20Integr%20Med', '43223737'],
+        ];
+        for (const [needle, uid] of pmMap) {
+          if (url.includes(needle)) {
+            return Response.json({ esearchresult: { idlist: [uid] } });
+          }
         }
       }
       if (url.includes('esummary.fcgi')) {
@@ -313,11 +331,18 @@ describe('refreshDiscoveries PubMed fallback', () => {
     });
 
     const refreshed = await refreshDiscoveries();
-    for (const id of ['jbr', 'cjnm', 'kd', 'er', 'sm', 'bdr', 'cmi', 'inm', 'cme'] as const) {
+    const expectedIds = [
+      'jbr', 'cjnm', 'kd', 'er', 'sm', 'bdr',
+      'cmi', 'inm', 'cme',
+      'jzusb', 'bdm', 'eav', 'wjp',
+      'phenomics', 'lifemet', 'tn', 'medx', 'jim',
+    ] as const;
+    for (const id of expectedIds) {
       expect(refreshed.sources[id]).toEqual({ fetched: 1, available: true });
     }
     expect(refreshed.discoveries.some((item) => item.journalId === 'cmi' && item.id === 'cmi-43228843')).toBe(true);
     expect(refreshed.discoveries.some((item) => item.journalId === 'er' && item.publishedAt === '2026-11-26')).toBe(true);
+    expect(refreshed.discoveries.some((item) => item.journalId === 'bdm' && item.doi === '10.1631/bdm.2600191')).toBe(true);
     expect(refreshed.discoveries.some((item) => item.journalId === 'inm' && item.doi === '10.1002/inm3.1')).toBe(true);
     expect(refreshed.discoveries.some((item) => item.journalId === 'cme' && item.doi === '10.53964/cme.2026004')).toBe(true);
   });

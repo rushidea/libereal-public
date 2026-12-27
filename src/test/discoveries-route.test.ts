@@ -44,6 +44,15 @@ const cache: DiscoveryCacheData = {
     cmi: { fetched: 2, available: true },
     inm: { fetched: 1, available: true },
     cme: { fetched: 1, available: true },
+    jzusb: { fetched: 1, available: true },
+    bdm: { fetched: 1, available: true },
+    eav: { fetched: 1, available: true },
+    wjp: { fetched: 1, available: true },
+    phenomics: { fetched: 1, available: true },
+    lifemet: { fetched: 1, available: true },
+    tn: { fetched: 1, available: true },
+    medx: { fetched: 1, available: true },
+    jim: { fetched: 1, available: true },
   },
 };
 
@@ -66,14 +75,14 @@ describe('GET /api/discoveries', () => {
     expect(mocks.refreshDiscoveries).not.toHaveBeenCalled();
   });
 
-  it('allows limits above 50 up to 100 for multi-journal views', async () => {
-    const many = Array.from({ length: 72 }, (_, index) => ({ ...item, id: `cmi-${index}` }));
+  it('allows limits above 100 up to 200 for 18-journal views', async () => {
+    const many = Array.from({ length: 144 }, (_, index) => ({ ...item, id: `cmi-${index}` }));
     mocks.readDiscoveryCache.mockReturnValueOnce({ ...cache, discoveries: many });
-    const response = await GET(new Request('https://libereal.cn/api/discoveries?limit=80'));
+    const response = await GET(new Request('https://libereal.cn/api/discoveries?limit=160'));
 
     expect(response.status).toBe(200);
     const payload = await response.json() as { discoveries: DiscoveryItem[] };
-    expect(payload.discoveries).toHaveLength(72);
+    expect(payload.discoveries).toHaveLength(144);
   });
 
   it('writes successful refresh results to the cache', async () => {

@@ -23,6 +23,15 @@ const PUBMED_JOURNAL_QUERIES: Partial<Record<DiscoveryJournalId, string>> = {
   sm: '"Smart Medicine"[jour] OR "Smart Med"[jour]',
   bdr: '"BioDesign Research"[jour] OR "Biodes Res"[jour]',
   cmi: '"Cell Mol Immunol"[jour]',
+  jzusb: '"J Zhejiang Univ Sci B"[jour]',
+  bdm: '"Biodes Manuf"[jour] OR "Bio-Design and Manufacturing"[jour]',
+  eav: '"Eye Vis (Lond)"[jour] OR "Eye and Vision"[jour]',
+  wjp: '"World J Pediatr"[jour]',
+  phenomics: '"Phenomics"[jour]',
+  lifemet: '"Life Metab"[jour] OR "Life Metabolism"[jour]',
+  tn: '"Transl Neurodegener"[jour]',
+  medx: '"Med-X"[jour] OR 2731-9377[ISSN]',
+  jim: '"J Integr Med"[jour]',
 };
 
 const CROSSREF_SOURCES: Partial<Record<DiscoveryJournalId, { issn: string; sort: 'published' | 'created' }>> = {
@@ -31,6 +40,10 @@ const CROSSREF_SOURCES: Partial<Record<DiscoveryJournalId, { issn: string; sort:
   bdr: { issn: '2693-1257', sort: 'created' },
   inm: { issn: '3067-2775', sort: 'published' },
   cme: { issn: '3005-7086', sort: 'published' },
+  bdm: { issn: '2522-8552', sort: 'published' },
+  phenomics: { issn: '2730-5848', sort: 'published' },
+  lifemet: { issn: '2755-0230', sort: 'published' },
+  medx: { issn: '2731-9377', sort: 'published' },
 };
 
 const PER_JOURNAL_LIMIT = 8;
@@ -559,6 +572,24 @@ function fetchJournalDiscoveries(
       ]);
     case 'cme':
       return fetchCrossrefDiscoveries(journalId, limit);
+    case 'jzusb':
+    case 'eav':
+    case 'wjp':
+    case 'tn':
+    case 'jim':
+      return fetchPubMedDiscoveries(journalId, limit);
+    case 'bdm':
+      return fetchWithFallback(journalId, [
+        () => fetchCrossrefDiscoveries(journalId, limit),
+        () => fetchPubMedDiscoveries(journalId, limit),
+      ]);
+    case 'phenomics':
+    case 'lifemet':
+    case 'medx':
+      return fetchWithFallback(journalId, [
+        () => fetchPubMedDiscoveries(journalId, limit),
+        () => fetchCrossrefDiscoveries(journalId, limit),
+      ]);
   }
 }
 
