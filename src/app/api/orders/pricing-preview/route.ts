@@ -31,7 +31,7 @@ import { formatCouponScopeLabel } from '@/lib/coupon-scope';
 import { requireOrganizationPermission } from '@/lib/organization-service';
 import type { Prisma } from '@prisma/client';
 import type { VerifiedItem, PriceLookupItem, CouponPromotionPricingEvidence } from '@/lib/pricing';
-import { createUnifiedPricingSnapshot, resolveUnifiedPricingIdentities, type UnifiedPricingIdentity, type UnifiedPricingSnapshot } from '@/lib/unified-pricing-snapshot';
+import { createUnifiedPricingSnapshot, resolveUnifiedPricingIdentities, resolveUnifiedPricingSources, type UnifiedPricingIdentity, type UnifiedPricingSnapshot } from '@/lib/unified-pricing-snapshot';
 import { allocateUnifiedBandsToSources } from '@/lib/unified-price-band-sources';
 import { INVALID_PROMOTION_PREFERENCE, parsePromotionPreference, PROMOTION_PREFERENCE_UNAVAILABLE } from '@/lib/cart-promotions/promotion-preference';
 
@@ -101,10 +101,14 @@ async function unifiedVerifiedItems(
 ): Promise<{ verifiedItems: VerifiedItem[]; displayItems?: Array<Omit<VerifiedItem, 'unitPrice'> & { unitPrice: number | null }>; verifiedSubtotal: number; mismatchedCount: number; multiLinePromotionIds: Set<string> }> {
   const now = new Date();
   return client.$transaction(async (tx) => {
-    const identities: UnifiedPricingIdentity[] = [];
-    for (const item of rawItems) {
-      identities.push((await resolveIdentities(tx as Prisma.TransactionClient, { lines: [{ productId: item.productId, catalogNumber: item.catalogNumber, variantId: item.variantId, brand: item.brand, quantity: item.quantity! }] })).items[0]);
-    }
+    const lookupLines = rawItems.map((item) => ({ productId: item.productId, catalogNumber: item.catalogNumber, variantId: item.variantId, brand: item.brand, quantity: item.quantity! }));
+    const useFastSources = resolveIdentities === resolveUnifiedPricingIdentities;
+    const resolvedSources = useFastSources
+      ? await resolveUnifiedPricingSources(tx as Prisma.TransactionClient, lookupLines)
+      : null;
+    const identities: UnifiedPricingIdentity[] = resolvedSources
+      ? resolvedSources.map(({ identity }) => identity)
+      : (await resolveIdentities(tx as Prisma.TransactionClient, { lines: lookupLines })).items;
     const grouped = new Map<string, { productId: string; variantId: string | null; quantity: number; sourceIndexes: number[] }>();
     identities.forEach((identity, index) => {
       const entry = grouped.get(identity.id) ?? { productId: identity.productId, variantId: identity.variantId, quantity: 0, sourceIndexes: [] };
@@ -122,7 +126,8 @@ async function unifiedVerifiedItems(
     const snapshot = await createSnapshot(tx as Prisma.TransactionClient, { lines: identities.map((identity, sourceIndex) => ({
       productId: identity.productId, variantId: identity.variantId, quantity: identity.quantity,
       promoMark: rawItems[sourceIndex]?.promoMark ?? null,
-    })), userId, now, ...(excludedPromotionIds ? { excludedPromotionIds } : {}) });
+    })), userId, now, ...(excludedPromotionIds ? { excludedPromotionIds } : {}),
+      ...(resolvedSources ? { preloaded: { resolvedSources } } : {}) });
     const resultBySku = new Map(snapshot.pricing.lines.map((line) => [JSON.stringify([line.productId, line.variantId]), line]));
     const productById = new Map(snapshot.evidence.products.map((product) => [product.id, product]));
     const rows: Array<{ item: VerifiedItem & { sourceIndex: number }; sourceIndex: number }> = [];
