@@ -102,7 +102,7 @@ export const DISCOVERY_JOURNALS = [
     ],
     focus: '基础医学、临床医学、转化医学与公共卫生',
     description: '前身为《南京医科大学学报（英文版）》，由南京医科大学主办，刊发基础医学、临床医学、转化医学及公共卫生领域的原创研究与综述。',
-    homepageUrl: 'https://www.jbr-pub.org.cn/',
+    homepageUrl: 'http://www.jbr-pub.org.cn/',
     coverUrl: '/api/discoveries/cover/jbr',
     coverFit: 'cover',
   },
