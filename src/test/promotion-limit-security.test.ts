@@ -67,14 +67,25 @@ it('preserves the solver limit code and HTTP 409 when the injected calculation e
 
 it.each(['inquiry', 'protected'] as const)('leaves %s product for quotation without exposing a payable price', async (kind) => {
   const snapshot = await import('@/lib/unified-pricing-snapshot');
-  const pricing = await import('@/lib/pricing');
-  const identity = vi.spyOn(snapshot, 'resolveUnifiedPricingIdentities').mockResolvedValue({ items: [
-    { id: 'synthetic', productId: 'synthetic', variantId: null, quantity: 1, available: true, stockQuantity: 10 },
-  ] } as never);
-  const protectedCheck = vi.spyOn(pricing, 'usesProtectedBrandPricing').mockResolvedValue(kind === 'protected');
+  const product = { id: 'synthetic', catalogNumber: 'SYN-1', name: 'Synthetic', spec: null, category: null, subcategory: null,
+    deletedAt: null, inStock: true, stockQuantity: 10, leadTime: null, hazardous: false, subBrand: null,
+    price: 10, originalPrice: 10000, promotionalPrice: null, minimumSalePrice: null,
+    pricingMode: kind === 'inquiry' ? 'inquiry' : 'fixed',
+    brand: 'Synthetic', brandRecordId: kind === 'protected' ? 'brand-protected' : null, variants: [] };
+  const sources = vi.spyOn(snapshot, 'resolveUnifiedPricingSources').mockResolvedValue([{
+    identity: { id: 'synthetic', productId: 'synthetic', variantId: null, quantity: 1, catalogNumber: 'SYN-1', name: 'Synthetic',
+      brand: 'Synthetic', category: null, subcategory: null, deletedAt: null, pricingMode: product.pricingMode,
+      available: true, stockQuantity: 10, leadTime: null, spec: null },
+    product: product as never,
+    variant: null,
+  }]);
   const create = vi.spyOn(snapshot, 'createUnifiedPricingSnapshot');
-  const tx = { product: { findMany: async () => [{ id: 'synthetic', price: 10, pricingMode: kind === 'inquiry' ? 'inquiry' : 'fixed',
-    brand: 'Synthetic', brandRecordId: null, variants: [] }] } };
+  const tx = {
+    product: { findMany: async () => [product] },
+    brand: { findMany: async () => kind === 'protected'
+      ? [{ id: 'brand-protected', name: 'Synthetic', isActive: true, defaultDiscountRate: 0.7, supplierQuoteRequiredAbove: 5000 }]
+      : [] },
+  };
   const syntheticClient = { $transaction: async (fn: (value: typeof tx) => unknown) => fn(tx) };
   try {
     const { POST } = await import('@/app/api/promotions/cart/route');
@@ -85,7 +96,7 @@ it.each(['inquiry', 'protected'] as const)('leaves %s product for quotation with
     expect(await response.json()).toMatchObject({ lineTotals: [null], total: 0 });
     expect(create).not.toHaveBeenCalled();
   } finally {
-    identity.mockRestore(); protectedCheck.mockRestore(); create.mockRestore();
+    sources.mockRestore(); create.mockRestore();
   }
 });
 
@@ -148,23 +159,27 @@ it('rejects an overbroad synthetic lookup with coded 409 before pricing or any d
 
 it('accepts the union when all optional items can be priced together', async () => {
   const snapshot = await import('@/lib/unified-pricing-snapshot');
-  const pricing = await import('@/lib/pricing');
   const items = ['a', 'b', 'c'].map((id) => ({ id, productId: id, variantId: null, quantity: 1, available: true, stockQuantity: 10,
     catalogNumber: id, brand: 'Synthetic', name: id, spec: '' }));
-  const identities = vi.spyOn(snapshot, 'resolveUnifiedPricingIdentities').mockResolvedValue({ items } as never);
-  const protectedCheck = vi.spyOn(pricing, 'usesProtectedBrandPricing').mockResolvedValue(false);
+  const products = items.map((item) => ({ id: item.productId, catalogNumber: item.catalogNumber, name: item.name, spec: '',
+    category: null, subcategory: null, deletedAt: null, inStock: true, stockQuantity: 10, leadTime: null, hazardous: false,
+    subBrand: null, price: null, originalPrice: null, promotionalPrice: null, minimumSalePrice: null,
+    pricingMode: 'fixed', brand: 'Synthetic', brandRecordId: null, variants: [] }));
+  const sources = vi.spyOn(snapshot, 'resolveUnifiedPricingSources').mockResolvedValue(
+    items.map((item, idx) => ({ identity: item as never, product: products[idx] as never, variant: null })),
+  );
   const create = vi.spyOn(snapshot, 'createUnifiedPricingSnapshot').mockResolvedValue({ items,
     pricing: { totalCents: 150, promotionIds: [], allocationIds: [], lines: items.map((item, index) => ({ ...item, totalAfterCents: 50,
       priceBands: [{ sourceLineId: String(index), quantity: 1, unitCents: 50, source: 'promotion' }] })) },
     evidence: { ordinaryUnitPricesCents: [null, null, null], promotions: [], campaigns: [], legacyCartPromotions: [], legacyCartCandidates: [] } } as never);
-  const tx = { product: { findMany: async () => items.map((item) => ({ id: item.productId, price: null, pricingMode: 'fixed', brand: 'Synthetic', brandRecordId: null, variants: [] })) } };
+  const tx = { product: { findMany: async () => products }, brand: { findMany: async () => [] } };
   try {
     const { POST } = await import('@/app/api/promotions/cart/route');
     const request = new Request('https://example.test/api/promotions/cart', { method: 'POST', body: JSON.stringify(items) });
     const response = await POST.forTest(request as never, { client: { $transaction: async (fn: (value: typeof tx) => unknown) => fn(tx) } as never, userId: async () => null });
     expect(response.status).toBe(200);
     expect(await response.json()).toMatchObject({ lineTotals: [50, 50, 50], total: 150 });
-  } finally { identities.mockRestore(); protectedCheck.mockRestore(); create.mockRestore(); }
+  } finally { sources.mockRestore(); create.mockRestore(); }
 });
 
 it.each([false, true])('compares real optional coverage for a repeated offer (repeat=%s)', async (repeat) => {
