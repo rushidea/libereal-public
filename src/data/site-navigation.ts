@@ -6,6 +6,7 @@ import { PROTOCOL_DISCIPLINE_GROUPS } from './protocol-taxonomy';
 import { BUFFER_CATEGORY_ORDER } from './buffer-categories';
 import { CALCULATOR_NAV_GROUPS, type CalculatorNavGroupId } from './calculator-navigation';
 import { experimentFaqCategories } from './experiment-faqs';
+import { DISCOVERY_JOURNALS } from './discoveries';
 import { getUniquePublicTools, groupPublicTools, type ToolGroupId } from '@/lib/public-tools';
 
 export type SiteNavigationAction = 'quick-order';
@@ -238,11 +239,11 @@ const academicLinks: SiteNavigationLink[] = [
     id: 'journals',
     label: '期刊论文',
     href: '/academic-support/journals',
-    children: [
-      { id: 'journal-jbr', label: 'Journal of Biomedical Research', href: '/academic-support/journals?journal=jbr' },
-      { id: 'journal-cmi', label: 'Cellular & Molecular Immunology', href: '/academic-support/journals?journal=cmi' },
-      { id: 'journal-cjnm', label: 'Chinese Journal of Natural Medicines', href: '/academic-support/journals?journal=cjnm' },
-    ],
+    children: DISCOVERY_JOURNALS.map((journal) => ({
+      id: `journal-${journal.id}`,
+      label: journal.name,
+      href: `/academic-support/journals?journal=${journal.id}`,
+    })),
   },
   {
     id: 'wechat-articles',

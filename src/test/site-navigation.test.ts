@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { BUFFER_CATEGORY_ORDER } from '@/data/buffer-categories';
 import { CALCULATOR_NAV_GROUPS } from '@/data/calculator-navigation';
+import { DISCOVERY_JOURNALS } from '@/data/discoveries';
 import { PROTOCOL_DISCIPLINE_GROUPS } from '@/data/protocol-taxonomy';
 import { CALCULATOR_GROUPS, calculators } from '@/components/calculators/CalculatorSelector';
 import { mobileSiteNavigation, siteNavigation } from '@/data/site-navigation';
@@ -84,8 +85,13 @@ describe('site navigation', () => {
     ).toBe(true);
     expect(researchTools?.groups[0]?.links.find((link) => link.id === 'calculators')?.href)
       .toBe('/research-tools/calculators');
-    expect(academicSupport?.groups[0]?.links.find((link) => link.id === 'journals')?.children?.[0]?.href)
-      .toBe('/academic-support/journals?journal=jbr');
+    expect(academicSupport?.groups[0]?.links.find((link) => link.id === 'journals')?.children).toEqual(
+      DISCOVERY_JOURNALS.map((journal) => ({
+        id: `journal-${journal.id}`,
+        label: journal.name,
+        href: `/academic-support/journals?journal=${journal.id}`,
+      })),
+    );
     expect(academicSupport?.groups[0]?.links.find((link) => link.id === 'wechat-articles')?.href)
       .toBe('/academic-support/articles');
 

@@ -9,9 +9,9 @@ import { buildSeoPageMetadata } from '@/lib/seo/page-metadata';
 import { uiSurfaces } from '@/lib/ui-surfaces';
 
 export const metadata: Metadata = buildSeoPageMetadata({
-  title: '期刊论文速递：生物医药权威期刊精选',
+  title: '期刊论文速递：生物医药英文期刊精选',
   description:
-    '追踪 JBR、CMI、CJNM 等生物医药期刊近期论文动态，覆盖免疫学、转化医学、天然药物与基础生命科学研究进展。',
+    '收录南京与安徽高校主办的生物医药英文期刊简介与近期论文动态，覆盖免疫学、转化医学、肾脏病学、再生医学、智能医学、合成生物学、天然药物与流行病学。',
   path: '/academic-support/journals',
 });
 
@@ -49,7 +49,7 @@ export default async function AcademicJournalsPage({
             期刊论文
           </h1>
           <p className={`mt-2 max-w-2xl text-[length:var(--type-body)] leading-relaxed ${uiSurfaces.textSecondary}`}>
-            汇总生物医药权威期刊近期精选论文摘要与原文入口，支持按期刊快速筛选。
+            收录南京与安徽高校主办的生物医药英文期刊简介、近期论文摘要与原文入口，支持按地域与期刊快速筛选。
           </p>
         </header>
 

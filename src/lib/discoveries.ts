@@ -6,20 +6,41 @@ import type {
 import { DISCOVERY_JOURNALS } from '@/data/discoveries';
 import { translateToChinese } from '@/lib/translator';
 
-const RSS_SOURCES: Record<'jbr' | 'cmi', string> = {
+const RSS_SOURCES: Partial<Record<DiscoveryJournalId, string>> = {
   jbr: 'http://www.jbr-pub.org.cn/rss/current.xml',
   cmi: 'https://www.nature.com/cmi.rss',
+  kd: 'https://karger.com/rss/site_1000121/1000063.xml',
+  er: 'https://rss.sciencedirect.com/publication/science/26661381',
+  sm: 'https://onlinelibrary.wiley.com/feed/27511871/most-recent',
+  bdr: 'https://rss.sciencedirect.com/publication/science/26931257',
+  inm: 'https://onlinelibrary.wiley.com/feed/30672767/most-recent',
 };
 
-const PUBMED_JOURNAL_QUERIES: Record<DiscoveryJournalId, string> = {
+const PUBMED_JOURNAL_QUERIES: Partial<Record<DiscoveryJournalId, string>> = {
   jbr: '"J Biomed Res"[jour]',
-  cmi: '"Cell Mol Immunol"[jour]',
   cjnm: '"Chinese Journal of Natural Medicines"[jour]',
+  kd: '"Kidney Dis (Basel)"[jour] OR "Kidney Diseases"[jour]',
+  sm: '"Smart Medicine"[jour] OR "Smart Med"[jour]',
+  bdr: '"BioDesign Research"[jour] OR "Biodes Res"[jour]',
+  cmi: '"Cell Mol Immunol"[jour]',
 };
 
-const PER_JOURNAL_LIMIT = 10;
+const CROSSREF_SOURCES: Partial<Record<DiscoveryJournalId, { issn: string; sort: 'published' | 'created' }>> = {
+  er: { issn: '2666-1381', sort: 'created' },
+  sm: { issn: '2751-1871', sort: 'published' },
+  bdr: { issn: '2693-1257', sort: 'created' },
+  inm: { issn: '3067-2775', sort: 'published' },
+  cme: { issn: '3005-7086', sort: 'published' },
+};
 
-const CORRECTION_PATTERN = /^(author\s+)?correction\s*:|^erratum\s*:|^publisher correction\s*:/i;
+const PER_JOURNAL_LIMIT = 8;
+const MAX_TOTAL_DISCOVERIES = DISCOVERY_JOURNALS.length * PER_JOURNAL_LIMIT;
+const PUBMED_MIN_INTERVAL_MS = 400;
+const DOI_PATTERN = /^10\.\d{4,9}\/\S+$/i;
+
+const CORRECTION_PATTERN = /^(?:author\s+|publisher\s+)?(?:correction|erratum|corrigendum)\b/i;
+
+const CROSSREF_USER_AGENT = 'LIBEREAL discoveries/1.0 (https://libereal.cn; mailto:support@libereal.cn)';
 
 type PubMedAuthor = { name?: string };
 type PubMedArticleId = { idtype?: string; value?: string };
@@ -35,6 +56,44 @@ type PubMedSummary = {
   issue?: string;
   pages?: string;
 };
+
+type CrossrefDateParts = { 'date-parts'?: number[][] };
+export type CrossrefWork = {
+  DOI?: string;
+  URL?: string;
+  title?: string[];
+  abstract?: string;
+  author?: Array<{ given?: string; family?: string; name?: string }>;
+  type?: string;
+  volume?: string;
+  issue?: string;
+  page?: string;
+  published?: CrossrefDateParts;
+  'published-online'?: CrossrefDateParts;
+  'published-print'?: CrossrefDateParts;
+  created?: CrossrefDateParts;
+  issued?: CrossrefDateParts;
+};
+
+let pubmedQueue: Promise<void> = Promise.resolve();
+let lastPubMedAt = 0;
+
+function schedulePubMedRequest<T>(task: () => Promise<T>): Promise<T> {
+  const run = async (): Promise<T> => {
+    if (process.env.NODE_ENV !== 'test') {
+      const waitMs = Math.max(0, lastPubMedAt + PUBMED_MIN_INTERVAL_MS - Date.now());
+      if (waitMs > 0) {
+        await new Promise((resolve) => setTimeout(resolve, waitMs));
+      }
+      lastPubMedAt = Date.now();
+    }
+    return task();
+  };
+
+  const next = pubmedQueue.then(run, run);
+  pubmedQueue = next.then(() => undefined, () => undefined);
+  return next;
+}
 
 function journalMeta(id: DiscoveryJournalId) {
   return DISCOVERY_JOURNALS.find(journal => journal.id === id)!;
@@ -97,12 +156,72 @@ function firstTag(xml: string, ...tags: string[]): string {
   return '';
 }
 
+function rawTagValues(xml: string, tag: string): string[] {
+  const escapedTag = tag.replace(':', '\\:');
+  const pattern = new RegExp(`<${escapedTag}[^>]*>([\\s\\S]*?)<\\/${escapedTag}>`, 'gi');
+  return Array.from(xml.matchAll(pattern), match =>
+    match[1].replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1'),
+  );
+}
+
 function normalizeDate(value: string): string {
   const exact = value.match(/\d{4}-\d{2}-\d{2}/)?.[0];
   if (exact) return exact;
+  const yearOnly = value.trim().match(/^(\d{4})$/)?.[1];
+  if (yearOnly) return `${yearOnly}-01-01`;
   const parsed = new Date(value);
   if (Number.isNaN(parsed.getTime())) return '';
   return parsed.toISOString().slice(0, 10);
+}
+
+function formatDateParts(parts?: number[]): string | null {
+  if (!Array.isArray(parts) || parts.length === 0) return null;
+  const [year, month, day] = parts;
+  if (!Number.isInteger(year) || year < 1900) return null;
+  if (Number.isInteger(month) && month >= 1 && month <= 12) {
+    const mm = String(month).padStart(2, '0');
+    if (Number.isInteger(day) && day >= 1 && day <= 31) {
+      return `${year}-${mm}-${String(day).padStart(2, '0')}`;
+    }
+    return `${year}-${mm}-01`;
+  }
+  return `${year}-01-01`;
+}
+
+function crossrefDate(work: CrossrefWork): string {
+  const candidates = [
+    work.published?.['date-parts']?.[0],
+    work['published-online']?.['date-parts']?.[0],
+    work['published-print']?.['date-parts']?.[0],
+    work.created?.['date-parts']?.[0],
+    work.issued?.['date-parts']?.[0],
+  ];
+
+  for (const parts of candidates) {
+    if (Array.isArray(parts) && parts.length >= 3) {
+      const formatted = formatDateParts(parts);
+      if (formatted) return formatted;
+    }
+  }
+  for (const parts of candidates) {
+    if (Array.isArray(parts) && parts.length >= 2) {
+      const formatted = formatDateParts(parts);
+      if (formatted) return formatted;
+    }
+  }
+  for (const parts of candidates) {
+    const formatted = formatDateParts(parts);
+    if (formatted) return formatted;
+  }
+  return '';
+}
+
+function cleanAbstract(value: string): string | undefined {
+  const cleaned = value
+    .replace(/^Abstract\s*/i, '')
+    .trim();
+  if (!cleaned) return undefined;
+  return cleaned.slice(0, 420);
 }
 
 function stableId(value: string): string {
@@ -131,7 +250,7 @@ export function sortDiscoveries(items: DiscoveryItem[]): DiscoveryItem[] {
 
 export function parseDiscoveryRss(
   xml: string,
-  journalId: 'jbr' | 'cmi',
+  journalId: DiscoveryJournalId,
   limit = 12
 ): DiscoveryItem[] {
   const meta = journalMeta(journalId);
@@ -144,15 +263,48 @@ export function parseDiscoveryRss(
     if (!title || CORRECTION_PATTERN.test(title)) continue;
 
     const link = firstTag(itemXml, 'link', 'prism:url');
-    const doi = firstTag(itemXml, 'prism:doi', 'dc:identifier').replace(/^doi:\s*/i, '');
-    const publishedAt = normalizeDate(firstTag(itemXml, 'dc:date', 'prism:publicationDate', 'pubDate'));
+    const guid = firstTag(itemXml, 'guid').replace(/^doi:\s*/i, '');
+    const rawDoi = firstTag(itemXml, 'prism:doi', 'dc:identifier').replace(/^doi:\s*/i, '');
+    const doi = rawDoi || (DOI_PATTERN.test(guid) ? guid : '');
+
+    const rawDescription = rawTagValues(itemXml, 'description')[0] ?? '';
+    const description = firstTag(itemXml, 'description', 'content:encoded');
+    const dcDescription = firstTag(itemXml, 'dc:description');
+
+    let publishedAt = normalizeDate(firstTag(itemXml, 'dc:date', 'prism:publicationDate', 'pubDate'));
+    if (!publishedAt && rawDescription) {
+      const sdDate = rawDescription.match(/Publication date:\s*([^<\n]+)/i)?.[1]?.trim();
+      if (sdDate) publishedAt = normalizeDate(sdDate);
+    }
     if (!link || !publishedAt) continue;
 
-    const description = firstTag(itemXml, 'description', 'content:encoded');
-    const authors = tagValues(itemXml, 'dc:creator').slice(0, 12);
-    const volume = firstTag(itemXml, 'prism:volume') || undefined;
-    const issue = firstTag(itemXml, 'prism:number') || undefined;
+    let authors = tagValues(itemXml, 'dc:creator').slice(0, 12);
+    if (authors.length === 0 && rawDescription) {
+      const sdAuthors = rawDescription.match(/Author\(s\):\s*([^<\n]+)/i)?.[1]?.trim();
+      if (sdAuthors) {
+        authors = sdAuthors.split(',').map((name) => decodeXml(name)).filter(Boolean).slice(0, 12);
+      }
+    }
+
+    let volume = firstTag(itemXml, 'prism:volume') || undefined;
+    let issue = firstTag(itemXml, 'prism:number') || undefined;
     const pages = firstTag(itemXml, 'prism:startingPage') || undefined;
+
+    if (!volume && description) {
+      volume = description.match(/\bVolume\s+(\d+)/i)?.[1];
+    }
+    if (!issue && description) {
+      issue = description.match(/\bIssue\s+(\d+)/i)?.[1];
+    }
+
+    let summary: string | undefined;
+    if (journalId === 'jbr' && description && description !== title) {
+      summary = description.slice(0, 420);
+    } else if (journalId === 'kd' && description && description !== title) {
+      summary = cleanAbstract(description);
+    } else if ((journalId === 'inm' || journalId === 'sm') && dcDescription && dcDescription !== title) {
+      summary = cleanAbstract(dcDescription.replace(/\bABSTRACT\b/gi, ' ').replace(/\s+/g, ' ').trim());
+    }
 
     discoveries.push({
       id: `${journalId}-${stableId(doi || link)}`,
@@ -161,9 +313,7 @@ export function parseDiscoveryRss(
       institution: meta.institution,
       city: meta.city,
       title,
-      summary: journalId === 'jbr' && description && description !== title
-        ? description.slice(0, 420)
-        : undefined,
+      summary,
       authors,
       articleType: inferDiscoveryArticleType(title),
       publishedAt,
@@ -180,13 +330,17 @@ export function parseDiscoveryRss(
   return discoveries;
 }
 
-async function fetchWithTimeout(url: string, timeoutMs = 8000): Promise<Response> {
+async function fetchWithTimeout(
+  url: string,
+  timeoutMs = 8000,
+  userAgent = 'LIBEREAL discoveries/1.0 (https://libereal.cn)',
+): Promise<Response> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
     return await fetch(url, {
       signal: controller.signal,
-      headers: { 'User-Agent': 'LIBEREAL discoveries/1.0 (https://libereal.cn)' },
+      headers: { 'User-Agent': userAgent },
       cache: 'no-store',
     });
   } finally {
@@ -194,8 +348,13 @@ async function fetchWithTimeout(url: string, timeoutMs = 8000): Promise<Response
   }
 }
 
-async function fetchRssDiscoveries(journalId: 'jbr' | 'cmi', limit = PER_JOURNAL_LIMIT): Promise<DiscoveryItem[]> {
-  const response = await fetchWithTimeout(RSS_SOURCES[journalId]);
+async function fetchRssDiscoveries(
+  journalId: DiscoveryJournalId,
+  limit = PER_JOURNAL_LIMIT,
+): Promise<DiscoveryItem[]> {
+  const rssUrl = RSS_SOURCES[journalId];
+  if (!rssUrl) throw new Error(`${journalId} has no RSS source`);
+  const response = await fetchWithTimeout(rssUrl, 12000);
   if (!response.ok) throw new Error(`${journalId} RSS returned ${response.status}`);
   return parseDiscoveryRss(await response.text(), journalId, limit);
 }
@@ -241,16 +400,18 @@ async function fetchPubMedDiscoveries(
   journalId: DiscoveryJournalId,
   limit = PER_JOURNAL_LIMIT,
 ): Promise<DiscoveryItem[]> {
+  const query = PUBMED_JOURNAL_QUERIES[journalId];
+  if (!query) throw new Error(`${journalId} has no PubMed query`);
   const searchUrl =
-    `https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esearch.fcgi?db=pubmed&term=${encodeURIComponent(PUBMED_JOURNAL_QUERIES[journalId])}&retmode=json&retmax=${limit}&sort=pub+date`;
-  const searchResponse = await fetchWithTimeout(searchUrl, 12000);
+    `https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esearch.fcgi?db=pubmed&term=${encodeURIComponent(query)}&retmode=json&retmax=${limit}&sort=pub+date`;
+  const searchResponse = await schedulePubMedRequest(() => fetchWithTimeout(searchUrl, 12000));
   if (!searchResponse.ok) throw new Error(`${journalId} PubMed search returned ${searchResponse.status}`);
   const search = await searchResponse.json() as { esearchresult?: { idlist?: string[] } };
   const ids = search.esearchresult?.idlist ?? [];
   if (ids.length === 0) return [];
 
   const summaryUrl = `https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esummary.fcgi?db=pubmed&id=${ids.join(',')}&retmode=json`;
-  const summaryResponse = await fetchWithTimeout(summaryUrl, 12000);
+  const summaryResponse = await schedulePubMedRequest(() => fetchWithTimeout(summaryUrl, 12000));
   if (!summaryResponse.ok) throw new Error(`${journalId} PubMed summary returned ${summaryResponse.status}`);
   const payload = await summaryResponse.json() as {
     result?: Record<string, PubMedSummary | string[]> & { uids?: string[] };
@@ -260,18 +421,145 @@ async function fetchPubMedDiscoveries(
     .filter((item): item is DiscoveryItem => item !== null);
 }
 
-async function fetchRssWithPubMedFallback(
-  journalId: 'jbr' | 'cmi',
+export function mapCrossrefWork(
+  work: CrossrefWork,
+  journalId: DiscoveryJournalId,
+): DiscoveryItem | null {
+  const meta = journalMeta(journalId);
+  const title = decodeXml(work.title?.[0] ?? '').replace(/\.$/, '');
+  if (!title || CORRECTION_PATTERN.test(title)) return null;
+
+  const publishedAt = crossrefDate(work);
+  if (!publishedAt) return null;
+
+  const doi = work.DOI?.trim() || undefined;
+  const url = doi ? `https://doi.org/${doi}` : (work.URL?.trim() || '');
+  if (!url) return null;
+
+  const summary = work.abstract ? cleanAbstract(decodeXml(work.abstract)) : undefined;
+  const authors = (work.author ?? [])
+    .map((author) => {
+      if (author.family && author.given) return `${author.family} ${author.given}`.trim();
+      return (author.family || author.name || author.given || '').trim();
+    })
+    .filter(Boolean)
+    .slice(0, 12);
+
+  return {
+    id: `${journalId}-${stableId(doi || url)}`,
+    journalId,
+    journal: meta.name,
+    institution: meta.institution,
+    city: meta.city,
+    title,
+    summary,
+    authors,
+    articleType: inferDiscoveryArticleType(title, work.type ? [work.type] : []),
+    publishedAt,
+    doi,
+    url,
+    volume: work.volume || undefined,
+    issue: work.issue || undefined,
+    pages: work.page || undefined,
+  };
+}
+
+async function fetchCrossrefDiscoveries(
+  journalId: DiscoveryJournalId,
   limit = PER_JOURNAL_LIMIT,
 ): Promise<DiscoveryItem[]> {
-  try {
-    const items = await fetchRssDiscoveries(journalId, limit);
-    if (items.length > 0) return items;
-    console.warn(`[Discoveries] ${journalId} RSS unavailable, falling back to PubMed`);
-  } catch (error) {
-    console.warn(`[Discoveries] ${journalId} RSS unavailable, falling back to PubMed`, error);
+  const config = CROSSREF_SOURCES[journalId];
+  if (!config) throw new Error(`${journalId} has no Crossref source`);
+  const url =
+    `https://api.crossref.org/journals/${encodeURIComponent(config.issn)}/works?rows=${limit * 2}&sort=${config.sort}&order=desc`;
+  const response = await fetchWithTimeout(url, 15000, CROSSREF_USER_AGENT);
+  if (!response.ok) throw new Error(`${journalId} Crossref returned ${response.status}`);
+  const payload = await response.json() as { message?: { items?: CrossrefWork[] } };
+  const works = payload.message?.items ?? [];
+  const seen = new Set<string>();
+  const collected: DiscoveryItem[] = [];
+
+  for (const work of works) {
+    const item = mapCrossrefWork(work, journalId);
+    if (!item || seen.has(item.id)) continue;
+    seen.add(item.id);
+    collected.push(item);
+    if (collected.length >= limit) break;
   }
-  return fetchPubMedDiscoveries(journalId, limit);
+
+  return collected;
+}
+
+async function fetchWithFallback(
+  journalId: DiscoveryJournalId,
+  providers: Array<() => Promise<DiscoveryItem[]>>,
+): Promise<DiscoveryItem[]> {
+  let lastError: unknown = new Error(`${journalId} has no configured provider`);
+  for (let index = 0; index < providers.length; index += 1) {
+    try {
+      const items = await providers[index]();
+      if (items.length > 0) return items;
+      lastError = new Error(`${journalId} provider ${index + 1} returned 0 items`);
+      if (index < providers.length - 1) {
+        console.warn(`[Discoveries] ${journalId} provider ${index + 1} returned 0 items, trying fallback`);
+      }
+    } catch (error) {
+      lastError = error;
+      if (index < providers.length - 1) {
+        console.warn(`[Discoveries] ${journalId} provider ${index + 1} failed, trying fallback`, error);
+      }
+    }
+  }
+  throw lastError;
+}
+
+function fetchJournalDiscoveries(
+  journalId: DiscoveryJournalId,
+  limit = PER_JOURNAL_LIMIT,
+): Promise<DiscoveryItem[]> {
+  switch (journalId) {
+    case 'jbr':
+      return fetchWithFallback(journalId, [
+        () => fetchRssDiscoveries(journalId, limit),
+        () => fetchPubMedDiscoveries(journalId, limit),
+      ]);
+    case 'cjnm':
+      return fetchPubMedDiscoveries(journalId, limit);
+    case 'kd':
+      return fetchWithFallback(journalId, [
+        () => fetchRssDiscoveries(journalId, limit),
+        () => fetchPubMedDiscoveries(journalId, limit),
+      ]);
+    case 'er':
+      return fetchWithFallback(journalId, [
+        () => fetchCrossrefDiscoveries(journalId, limit),
+        () => fetchRssDiscoveries(journalId, limit),
+      ]);
+    case 'sm':
+      return fetchWithFallback(journalId, [
+        () => fetchPubMedDiscoveries(journalId, limit),
+        () => fetchRssDiscoveries(journalId, limit),
+        () => fetchCrossrefDiscoveries(journalId, limit),
+      ]);
+    case 'bdr':
+      return fetchWithFallback(journalId, [
+        () => fetchPubMedDiscoveries(journalId, limit),
+        () => fetchCrossrefDiscoveries(journalId, limit),
+        () => fetchRssDiscoveries(journalId, limit),
+      ]);
+    case 'cmi':
+      return fetchWithFallback(journalId, [
+        () => fetchRssDiscoveries(journalId, limit),
+        () => fetchPubMedDiscoveries(journalId, limit),
+      ]);
+    case 'inm':
+      return fetchWithFallback(journalId, [
+        () => fetchRssDiscoveries(journalId, limit),
+        () => fetchCrossrefDiscoveries(journalId, limit),
+      ]);
+    case 'cme':
+      return fetchCrossrefDiscoveries(journalId, limit);
+  }
 }
 
 async function translateDiscoveryTitles(items: DiscoveryItem[]): Promise<DiscoveryItem[]> {
@@ -285,12 +573,10 @@ async function translateDiscoveryTitles(items: DiscoveryItem[]): Promise<Discove
 }
 
 export async function refreshDiscoveries(): Promise<DiscoveryCacheData> {
-  const settled = await Promise.allSettled([
-    fetchRssWithPubMedFallback('jbr', PER_JOURNAL_LIMIT),
-    fetchRssWithPubMedFallback('cmi', PER_JOURNAL_LIMIT),
-    fetchPubMedDiscoveries('cjnm', PER_JOURNAL_LIMIT),
-  ]);
-  const ids: DiscoveryJournalId[] = ['jbr', 'cmi', 'cjnm'];
+  const ids = DISCOVERY_JOURNALS.map((journal) => journal.id);
+  const settled = await Promise.allSettled(
+    ids.map((id) => fetchJournalDiscoveries(id, PER_JOURNAL_LIMIT)),
+  );
   const sources = {} as DiscoveryCacheData['sources'];
   const collected: DiscoveryItem[] = [];
 
@@ -306,6 +592,6 @@ export async function refreshDiscoveries(): Promise<DiscoveryCacheData> {
   });
 
   const sorted = sortDiscoveries(collected);
-  const discoveries = await translateDiscoveryTitles(sorted.slice(0, 30));
+  const discoveries = await translateDiscoveryTitles(sorted.slice(0, MAX_TOTAL_DISCOVERIES));
   return { discoveries, updatedAt: new Date().toISOString(), sources };
 }

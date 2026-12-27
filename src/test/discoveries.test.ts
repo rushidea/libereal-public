@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { DiscoveryItem } from '@/data/discoveries';
 import {
   inferDiscoveryArticleType,
+  mapCrossrefWork,
   mapPubMedSummary,
   parseDiscoveryRss,
   refreshDiscoveries,
@@ -56,6 +57,130 @@ describe('parseDiscoveryRss', () => {
     expect(item.title).toBe('Combating Pseudomonas aeruginosa biofilms (P < 0.05)');
     expect(item.summary).toBe('Biofilms form on biotic surfaces (e.g., living tissues) with P < 0.05.');
   });
+
+  it('parses Karger RSS for Kidney Diseases and strips leading Abstract label', () => {
+    const xml = `
+      <rss><channel>
+        <item>
+          <title>Subclinical Acute Kidney Disease</title>
+          <link>https://karger.com/kdd/article/12/1/869/955889</link>
+          <pubDate>Tue, 29 Sep 2026 00:00:00 GMT</pubDate>
+          <description>&lt;span class="paragraphSection"&gt;&lt;div class="boxTitle"&gt;Abstract&lt;/div&gt;&lt;strong&gt;Introduction:&lt;/strong&gt; Defective renal repair after AKI.&lt;/span&gt;</description>
+        </item>
+      </channel></rss>`;
+
+    const [item] = parseDiscoveryRss(xml, 'kd');
+    expect(item).toMatchObject({
+      journalId: 'kd',
+      publishedAt: '2026-09-29',
+      summary: 'Introduction: Defective renal repair after AKI.',
+      city: '南京',
+    });
+  });
+
+  it('parses Wiley RSS for iNew Medicine using guid DOI and dc:description', () => {
+    const xml = `
+      <rdf:RDF>
+        <item>
+          <link>https://onlinelibrary.wiley.com/doi/10.1002/inm3.70091?af=R</link>
+          <dc:date>2026-12-21T02:59:02-08:00</dc:date>
+          <guid isPermaLink="false">10.1002/inm3.70091</guid>
+          <title>Risk Prediction of Coronary Atherosclerotic Plaque</title>
+          <description>iNew Medicine, Volume 2, Issue 4, EarlyView.</description>
+          <dc:description>We developed two nomograms using inflammatory-metabolic biomarkers. ABSTRACT Objective: Validate risk stratification.</dc:description>
+        </item>
+      </rdf:RDF>`;
+
+    const [item] = parseDiscoveryRss(xml, 'inm');
+    expect(item).toMatchObject({
+      journalId: 'inm',
+      doi: '10.1002/inm3.70091',
+      url: 'https://doi.org/10.1002/inm3.70091',
+      publishedAt: '2026-12-21',
+      volume: '2',
+      issue: '4',
+      city: '合肥',
+    });
+    expect(item.summary).toContain('We developed two nomograms');
+    expect(item.summary).not.toContain('EarlyView');
+  });
+
+  it('parses ScienceDirect RSS, filters Erratum/Corrigendum, and avoids metadata summary', () => {
+    const xml = `
+      <rss><channel>
+        <item>
+          <title><![CDATA[Erratum regarding duplicated references]]></title>
+          <description><![CDATA[<p>Publication date: 2026</p><p><b>Source:</b> Engineered Regeneration, Volume 7</p><p>Author(s): </p>]]></description>
+          <link>https://www.sciencedirect.com/science/article/pii/ERR1</link>
+        </item>
+        <item>
+          <title><![CDATA[Corrigendum to previous article]]></title>
+          <description><![CDATA[<p>Publication date: 2026</p><p><b>Source:</b> Engineered Regeneration, Volume 7</p>]]></description>
+          <link>https://www.sciencedirect.com/science/article/pii/CORR1</link>
+        </item>
+        <item>
+          <title><![CDATA[Repair of osteochondral lesions]]></title>
+          <description><![CDATA[<p>Publication date: 2026</p><p><b>Source:</b> Engineered Regeneration, Volume 7</p><p>Author(s): Benjamin Holmes, Sai V. Batchu</p>]]></description>
+          <link>https://www.sciencedirect.com/science/article/pii/S2666138126000228</link>
+        </item>
+      </channel></rss>`;
+
+    const items = parseDiscoveryRss(xml, 'er');
+    expect(items).toHaveLength(1);
+    expect(items[0]).toMatchObject({
+      journalId: 'er',
+      publishedAt: '2026-01-01',
+      volume: '7',
+      authors: ['Benjamin Holmes', 'Sai V. Batchu'],
+      summary: undefined,
+    });
+  });
+});
+
+describe('mapCrossrefWork', () => {
+  it('maps CME Crossref work with JATS abstract and exact published date', () => {
+    const item = mapCrossrefWork({
+      DOI: '10.53964/cme.2026004',
+      title: ['Environmental Heat and Cold Burden.'],
+      abstract: '<jats:title>Abstract</jats:title><jats:p>Global analysis of exposure risks.</jats:p>',
+      author: [{ family: 'Deng', given: 'Jiajun' }, { family: 'Li', given: 'Wenjie' }],
+      published: { 'date-parts': [[2026, 11, 24]] },
+      volume: '3',
+      page: '4',
+      type: 'journal-article',
+    }, 'cme');
+
+    expect(item).toMatchObject({
+      journalId: 'cme',
+      doi: '10.53964/cme.2026004',
+      publishedAt: '2026-11-24',
+      summary: 'Global analysis of exposure risks.',
+      authors: ['Deng Jiajun', 'Li Wenjie'],
+      volume: '3',
+      pages: '4',
+      city: '合肥',
+    });
+  });
+
+  it('prefers exact created date over year-only published date for ER and skips corrigenda', () => {
+    const item = mapCrossrefWork({
+      DOI: '10.1016/j.engreg.2026.08.002',
+      title: ['Dual-crosslinked thermosensitive hydrogel'],
+      published: { 'date-parts': [[2026]] },
+      created: { 'date-parts': [[2026, 11, 26]] },
+      volume: '7',
+      page: '204-221',
+    }, 'er');
+    expect(item?.publishedAt).toBe('2026-11-26');
+
+    const skipped = mapCrossrefWork({
+      DOI: '10.1016/j.engreg.2026.03.002',
+      title: ['Corrigendum to hemostatic dressing'],
+      published: { 'date-parts': [[2026]] },
+      created: { 'date-parts': [[2026, 9, 17]] },
+    }, 'er');
+    expect(skipped).toBeNull();
+  });
 });
 
 describe('mapPubMedSummary', () => {
@@ -107,7 +232,7 @@ describe('refreshDiscoveries PubMed fallback', () => {
     vi.restoreAllMocks();
   });
 
-  it('falls back to PubMed when CMI RSS returns 503', async () => {
+  it('falls back to PubMed when CMI RSS returns 503 and refreshes all 9 journals', async () => {
     vi.spyOn(console, 'warn').mockImplementation(() => {});
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
       const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
@@ -120,35 +245,66 @@ describe('refreshDiscoveries PubMed fallback', () => {
           { status: 200 },
         );
       }
-      if (url.includes('esearch.fcgi') && url.includes('Cell%20Mol%20Immunol')) {
-        return Response.json({ esearchresult: { idlist: ['43228843'] } });
+      if (url.includes('karger.com/rss/site_1000121/1000063.xml')) {
+        return new Response(
+          `<rss><channel><item><title>KD study</title><link>https://karger.com/kdd/1</link><pubDate>Tue, 29 Sep 2026 00:00:00 GMT</pubDate><description>Abstract Renal study.</description></item></channel></rss>`,
+          { status: 200 },
+        );
       }
-      if (url.includes('esummary.fcgi') && url.includes('43228843')) {
+      if (url.includes('onlinelibrary.wiley.com/feed/30672767/most-recent')) {
+        return new Response(
+          `<rdf:RDF><item><title>iNew study</title><link>https://onlinelibrary.wiley.com/doi/10.1002/inm3.1</link><guid>10.1002/inm3.1</guid><dc:date>2026-12-21T00:00:00Z</dc:date><dc:description>Summary text.</dc:description></item></rdf:RDF>`,
+          { status: 200 },
+        );
+      }
+      if (url.includes('api.crossref.org/journals/2666-1381/works')) {
         return Response.json({
-          result: {
-            uids: ['43228843'],
-            '43228843': {
-              uid: '43228843',
-              title: 'T cell exhaustion study.',
-              sortpubdate: '2026/12/20 00:00',
-              authors: [{ name: 'Zhang Y' }],
-              articleids: [{ idtype: 'doi', value: '10.1038/s41423-026-99999-z' }],
-            },
+          message: {
+            items: [{
+              DOI: '10.1016/j.engreg.2026.08.002',
+              title: ['ER study'],
+              published: { 'date-parts': [[2026]] },
+              created: { 'date-parts': [[2026, 11, 26]] },
+            }],
           },
         });
       }
-      if (url.includes('esearch.fcgi') && url.includes('Chinese%20Journal%20of%20Natural%20Medicines')) {
-        return Response.json({ esearchresult: { idlist: ['43072981'] } });
+      if (url.includes('api.crossref.org/journals/3005-7086/works')) {
+        return Response.json({
+          message: {
+            items: [{
+              DOI: '10.53964/cme.2026004',
+              title: ['CME study'],
+              published: { 'date-parts': [[2026, 11, 24]] },
+              abstract: '<jats:p>Epidemiology summary.</jats:p>',
+            }],
+          },
+        });
       }
-      if (url.includes('esummary.fcgi') && url.includes('43072981')) {
+      if (url.includes('esearch.fcgi')) {
+        if (url.includes('Cell%20Mol%20Immunol')) {
+          return Response.json({ esearchresult: { idlist: ['43228843'] } });
+        }
+        if (url.includes('Chinese%20Journal%20of%20Natural%20Medicines')) {
+          return Response.json({ esearchresult: { idlist: ['43072981'] } });
+        }
+        if (url.includes('Smart%20Medicine')) {
+          return Response.json({ esearchresult: { idlist: ['43067906'] } });
+        }
+        if (url.includes('BioDesign%20Research')) {
+          return Response.json({ esearchresult: { idlist: ['42960151'] } });
+        }
+      }
+      if (url.includes('esummary.fcgi')) {
+        const uid = url.match(/id=(\d+)/)?.[1] ?? '';
         return Response.json({
           result: {
-            uids: ['43072981'],
-            '43072981': {
-              uid: '43072981',
-              title: 'CJNM study.',
-              sortpubdate: '2026/12/01 00:00',
-              authors: [{ name: 'Shen H' }],
+            uids: [uid],
+            [uid]: {
+              uid,
+              title: `PubMed study ${uid}.`,
+              sortpubdate: '2026/12/20 00:00',
+              authors: [{ name: 'Zhang Y' }],
             },
           },
         });
@@ -157,10 +313,13 @@ describe('refreshDiscoveries PubMed fallback', () => {
     });
 
     const refreshed = await refreshDiscoveries();
-    expect(refreshed.sources.cmi).toEqual({ fetched: 1, available: true });
-    expect(refreshed.sources.jbr).toEqual({ fetched: 1, available: true });
-    expect(refreshed.sources.cjnm).toEqual({ fetched: 1, available: true });
+    for (const id of ['jbr', 'cjnm', 'kd', 'er', 'sm', 'bdr', 'cmi', 'inm', 'cme'] as const) {
+      expect(refreshed.sources[id]).toEqual({ fetched: 1, available: true });
+    }
     expect(refreshed.discoveries.some((item) => item.journalId === 'cmi' && item.id === 'cmi-43228843')).toBe(true);
+    expect(refreshed.discoveries.some((item) => item.journalId === 'er' && item.publishedAt === '2026-11-26')).toBe(true);
+    expect(refreshed.discoveries.some((item) => item.journalId === 'inm' && item.doi === '10.1002/inm3.1')).toBe(true);
+    expect(refreshed.discoveries.some((item) => item.journalId === 'cme' && item.doi === '10.53964/cme.2026004')).toBe(true);
   });
 });
 
