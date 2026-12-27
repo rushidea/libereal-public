@@ -141,6 +141,7 @@ interface CartContextType {
   promotionIdentityReady: boolean;
   promotionIdentityError: boolean;
   promotionQuoteGeneration: number;
+  cartHydrating: boolean;
   addItem: (product: Product) => void;
   /** 以换购价加入购物车（product 原价结算，结算页按 addon 优惠扣除差额） */
   addAddonItem: (product: Product, ruleId: string, addonPrice: number, serverQualified?: boolean) => void;
@@ -247,6 +248,7 @@ function storeDeferredCart(deferred: DeferredCart | null) {
 
 export function CartProvider({ children }: { children: ReactNode }) {
   const [items, setItems] = useState<CartItem[]>([]);
+  const [cartHydrating, setCartHydrating] = useState(false);
   const { data: session, status } = useSession();
   const userId = typeof session?.user?.id === 'string' ? session.user.id.trim() : '';
   const promotionIdentityError = status !== 'loading' && (status === 'authenticated' || Boolean(session)) && !userId;
@@ -367,6 +369,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
     const revision = scope.revision;
     const owner = scope.userId;
     scope.reading = (async () => {
+      setCartHydrating(true);
       try {
         const response = await fetch('/api/cart', { headers: { 'X-Cart-Owner': owner }, signal: scope.controller.signal });
         if (!response.ok) return;
@@ -390,6 +393,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
         if (!scope.controller.signal.aborted) console.error('[CartContext] sync from DB failed:', error);
       } finally {
         scope.reading = undefined;
+        if (!scope.controller.signal.aborted) setCartHydrating(false);
       }
     })();
     return scope.reading;
@@ -633,6 +637,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
         promotionIdentityReady,
         promotionIdentityError,
         promotionQuoteGeneration,
+        cartHydrating,
         addItem,
         addAddonItem,
         addPromotionItem,

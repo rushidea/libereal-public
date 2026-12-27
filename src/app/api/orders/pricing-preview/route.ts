@@ -1,7 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireActiveSession } from '@/lib/session';
 import { prisma } from '@/lib/prisma';
-import { AMBIGUOUS_PRODUCT_CATALOG_NUMBER, assertBrandDiscountPricesCurrent, CustomerUnavailableProductError, discountPricingFailure, getVerifiedInventoryError, verifyAndPriceItems } from '@/lib/pricing';
+import { AMBIGUOUS_PRODUCT_CATALOG_NUMBER, assertBrandDiscountPricesCurrent, CustomerUnavailableProductError, discountPricingFailure, getVerifiedInventoryError, resolveBrandPricingPolicy, verifyAndPriceItems } from '@/lib/pricing';
+import { requiresBrandQuoteForProduct } from '@/lib/supplier-quote-policy';
+import { explicitBrandDiscount } from '@/lib/discount-brand-catalog';
+import { hasValidPromoPrice } from '@/lib/cart-promotions/matching';
 import { calculateCheckoutSettlementAdjustments } from '@/lib/checkout-fees';
 import { loadShippingItemsMetadata } from '@/lib/checkout-shipping-loader';
 import { isThirdPartyPaymentMethod } from '@/data/payment-methods';
@@ -31,7 +34,8 @@ import { formatCouponScopeLabel } from '@/lib/coupon-scope';
 import { requireOrganizationPermission } from '@/lib/organization-service';
 import type { Prisma } from '@prisma/client';
 import type { VerifiedItem, PriceLookupItem, CouponPromotionPricingEvidence } from '@/lib/pricing';
-import { createUnifiedPricingSnapshot, resolveUnifiedPricingIdentities, resolveUnifiedPricingSources, type UnifiedPricingIdentity, type UnifiedPricingSnapshot } from '@/lib/unified-pricing-snapshot';
+import { createUnifiedPricingSnapshot, resolveUnifiedPricingIdentities, resolveUnifiedPricingSources, type BrandPolicyRow, type UnifiedPricingIdentity, type UnifiedPricingSnapshot, type UnifiedPricingUserRow } from '@/lib/unified-pricing-snapshot';
+import type { CartPromotionPlan } from '@/lib/cart-promotions/cart-pricing-view';
 import { allocateUnifiedBandsToSources } from '@/lib/unified-price-band-sources';
 import { INVALID_PROMOTION_PREFERENCE, parsePromotionPreference, PROMOTION_PREFERENCE_UNAVAILABLE } from '@/lib/cart-promotions/promotion-preference';
 
@@ -98,7 +102,18 @@ async function unifiedVerifiedItems(
   rawItems: PriceLookupItem[],
   userId: string,
   excludedPromotionIds?: string[],
-): Promise<{ verifiedItems: VerifiedItem[]; displayItems?: Array<Omit<VerifiedItem, 'unitPrice'> & { unitPrice: number | null }>; verifiedSubtotal: number; mismatchedCount: number; multiLinePromotionIds: Set<string> }> {
+  classifyMixedCart = false,
+): Promise<{
+  verifiedItems: VerifiedItem[];
+  displayItems?: Array<Omit<VerifiedItem, 'unitPrice'> & { unitPrice: number | null }>;
+  verifiedSubtotal: number;
+  mismatchedCount: number;
+  multiLinePromotionIds: Set<string>;
+  spotIndices: number[];
+  inquiryIndices: number[];
+  alternativePlans?: CartPromotionPlan[];
+  effectiveRawItems: PriceLookupItem[];
+}> {
   const now = new Date();
   return client.$transaction(async (tx) => {
     const lookupLines = rawItems.map((item) => ({ productId: item.productId, catalogNumber: item.catalogNumber, variantId: item.variantId, brand: item.brand, quantity: item.quantity! }));
@@ -109,32 +124,157 @@ async function unifiedVerifiedItems(
     const identities: UnifiedPricingIdentity[] = resolvedSources
       ? resolvedSources.map(({ identity }) => identity)
       : (await resolveIdentities(tx as Prisma.TransactionClient, { lines: lookupLines })).items;
+
+    let spotIndices = identities.map((_, index) => index);
+    const inquirySet = new Set<number>();
+    let uncertain: Set<string> | undefined;
+    let preloadedUser: UnifiedPricingUserRow | null | undefined;
+    let preloadedBrandRows: BrandPolicyRow[] | undefined;
+
+    if (classifyMixedCart && resolvedSources) {
+      const uniqueProducts = [...new Map(resolvedSources.map(({ product }) => [product.id, product])).values()];
+      const brandIds = [...new Set(uniqueProducts.map((product) => product.brandRecordId).filter((id): id is string => Boolean(id)))];
+      const brandNames = [...new Set(uniqueProducts.filter((product) => !product.brandRecordId && product.brand).map((product) => product.brand))];
+      const [user, loadedBrandRows] = await Promise.all([
+        userId && tx.user?.findUnique
+          ? tx.user.findUnique({ where: { id: userId }, select: { tier: true, discountRate: true, brandDiscounts: true, isFrozen: true } }) as Promise<UnifiedPricingUserRow | null>
+          : Promise.resolve(null),
+        (brandIds.length || brandNames.length) && tx.brand?.findMany
+          ? tx.brand.findMany({
+            where: { OR: [...(brandIds.length ? [{ id: { in: brandIds } }] : []), ...(brandNames.length ? [{ name: { in: brandNames } }] : [])] },
+            select: { id: true, name: true, isActive: true, defaultDiscountRate: true, supplierQuoteRequiredAbove: true },
+          }) as Promise<BrandPolicyRow[]>
+          : Promise.resolve<BrandPolicyRow[]>([]),
+      ]);
+      preloadedUser = userId && !tx.user?.findUnique ? undefined : user;
+      const brandById = new Map(loadedBrandRows.map((row) => [row.id, row]));
+      const brandByName = new Map(loadedBrandRows.map((row) => [row.name, row]));
+      const brandRows: BrandPolicyRow[] = [...loadedBrandRows];
+      const canBatchBrands = Boolean(tx.brand?.findMany);
+      uncertain = new Set<string>();
+      for (const [index, { identity: item, product, variant }] of resolvedSources.entries()) {
+        const cataloguePrice = variant ? variant.originalPrice : product.originalPrice;
+        const promo = variant ? variant.promotionalPrice : product.promotionalPrice;
+        let brandPolicy: BrandPolicyRow | null = product.brandRecordId
+          ? brandById.get(product.brandRecordId) ?? null
+          : brandByName.get(product.brand) ?? null;
+        if (!canBatchBrands && !brandPolicy) {
+          const fetched = await resolveBrandPricingPolicy(tx as Prisma.TransactionClient, product);
+          if (fetched) {
+            const normalized: BrandPolicyRow = {
+              id: fetched.id ?? (product.brandRecordId ?? product.brand),
+              name: fetched.name ?? product.brand,
+              isActive: fetched.isActive ?? true,
+              defaultDiscountRate: fetched.defaultDiscountRate ?? null,
+              supplierQuoteRequiredAbove: fetched.supplierQuoteRequiredAbove ?? null,
+            };
+            brandPolicy = normalized;
+            brandById.set(normalized.id, normalized);
+            brandByName.set(normalized.name, normalized);
+            brandRows.push(normalized);
+          }
+        }
+        const hasUnresolvedLegacyScalar = Boolean(
+          brandPolicy?.defaultDiscountRate != null
+          && user && !user.isFrozen && user.discountRate != null
+          && explicitBrandDiscount(user.brandDiscounts, product.brand, product.subBrand, false) == null,
+        );
+        const requiresQuote = product.pricingMode === 'inquiry'
+          || hasUnresolvedLegacyScalar
+          || (brandPolicy !== null && requiresBrandQuoteForProduct(brandPolicy, cataloguePrice, promo));
+        if (requiresQuote) { inquirySet.add(index); continue; }
+        const base = variant ? variant.price : product.price;
+        const hasBrandDefaultBase = Boolean(brandPolicy?.defaultDiscountRate != null && hasValidPromoPrice(cataloguePrice));
+        const hasPromoFallback = !rawItems[index]?.promoMark && hasValidPromoPrice(promo);
+        if (!hasValidPromoPrice(base) && !hasBrandDefaultBase && !hasPromoFallback) uncertain.add(item.id);
+      }
+      preloadedBrandRows = brandRows;
+      spotIndices = identities.flatMap((_, index) => inquirySet.has(index) ? [] : [index]);
+    }
+
+    const runSnapshotForIndices = (indices: number[], optionalCoverage?: ReadonlySet<string>) =>
+      createSnapshot(tx as Prisma.TransactionClient, {
+        lines: indices.map((sourceIdx) => ({
+          productId: identities[sourceIdx].productId,
+          variantId: identities[sourceIdx].variantId,
+          quantity: identities[sourceIdx].quantity,
+          promoMark: rawItems[sourceIdx]?.promoMark ?? null,
+        })),
+        userId,
+        now,
+        ...(excludedPromotionIds ? { excludedPromotionIds } : {}),
+        ...(classifyMixedCart ? { includeCartView: true } : {}),
+        ...(optionalCoverage ? { optionalCoverage } : {}),
+        ...(resolvedSources ? {
+          preloaded: {
+            resolvedSources: indices.map((sourceIdx) => resolvedSources[sourceIdx]),
+            ...(preloadedUser !== undefined ? { user: preloadedUser } : {}),
+            ...(preloadedBrandRows !== undefined ? { brandRows: preloadedBrandRows } : {}),
+          },
+        } : {}),
+      });
+
+    const checkAggregateStock = (indices: number[]) => {
+      const grouped = new Map<string, { quantity: number; available: boolean; stockQuantity: number | null }>();
+      for (const sourceIdx of indices) {
+        const identity = identities[sourceIdx];
+        const entry = grouped.get(identity.id) ?? { quantity: 0, available: identity.available, stockQuantity: identity.stockQuantity };
+        entry.quantity += identity.quantity;
+        if (!Number.isSafeInteger(entry.quantity)) throw new Error('INVALID_QUANTITY');
+        grouped.set(identity.id, entry);
+      }
+      for (const group of grouped.values()) {
+        if (!group.available) throw new Error('UNIFIED_PRODUCT_OUT_OF_STOCK');
+        if (group.stockQuantity != null && group.stockQuantity >= 0 && group.stockQuantity < group.quantity) throw new Error('UNIFIED_INSUFFICIENT_STOCK');
+      }
+    };
+    if (!classifyMixedCart) checkAggregateStock(spotIndices);
+
+    let snapshot = spotIndices.length ? await runSnapshotForIndices(spotIndices, uncertain) : null;
+    if (classifyMixedCart && snapshot?.omittedSkuKeys?.length) {
+      const omitted = new Set(snapshot.omittedSkuKeys);
+      for (const index of spotIndices) {
+        if (omitted.has(identities[index].id)) inquirySet.add(index);
+      }
+      spotIndices = spotIndices.filter((index) => !inquirySet.has(index));
+      snapshot = spotIndices.length ? await runSnapshotForIndices(spotIndices) : null;
+    }
+
+    const inquiryIndices = [...inquirySet].sort((a, b) => a - b);
+    if (!snapshot) {
+      if (excludedPromotionIds?.length) throw new Error(PROMOTION_PREFERENCE_UNAVAILABLE);
+      return {
+        verifiedItems: [],
+        displayItems: [],
+        verifiedSubtotal: 0,
+        mismatchedCount: 0,
+        multiLinePromotionIds: new Set<string>(),
+        spotIndices: [],
+        inquiryIndices,
+        alternativePlans: [],
+        effectiveRawItems: [],
+      };
+    }
+
+    const effectiveRawItems = spotIndices.map((idx) => rawItems[idx]);
+    const effectiveIdentities = spotIndices.map((idx) => identities[idx]);
     const grouped = new Map<string, { productId: string; variantId: string | null; quantity: number; sourceIndexes: number[] }>();
-    identities.forEach((identity, index) => {
+    effectiveIdentities.forEach((identity, index) => {
       const entry = grouped.get(identity.id) ?? { productId: identity.productId, variantId: identity.variantId, quantity: 0, sourceIndexes: [] };
       entry.quantity += identity.quantity;
       if (!Number.isSafeInteger(entry.quantity)) throw new Error('INVALID_QUANTITY');
       entry.sourceIndexes.push(index);
       grouped.set(identity.id, entry);
     });
-    for (const group of grouped.values()) {
-      const identity = identities[group.sourceIndexes[0]];
-      if (!identity.available) throw new Error('UNIFIED_PRODUCT_OUT_OF_STOCK');
-      if (identity.stockQuantity != null && identity.stockQuantity >= 0 && identity.stockQuantity < group.quantity) throw new Error('UNIFIED_INSUFFICIENT_STOCK');
-    }
+    if (classifyMixedCart) checkAggregateStock(spotIndices);
     const groups = [...grouped.entries()];
-    const snapshot = await createSnapshot(tx as Prisma.TransactionClient, { lines: identities.map((identity, sourceIndex) => ({
-      productId: identity.productId, variantId: identity.variantId, quantity: identity.quantity,
-      promoMark: rawItems[sourceIndex]?.promoMark ?? null,
-    })), userId, now, ...(excludedPromotionIds ? { excludedPromotionIds } : {}),
-      ...(resolvedSources ? { preloaded: { resolvedSources } } : {}) });
     const resultBySku = new Map(snapshot.pricing.lines.map((line) => [JSON.stringify([line.productId, line.variantId]), line]));
     const productById = new Map(snapshot.evidence.products.map((product) => [product.id, product]));
     const rows: Array<{ item: VerifiedItem & { sourceIndex: number }; sourceIndex: number }> = [];
     let verifiedSubtotalCents = BigInt(0);
     for (const [skuKey, group] of groups) {
       const result = resultBySku.get(skuKey);
-      const sourceIdentity = identities[group.sourceIndexes[0]];
+      const sourceIdentity = effectiveIdentities[group.sourceIndexes[0]];
       if (!result || result.quantity !== group.quantity || !Number.isSafeInteger(result.totalAfterCents) || result.totalAfterCents < 0) throw new Error('INVALID_PROMOTION_PLAN');
       const product = productById.get(group.productId);
       if (!product) throw new Error('UNIFIED_PRICING_PRODUCT_NOT_FOUND');
@@ -158,10 +298,10 @@ async function unifiedVerifiedItems(
       verifiedSubtotalCents += bandsTotalCents;
       if (verifiedSubtotalCents > BigInt(Number.MAX_SAFE_INTEGER)) throw new Error('INVALID_PROMOTION_AMOUNT');
       const allocations = allocateUnifiedBandsToSources(bands, group.sourceIndexes.map((sourceIndex) => {
-        const mark = rawItems[sourceIndex]?.promoMark;
-        return { sourceIndex, quantity: identities[sourceIndex].quantity,
-          semantics: JSON.stringify([identities[sourceIndex].id, snapshot.evidence.ordinaryUnitPricesCents[sourceIndex] ?? null,
-            mark?.ruleId ?? null, mark?.price ?? null, rawItems[sourceIndex]?.unit ?? null]) };
+        const mark = effectiveRawItems[sourceIndex]?.promoMark;
+        return { sourceIndex, quantity: effectiveIdentities[sourceIndex].quantity,
+          semantics: JSON.stringify([effectiveIdentities[sourceIndex].id, snapshot.evidence.ordinaryUnitPricesCents[sourceIndex] ?? null,
+            mark?.ruleId ?? null, mark?.price ?? null, effectiveRawItems[sourceIndex]?.unit ?? null]) };
       }));
       for (const { sourceIndex, band, quantity } of allocations) {
           const unitPrice = band.unitCents / 100;
@@ -176,7 +316,7 @@ async function unifiedVerifiedItems(
             name: sourceIdentity.name, unitPrice,
             baseUnitPrice: snapshot.evidence.ordinaryUnitPricesCents[sourceIndex] == null ? undefined : snapshot.evidence.ordinaryUnitPricesCents[sourceIndex]! / 100,
             quantity, lineTotal: Number(rowTotalCents) / 100, priceMismatch: false, source: 'db',
-            variantId: sourceIdentity.variantId, spec: sourceIdentity.spec, unit: rawItems[sourceIndex]?.unit ?? null,
+            variantId: sourceIdentity.variantId, spec: sourceIdentity.spec, unit: effectiveRawItems[sourceIndex]?.unit ?? null,
             category: sourceIdentity.category, subcategory: sourceIdentity.subcategory, selectedPromotionId: bandPromotionId,
             unifiedOccupiedPromotionId: result.occupiedPromotionId,
             promotionIdentity: selectedIdentity, promotionPricingEvidence: evidence, pricingAt: snapshot.evidence.at,
@@ -196,7 +336,7 @@ async function unifiedVerifiedItems(
     }
     rows.sort((a, b) => a.sourceIndex - b.sourceIndex || b.item.unitPrice - a.item.unitPrice);
     await assertBrandDiscountPricesCurrent(tx, rows.map((entry) => entry.item), { userId });
-    const displayItems = identities.map((identity, sourceIndex) => {
+    const displayItems = effectiveIdentities.map((identity, sourceIndex) => {
       const sourceRows = rows.filter((entry) => entry.sourceIndex === sourceIndex).map((entry) => entry.item);
       const lineTotalCents = sourceRows.reduce((sum, item) => sum + BigInt(Math.round(item.lineTotal * 100)), BigInt(0));
       const lineTotal = Number(lineTotalCents) / 100;
@@ -221,7 +361,17 @@ async function unifiedVerifiedItems(
         multiLinePromotionIds.add(rule.id);
       }
     }
-    return { verifiedItems: rows.map((entry) => entry.item), displayItems, verifiedSubtotal: Number(verifiedSubtotalCents) / 100, mismatchedCount: 0, multiLinePromotionIds };
+    return {
+      verifiedItems: rows.map((entry) => entry.item),
+      displayItems,
+      verifiedSubtotal: Number(verifiedSubtotalCents) / 100,
+      mismatchedCount: 0,
+      multiLinePromotionIds,
+      spotIndices,
+      inquiryIndices,
+      alternativePlans: snapshot.cartView?.alternativePlans ?? [],
+      effectiveRawItems,
+    };
   });
 }
 
@@ -246,6 +396,7 @@ async function post(req: NextRequest, dependencies: UnifiedPreviewDependencies) 
     organizationId?: unknown;
     couponCode?: unknown;
     promotionPreference?: unknown;
+    classifyMixedCart?: unknown;
   };
   try {
     body = await req.json();
@@ -268,10 +419,42 @@ async function post(req: NextRequest, dependencies: UnifiedPreviewDependencies) 
       }
     }
 
+    const classifyMixedCart = body.classifyMixedCart === true;
     const priced = dependencies.ready
       ? await unifiedVerifiedItems(dependencies.client, dependencies.createSnapshot, dependencies.resolveIdentities,
-        body.items as PriceLookupItem[], session.user.id as string, promotionPreference?.excludedPromotionIds)
+        body.items as PriceLookupItem[], session.user.id as string, promotionPreference?.excludedPromotionIds, classifyMixedCart)
       : await verifyAndPriceItems(body.items, { userId: session.user.id as string, allowClientFallback: false, strictQuantity: true, requireCatalogAvailability: true });
+
+    const mixedMeta = classifyMixedCart && 'spotIndices' in priced && Array.isArray(priced.spotIndices) && 'inquiryIndices' in priced && Array.isArray(priced.inquiryIndices)
+      ? {
+        spotIndices: priced.spotIndices as number[],
+        inquiryIndices: priced.inquiryIndices as number[],
+        alternativePlans: 'alternativePlans' in priced && Array.isArray(priced.alternativePlans) ? priced.alternativePlans as CartPromotionPlan[] : [],
+      }
+      : null;
+
+    if (mixedMeta && mixedMeta.spotIndices.length === 0) {
+      return NextResponse.json({
+        subtotal: 0,
+        promotionDiscount: 0,
+        promotionAdjustments: [],
+        adjustmentTotal: 0,
+        adjustments: [],
+        shipping: null,
+        coupon: null,
+        couponError: null,
+        couponScopeLabel: null,
+        totalBeforePoints: 0,
+        points: null,
+        total: 0,
+        checkoutRevision: '',
+        items: [],
+        spotIndices: [],
+        inquiryIndices: mixedMeta.inquiryIndices,
+        alternativePlans: [],
+      });
+    }
+
     const unavailableItem = priced.verifiedItems.find((item) => getVerifiedInventoryError(item));
     if (unavailableItem) {
       const inventoryError = getVerifiedInventoryError(unavailableItem);
@@ -283,9 +466,10 @@ async function post(req: NextRequest, dependencies: UnifiedPreviewDependencies) 
     }
 
     // 购物车活动评估（与 /api/orders 同源），优惠金额并入调整、平台费按优惠后成交价计算
+    const effectiveRawItems = ('effectiveRawItems' in priced ? priced.effectiveRawItems : body.items) as Array<{ brand?: string | null; promoMark?: { ruleId: string; price?: number } | null }>;
     const sourceIndices = (priced.verifiedItems as Array<VerifiedItem & { sourceIndex?: number }>).map((item, index) => item.sourceIndex ?? index);
     const promoLines: CartLine[] = priced.verifiedItems.map((vi, idx) => {
-      const raw = (body.items as Array<{ brand?: string | null; promoMark?: { ruleId: string; price?: number } | null }>)[sourceIndices[idx]];
+      const raw = effectiveRawItems[sourceIndices[idx]];
       return {
         product: {
           id: vi.productId ?? '',
@@ -517,6 +701,11 @@ async function post(req: NextRequest, dependencies: UnifiedPreviewDependencies) 
       totalBeforePoints: amounts.total,
       points: pointsBreakdown,
       ...(dualWalletSummary ? { dualWallet: dualWalletSummary } : {}),
+      ...(mixedMeta ? {
+        spotIndices: mixedMeta.spotIndices,
+        inquiryIndices: mixedMeta.inquiryIndices,
+        alternativePlans: mixedMeta.alternativePlans ?? [],
+      } : {}),
       total: payable,
       checkoutRevision: buildCheckoutRevision({ items: priced.verifiedItems, adjustments: previewAdjustments, total: payable, points: pointsRevisionValue }),
       items: (previewDisplayItems ?? priced.verifiedItems).map((item, sourceIndex) => {

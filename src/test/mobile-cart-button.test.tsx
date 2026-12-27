@@ -1,7 +1,28 @@
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import MobileCartButton from '@/components/mobile/MobileCartButton';
+import { resetLocalCartRuleCache } from '@/components/promotions/useLocalCartPromotion';
 import { getCartItemKey, type ProductCartItem } from '@/context/CartContext';
+
+const demoAddonRule = vi.hoisted(() => ({
+  id: 'demo-addon',
+  type: 'addon' as const,
+  name: 'demo-addon',
+  enabled: true,
+  description: 'Synthetic mobile drawer test rule.',
+  eligibleBrand: 'Example',
+  eligibleTerms: ['DEMO-1'],
+  minQuantity: 1,
+  addonPrice: 12,
+  addonBrand: 'Example',
+  addonTerms: ['DEMO-1'],
+}));
+vi.mock('@/lib/cart-promotions/rules', () => ({
+  PROMOTION_RULES: [demoAddonRule],
+  CART_ADDON_RULES: [demoAddonRule],
+  CART_GIFT_RULES: [],
+  CART_BUNDLE_RULES: [],
+}));
 
 const cart = vi.hoisted(() => ({
   updateQuantity: vi.fn(),
@@ -32,6 +53,7 @@ const addon: ProductCartItem = {
 describe('MobileCartButton', () => {
   afterEach(() => {
     cleanup();
+    resetLocalCartRuleCache();
     cart.updateQuantity.mockReset();
     cart.removeItem.mockReset();
     cart.items = [];
@@ -41,33 +63,31 @@ describe('MobileCartButton', () => {
   });
 
   it('edits the add-on row without targeting a regular row for the same product', async () => {
-    cart.items = [regular, addon];
-    cart.totalItems = 3;
+    const qualifiedRegular: ProductCartItem = { ...regular, quantity: 3 };
+    cart.items = [qualifiedRegular, addon];
+    cart.totalItems = 5;
     cart.promotionQuoteGeneration += 1;
     vi.spyOn(window, 'scrollTo').mockImplementation(() => {});
     vi.stubGlobal('fetch', vi.fn(async (url: RequestInfo | URL, options?: RequestInit) => {
-      if (String(url) === '/api/promotions/cart' && options?.method === 'POST') {
+      if (String(url) === '/api/promotions/cart-rules' && options?.method === 'POST') {
         return new Response(JSON.stringify({
-          enabled: true,
-          unified: true,
-          lineTotals: [null, 2400],
-          lineBands: [null, [{ quantity: 2, unitPriceCents: 1200 }]],
-          ordinaryLineTotals: [null, 2400],
-          total: 2400,
-          statuses: [],
-          qualifications: [
+          fetchedAt: new Date().toISOString(),
+          skus: [
             {
-              ruleId: 'demo-addon',
-              name: 'demo-addon',
-              canChooseAddon: true,
-              status: 'qualified',
-              lifecycle: 'active',
-              issues: [],
-              qualification: { currentQuantity: 1, selectedQuantity: 2, remainingQuota: 1 },
-              benefit: { amount: 12 },
-              options: [],
+              inputIndex: 0,
+              skuKey: JSON.stringify(['product-1', null]),
+              productId: 'product-1',
+              variantId: null,
+              catalogNumber: 'DEMO-1',
+              brand: 'Example',
+              pricingStatus: 'priced',
+              publicUnitPriceCents: 1200,
+              catalogReferenceCents: null,
+              inStock: true,
+              stockQuantity: 10,
             },
           ],
+          campaigns: [],
         }), { status: 200 });
       }
       return new Response('{}', { status: 200 });
@@ -104,15 +124,25 @@ describe('MobileCartButton', () => {
     cart.promotionQuoteGeneration += 1;
     vi.spyOn(window, 'scrollTo').mockImplementation(() => {});
     vi.stubGlobal('fetch', vi.fn(async (url: RequestInfo | URL, options?: RequestInit) => {
-      if (String(url) === '/api/promotions/cart' && options?.method === 'POST') {
+      if (String(url) === '/api/promotions/cart-rules' && options?.method === 'POST') {
         return new Response(JSON.stringify({
-          enabled: true,
-          unified: true,
-          lineTotals: [null],
-          lineBands: [null],
-          ordinaryLineTotals: [null],
-          total: 0,
-          statuses: [],
+          fetchedAt: new Date().toISOString(),
+          skus: [
+            {
+              inputIndex: 0,
+              skuKey: JSON.stringify(['product-stale-price', null]),
+              productId: 'product-stale-price',
+              variantId: null,
+              catalogNumber: 'PROT-1',
+              brand: 'Example',
+              pricingStatus: 'inquiry',
+              publicUnitPriceCents: null,
+              catalogReferenceCents: null,
+              inStock: true,
+              stockQuantity: null,
+            },
+          ],
+          campaigns: [],
         }), { status: 200 });
       }
       return new Response('{}', { status: 200 });

@@ -60,7 +60,7 @@ function promotionBindings(rows: PromotionSource['products'], groupOverride?: st
   return rows.map((binding) => ({ productId: binding.productId, variantId: binding.variantId, groupKey: groupOverride ?? binding.groupKey }));
 }
 
-async function activePromotionIdsForProducts(client: UnifiedPricingClient, productIds: string[], now: Date) {
+export async function activePromotionIdsForProducts(client: UnifiedPricingClient, productIds: string[], now: Date) {
   const instant = now.getTime();
   const rows = await client.$queryRaw<Array<{ id: string }>>(Prisma.sql`
     SELECT p.id FROM Promotion p
@@ -391,6 +391,10 @@ function exactDecimalScale(value: number, places: number): number | null {
   const result = Number(digits);
   return Number.isSafeInteger(result) ? result : null;
 }
+export function legacyPromotionDefinition(type: string, value: number): BoundPromotion['definition'] {
+  return legacyDefinition(type, value);
+}
+
 function legacyDefinition(type: string, value: number): BoundPromotion['definition'] {
   let benefit: BoundPromotion['definition']['benefit'];
   const fixedCents = exactDecimalScale(value, 2);
