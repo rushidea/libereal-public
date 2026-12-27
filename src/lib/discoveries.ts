@@ -11,8 +11,13 @@ const RSS_SOURCES: Record<'jbr' | 'cmi', string> = {
   cmi: 'https://www.nature.com/cmi.rss',
 };
 
-const PUBMED_SEARCH_URL =
-  'https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esearch.fcgi?db=pubmed&term=%22Chinese%20Journal%20of%20Natural%20Medicines%22%5Bjour%5D&retmode=json&retmax=12&sort=pub+date';
+const PUBMED_JOURNAL_QUERIES: Record<DiscoveryJournalId, string> = {
+  jbr: '"J Biomed Res"[jour]',
+  cmi: '"Cell Mol Immunol"[jour]',
+  cjnm: '"Chinese Journal of Natural Medicines"[jour]',
+};
+
+const PER_JOURNAL_LIMIT = 10;
 
 const CORRECTION_PATTERN = /^(author\s+)?correction\s*:|^erratum\s*:|^publisher correction\s*:/i;
 
@@ -146,7 +151,7 @@ export function parseDiscoveryRss(
   return discoveries;
 }
 
-async function fetchWithTimeout(url: string, timeoutMs = 15000): Promise<Response> {
+async function fetchWithTimeout(url: string, timeoutMs = 8000): Promise<Response> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
@@ -160,10 +165,10 @@ async function fetchWithTimeout(url: string, timeoutMs = 15000): Promise<Respons
   }
 }
 
-async function fetchRssDiscoveries(journalId: 'jbr' | 'cmi'): Promise<DiscoveryItem[]> {
+async function fetchRssDiscoveries(journalId: 'jbr' | 'cmi', limit = PER_JOURNAL_LIMIT): Promise<DiscoveryItem[]> {
   const response = await fetchWithTimeout(RSS_SOURCES[journalId]);
   if (!response.ok) throw new Error(`${journalId} RSS returned ${response.status}`);
-  return parseDiscoveryRss(await response.text(), journalId);
+  return parseDiscoveryRss(await response.text(), journalId, limit);
 }
 
 function pubMedDate(summary: PubMedSummary): string {
@@ -175,16 +180,19 @@ function pubMedDate(summary: PubMedSummary): string {
   return Number.isNaN(parsed.getTime()) ? '' : parsed.toISOString().slice(0, 10);
 }
 
-export function mapPubMedSummary(summary: PubMedSummary): DiscoveryItem | null {
-  const meta = journalMeta('cjnm');
+export function mapPubMedSummary(
+  summary: PubMedSummary,
+  journalId: DiscoveryJournalId = 'cjnm',
+): DiscoveryItem | null {
+  const meta = journalMeta(journalId);
   const title = decodeXml(summary.title ?? '').replace(/\.$/, '');
   const publishedAt = pubMedDate(summary);
   if (!summary.uid || !title || !publishedAt || CORRECTION_PATTERN.test(title)) return null;
   const doi = summary.articleids?.find(identifier => identifier.idtype === 'doi')?.value;
 
   return {
-    id: `cjnm-${summary.uid}`,
-    journalId: 'cjnm',
+    id: `${journalId}-${summary.uid}`,
+    journalId,
     journal: meta.name,
     institution: meta.institution,
     city: meta.city,
@@ -200,22 +208,41 @@ export function mapPubMedSummary(summary: PubMedSummary): DiscoveryItem | null {
   };
 }
 
-async function fetchCjnmDiscoveries(): Promise<DiscoveryItem[]> {
-  const searchResponse = await fetchWithTimeout(PUBMED_SEARCH_URL);
-  if (!searchResponse.ok) throw new Error(`PubMed search returned ${searchResponse.status}`);
+async function fetchPubMedDiscoveries(
+  journalId: DiscoveryJournalId,
+  limit = PER_JOURNAL_LIMIT,
+): Promise<DiscoveryItem[]> {
+  const searchUrl =
+    `https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esearch.fcgi?db=pubmed&term=${encodeURIComponent(PUBMED_JOURNAL_QUERIES[journalId])}&retmode=json&retmax=${limit}&sort=pub+date`;
+  const searchResponse = await fetchWithTimeout(searchUrl, 12000);
+  if (!searchResponse.ok) throw new Error(`${journalId} PubMed search returned ${searchResponse.status}`);
   const search = await searchResponse.json() as { esearchresult?: { idlist?: string[] } };
   const ids = search.esearchresult?.idlist ?? [];
   if (ids.length === 0) return [];
 
   const summaryUrl = `https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esummary.fcgi?db=pubmed&id=${ids.join(',')}&retmode=json`;
-  const summaryResponse = await fetchWithTimeout(summaryUrl);
-  if (!summaryResponse.ok) throw new Error(`PubMed summary returned ${summaryResponse.status}`);
+  const summaryResponse = await fetchWithTimeout(summaryUrl, 12000);
+  if (!summaryResponse.ok) throw new Error(`${journalId} PubMed summary returned ${summaryResponse.status}`);
   const payload = await summaryResponse.json() as {
     result?: Record<string, PubMedSummary | string[]> & { uids?: string[] };
   };
   return ids
-    .map(id => mapPubMedSummary(payload.result?.[id] as PubMedSummary))
+    .map(id => mapPubMedSummary(payload.result?.[id] as PubMedSummary, journalId))
     .filter((item): item is DiscoveryItem => item !== null);
+}
+
+async function fetchRssWithPubMedFallback(
+  journalId: 'jbr' | 'cmi',
+  limit = PER_JOURNAL_LIMIT,
+): Promise<DiscoveryItem[]> {
+  try {
+    const items = await fetchRssDiscoveries(journalId, limit);
+    if (items.length > 0) return items;
+    console.warn(`[Discoveries] ${journalId} RSS unavailable, falling back to PubMed`);
+  } catch (error) {
+    console.warn(`[Discoveries] ${journalId} RSS unavailable, falling back to PubMed`, error);
+  }
+  return fetchPubMedDiscoveries(journalId, limit);
 }
 
 async function translateDiscoveryTitles(items: DiscoveryItem[]): Promise<DiscoveryItem[]> {
@@ -230,9 +257,9 @@ async function translateDiscoveryTitles(items: DiscoveryItem[]): Promise<Discove
 
 export async function refreshDiscoveries(): Promise<DiscoveryCacheData> {
   const settled = await Promise.allSettled([
-    fetchRssDiscoveries('jbr'),
-    fetchRssDiscoveries('cmi'),
-    fetchCjnmDiscoveries(),
+    fetchRssWithPubMedFallback('jbr', PER_JOURNAL_LIMIT),
+    fetchRssWithPubMedFallback('cmi', PER_JOURNAL_LIMIT),
+    fetchPubMedDiscoveries('cjnm', PER_JOURNAL_LIMIT),
   ]);
   const ids: DiscoveryJournalId[] = ['jbr', 'cmi', 'cjnm'];
   const sources = {} as DiscoveryCacheData['sources'];
