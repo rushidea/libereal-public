@@ -4,9 +4,11 @@ import { getEphemeralStore } from '@/lib/ephemeral-store';
 import { auth } from '@/lib/auth';
 import { requireActiveSession } from '@/lib/session';
 import { prisma } from '@/lib/prisma';
-import { discountPricingFailure, resolveBrandPricingPolicy, usesProtectedBrandPricing } from '@/lib/pricing';
+import { discountPricingFailure, resolveBrandPricingPolicy } from '@/lib/pricing';
+import { requiresBrandQuoteForProduct } from '@/lib/supplier-quote-policy';
 import { explicitBrandDiscount } from '@/lib/discount-brand-catalog';
-import { createUnifiedPricingSnapshot, resolveCartCatalogOfferTargets, resolveUnifiedPricingIdentities, type UnifiedPricingRequestLine } from '@/lib/unified-pricing-snapshot';
+import { createUnifiedPricingSnapshot, resolveCartCatalogOfferTargets, resolveUnifiedPricingSources,
+  type BrandPolicyRow, type UnifiedPricingRequestLine, type UnifiedPricingUserRow } from '@/lib/unified-pricing-snapshot';
 import { promotionSkuKey, sameSkuAddonPriceLabel, sameSkuAddonUnitPrice } from '@/data/promotion-foundation';
 import { allocateUnifiedBandsToSources } from '@/lib/unified-price-band-sources';
 import { unifiedPromotionRuntimeEnabled } from '@/lib/unified-promotion-config';
@@ -62,26 +64,55 @@ async function post(req: NextRequest, dependencies: CartPreviewDependencies) {
         return NextResponse.json({ enabled: true, unified: true, lineTotals: [], lineBands: [], ordinaryLineTotals: [],
           total: 0, statuses: [], linePromotions: [], appliedGroups: [], alternativePlans: [] }, { headers: { 'Cache-Control': 'no-store' } });
       }
+      const startedAt = performance.now();
+      let resolveMs = 0;
+      let solveMs = 0;
       const data = await dependencies.client.$transaction(async (tx) => {
-        const identities = (await resolveUnifiedPricingIdentities(tx, { lines })).items;
-        const products = await tx.product.findMany({ where: { id: { in: [...new Set(identities.map((item) => item.productId))] } },
-          select: { id: true, price: true, originalPrice: true, promotionalPrice: true, pricingMode: true, brand: true, brandRecordId: true, subBrand: true,
-            variants: { select: { id: true, price: true, originalPrice: true, promotionalPrice: true } } } });
-        const productById = new Map(products.map((item) => [item.id, item]));
-        const user = userId && tx.user?.findUnique
-          ? await tx.user.findUnique({ where: { id: userId }, select: { discountRate: true, brandDiscounts: true, isFrozen: true } })
-          : null;
-        const brandPolicyCache = new Map<string, Awaited<ReturnType<typeof resolveBrandPricingPolicy>>>();
+        const resolveStart = performance.now();
+        const resolvedSources = await resolveUnifiedPricingSources(tx, lines);
+        const identities = resolvedSources.map(({ identity }) => identity);
+        const uniqueProducts = [...new Map(resolvedSources.map(({ product }) => [product.id, product])).values()];
+        const brandIds = [...new Set(uniqueProducts.map((product) => product.brandRecordId).filter((id): id is string => Boolean(id)))];
+        const brandNames = [...new Set(uniqueProducts.filter((product) => !product.brandRecordId && product.brand).map((product) => product.brand))];
+        const [user, loadedBrandRows] = await Promise.all([
+          userId && tx.user?.findUnique
+            ? tx.user.findUnique({ where: { id: userId }, select: { tier: true, discountRate: true, brandDiscounts: true, isFrozen: true } }) as Promise<UnifiedPricingUserRow | null>
+            : Promise.resolve(null),
+          (brandIds.length || brandNames.length) && tx.brand?.findMany
+            ? tx.brand.findMany({
+              where: { OR: [...(brandIds.length ? [{ id: { in: brandIds } }] : []), ...(brandNames.length ? [{ name: { in: brandNames } }] : [])] },
+              select: { id: true, name: true, isActive: true, defaultDiscountRate: true, supplierQuoteRequiredAbove: true },
+            }) as Promise<BrandPolicyRow[]>
+            : Promise.resolve<BrandPolicyRow[]>([]),
+        ]);
+        const brandById = new Map(loadedBrandRows.map((row) => [row.id, row]));
+        const brandByName = new Map(loadedBrandRows.map((row) => [row.name, row]));
+        // Minimal mocks may only stub brand.findUnique; resolve deduplicated brands safely in that fallback.
+        const brandRows: BrandPolicyRow[] = [...loadedBrandRows];
+        const canBatchBrands = Boolean(tx.brand?.findMany);
         const uncertain = new Set<string>(); const inquiry = new Set<string>();
-        for (const [index, item] of identities.entries()) {
-          const product = productById.get(item.productId); if (!product) throw new Error('INVALID_PROMOTION_PRODUCT');
-          const variant = item.variantId ? product.variants.find((entry) => entry.id === item.variantId) : null;
-          if (item.variantId && !variant) throw new Error('INVALID_PROMOTION_VARIANT');
+        for (const [index, { identity: item, product, variant }] of resolvedSources.entries()) {
           const cataloguePrice = variant ? variant.originalPrice : product.originalPrice;
           const promo = variant ? variant.promotionalPrice : product.promotionalPrice;
-          const policyKey = JSON.stringify([product.brandRecordId, product.brand]);
-          if (!brandPolicyCache.has(policyKey)) brandPolicyCache.set(policyKey, await resolveBrandPricingPolicy(tx, product));
-          const brandPolicy = brandPolicyCache.get(policyKey);
+          let brandPolicy: BrandPolicyRow | null = product.brandRecordId
+            ? brandById.get(product.brandRecordId) ?? null
+            : brandByName.get(product.brand) ?? null;
+          if (!canBatchBrands && !brandPolicy) {
+            const fetched = await resolveBrandPricingPolicy(tx, product);
+            if (fetched) {
+              const normalized: BrandPolicyRow = {
+                id: fetched.id ?? (product.brandRecordId ?? product.brand),
+                name: fetched.name ?? product.brand,
+                isActive: fetched.isActive ?? true,
+                defaultDiscountRate: fetched.defaultDiscountRate ?? null,
+                supplierQuoteRequiredAbove: fetched.supplierQuoteRequiredAbove ?? null,
+              };
+              brandPolicy = normalized;
+              brandById.set(normalized.id, normalized);
+              brandByName.set(normalized.name, normalized);
+              brandRows.push(normalized);
+            }
+          }
           const hasUnresolvedLegacyScalar = Boolean(
             brandPolicy?.defaultDiscountRate != null
             && user && !user.isFrozen && user.discountRate != null
@@ -89,24 +120,28 @@ async function post(req: NextRequest, dependencies: CartPreviewDependencies) {
           );
           const requiresQuote = product.pricingMode === 'inquiry'
             || hasUnresolvedLegacyScalar
-            || await usesProtectedBrandPricing(tx, {
-              brand: product.brand,
-              brandRecordId: product.brandRecordId,
-              originalPrice: cataloguePrice,
-              promotionalPrice: promo,
-            });
+            || (brandPolicy !== null && requiresBrandQuoteForProduct(brandPolicy, cataloguePrice, promo));
           if (requiresQuote) { inquiry.add(item.id); continue; }
           const base = variant ? variant.price : product.price;
           const hasBrandDefaultBase = Boolean(brandPolicy?.defaultDiscountRate != null && hasValidPromoPrice(cataloguePrice));
           const hasPromoFallback = !lines[index].promoMark && hasValidPromoPrice(promo);
           if (!hasValidPromoPrice(base) && !hasBrandDefaultBase && !hasPromoFallback) uncertain.add(item.id);
         }
+        resolveMs = performance.now() - resolveStart;
+        const solveStart = performance.now();
         const now = new Date();
         const optional = new Set(uncertain);
         const candidates = identities.flatMap((item, index) => inquiry.has(item.id) ? [] : [index]);
+        const preloadedUser = userId && !tx.user?.findUnique ? undefined : user;
         const run = (indices: number[], optionalCoverage?: ReadonlySet<string>) => createUnifiedPricingSnapshot(tx,
           { lines: indices.map((index) => lines[index]), userId, now, optionalCoverage, includeCartView: true,
-            excludedPromotionIds: promotionPreference?.excludedPromotionIds });
+            excludedPromotionIds: promotionPreference?.excludedPromotionIds,
+            skipEvidenceHash: true,
+            preloaded: {
+              resolvedSources: indices.map((index) => resolvedSources[index]),
+              ...(preloadedUser !== undefined ? { user: preloadedUser } : {}),
+              brandRows,
+            } });
         let indices = candidates;
         let snapshot = indices.length ? await run(indices, optional) : null;
         if (snapshot?.omittedSkuKeys?.length) {
@@ -114,6 +149,7 @@ async function post(req: NextRequest, dependencies: CartPreviewDependencies) {
           indices = candidates.filter((index) => !omitted.has(identities[index].id));
           snapshot = indices.length ? await run(indices) : null;
         }
+        solveMs = performance.now() - solveStart;
         const stockBySku = new Map<string, { quantity: number; available: boolean; stock: number | null }>();
         for (const index of indices) {
           const item = identities[index]; const current = stockBySku.get(item.id) ?? { quantity: 0, available: item.available, stock: item.stockQuantity };
@@ -224,7 +260,9 @@ async function post(req: NextRequest, dependencies: CartPreviewDependencies) {
         return { enabled: true, unified: true, lineTotals, lineBands, ordinaryLineTotals, total: snapshot.pricing.totalCents, statuses, qualifications,
           linePromotions, appliedGroups, alternativePlans: snapshot.cartView?.alternativePlans ?? [] };
       });
-      return NextResponse.json(data, { headers: { 'Cache-Control': 'no-store' } });
+      const totalMs = performance.now() - startedAt;
+      const serverTiming = `resolve;dur=${resolveMs.toFixed(1)}, solve;dur=${solveMs.toFixed(1)}, total;dur=${totalMs.toFixed(1)}`;
+      return NextResponse.json(data, { headers: { 'Cache-Control': 'no-store', 'Server-Timing': serverTiming } });
     }
     const data = withPromotionRepository((repository, db) => db.transaction(() => {
       const resolved = items.map((raw: unknown, index: number) => {

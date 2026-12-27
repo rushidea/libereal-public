@@ -30,15 +30,25 @@ const variantSourceSelect = {
   id: true, productId: true, catalogNumber: true, spec: true, price: true, originalPrice: true, promotionalPrice: true,
   minimumSalePrice: true, inventoryAccounts: { select: { availableQuantity: true }, take: 1 },
 } as const satisfies Prisma.ProductVariantSelect;
-const productSourceSelect = {
+const productBaseSelect = {
   spec: true,
   id: true, catalogNumber: true, name: true, brand: true, brandRecordId: true, subBrand: true, category: true, subcategory: true,
   deletedAt: true, pricingMode: true, inStock: true, stockQuantity: true, leadTime: true, hazardous: true,
   price: true, originalPrice: true, promotionalPrice: true, minimumSalePrice: true,
+} as const satisfies Prisma.ProductSelect;
+const productSourceSelect = {
+  ...productBaseSelect,
   variants: { select: variantSourceSelect },
 } as const satisfies Prisma.ProductSelect;
+type ProductBaseSource = Prisma.ProductGetPayload<{ select: typeof productBaseSelect }>;
 type ProductSource = Prisma.ProductGetPayload<{ select: typeof productSourceSelect }>;
 type VariantSource = ProductSource['variants'][number];
+export type BrandPolicyRow = {
+  id: string; name: string; isActive: boolean; defaultDiscountRate: number | null; supplierQuoteRequiredAbove: number | null;
+};
+export type UnifiedPricingUserRow = {
+  tier: string; discountRate: number | null; brandDiscounts: string | null; isFrozen: boolean;
+};
 const promotionSourceSelect = {
   id: true, name: true, type: true, value: true, status: true, startsAt: true, endsAt: true,
   priority: true, exclusive: true, ruleDefinition: true, ruleVersion: true,
@@ -75,7 +85,8 @@ export type UnifiedPricingIdentity = {
   referencePriceApplied?: boolean;
   hasProductPromotionalPrice?: boolean;
 };
-type ResolvedSourceLine = { identity: UnifiedPricingIdentity; product: ProductSource; variant: VariantSource | null };
+export type ResolvedUnifiedPricingSource = { identity: UnifiedPricingIdentity; product: ProductSource; variant: VariantSource | null };
+type ResolvedSourceLine = ResolvedUnifiedPricingSource;
 export type UnifiedPricingEvidence = {
   at: string;
   userId: string | null;
@@ -110,37 +121,130 @@ function canonical(value: unknown): string {
   return `{${Object.keys(value as object).sort().map((key) => `${JSON.stringify(key)}:${canonical((value as Record<string, unknown>)[key])}`).join(',')}}`;
 }
 
+async function loadCandidateProducts(client: UnifiedPricingClient, selectors: UnifiedPricingRequestLine[]): Promise<ProductSource[]> {
+  const variantIds = [...new Set(selectors.map((line) => line.variantId).filter((id): id is string => Boolean(id)))];
+  const productIds = [...new Set(selectors.map((line) => line.productId).filter((id): id is string => Boolean(id)))];
+
+  // Minimal unit-test mocks may only stub product.findMany; keep the nested query strictly for that fallback.
+  if (typeof client.productVariant?.findMany !== 'function') {
+    const ors: Prisma.ProductWhereInput[] = [];
+    for (const line of selectors) {
+      if (line.productId) ors.push({ id: line.productId });
+      if (line.catalogNumber) {
+        ors.push({ catalogNumber: line.catalogNumber });
+        ors.push({ variants: { some: { catalogNumber: line.catalogNumber } } });
+      }
+      if (line.variantId) ors.push({ variants: { some: { id: line.variantId } } });
+    }
+    const variantCatalogNumbers = [...new Set(selectors.filter((line) => line.variantId !== null)
+      .map((line) => line.catalogNumber).filter((number): number is string => Boolean(number)))];
+    const selectForVariants = (variantConditions: Prisma.ProductVariantWhereInput[]) => ({
+      ...productSourceSelect,
+      variants: { where: variantConditions.length ? { OR: variantConditions } : { id: { in: [] } }, take: 201, select: variantSourceSelect },
+    });
+    let products = await client.product.findMany({ where: { OR: ors }, take: 201,
+      select: selectForVariants([...(variantIds.length ? [{ id: { in: variantIds } }] : []), ...(variantCatalogNumbers.length ? [{ catalogNumber: { in: variantCatalogNumbers } }] : [])]) });
+    const fallbackNumbers = [...new Set(selectors.filter((line) => line.productId && !line.catalogNumber && !products.some((product) => product.id === line.productId))
+      .map((line) => line.productId!))];
+    if (fallbackNumbers.length) {
+      const fallbackRows = await client.product.findMany({ where: { OR: [
+        { catalogNumber: { in: fallbackNumbers } }, { variants: { some: { catalogNumber: { in: fallbackNumbers } } } },
+      ] }, take: 201, select: selectForVariants([...(variantIds.length ? [{ id: { in: variantIds } }] : []), { catalogNumber: { in: fallbackNumbers } }]) });
+      products = [...new Map([...products, ...fallbackRows].map((product) => [product.id, product])).values()];
+    }
+    return products;
+  }
+
+  // Indexed batch queries: avoid giant OR + EXISTS (variants.some) which causes SQLite full-table scans.
+  const productById = new Map<string, ProductBaseSource>();
+  const variantById = new Map<string, VariantSource>();
+  const addProducts = (rows: ProductBaseSource[]) => {
+    for (const row of rows) {
+      if (!productById.has(row.id)) productById.set(row.id, row);
+    }
+  };
+  const addVariants = (rows: VariantSource[]) => {
+    for (const row of rows) {
+      if (!variantById.has(row.id)) variantById.set(row.id, row);
+    }
+  };
+
+  const [directProducts, directVariants] = await Promise.all([
+    productIds.length
+      ? client.product.findMany({ where: { id: { in: productIds } }, take: 201, select: productBaseSelect })
+      : Promise.resolve([] as ProductBaseSource[]),
+    variantIds.length
+      ? client.productVariant.findMany({ where: { id: { in: variantIds } }, take: 201, select: variantSourceSelect })
+      : Promise.resolve([] as VariantSource[]),
+  ]);
+  addProducts(directProducts);
+  addVariants(directVariants);
+
+  // Determine which lines still require catalog-number lookup (either no direct productId match,
+  // or variant lookup failed and brand diagnostic may need catalog matches).
+  const productCatalogLookups = new Set<string>();
+  const variantCatalogLookups = new Set<string>();
+  for (const line of selectors) {
+    const hasDirectProduct = Boolean(line.productId && productById.has(line.productId));
+    const hasDirectVariant = Boolean(line.variantId && variantById.has(line.variantId));
+    if (line.variantId) {
+      if (!hasDirectVariant && line.catalogNumber && line.brand) {
+        productCatalogLookups.add(line.catalogNumber);
+        variantCatalogLookups.add(line.catalogNumber);
+      }
+      continue;
+    }
+    if (hasDirectProduct) continue;
+    const lookupNumber = line.catalogNumber ?? line.productId ?? null;
+    if (!lookupNumber) continue;
+    productCatalogLookups.add(lookupNumber);
+    if (line.variantId !== null) variantCatalogLookups.add(lookupNumber);
+  }
+
+  const [catalogProducts, catalogVariants] = await Promise.all([
+    productCatalogLookups.size
+      ? client.product.findMany({ where: { catalogNumber: { in: [...productCatalogLookups] } }, take: 201, select: productBaseSelect })
+      : Promise.resolve([] as ProductBaseSource[]),
+    variantCatalogLookups.size
+      ? client.productVariant.findMany({ where: { catalogNumber: { in: [...variantCatalogLookups] } }, take: 201, select: variantSourceSelect })
+      : Promise.resolve([] as VariantSource[]),
+  ]);
+  addProducts(catalogProducts);
+  addVariants(catalogVariants);
+
+  const missingParentIds = [...new Set([...variantById.values()]
+    .map((variant) => variant.productId)
+    .filter((productId) => !productById.has(productId)))];
+  if (missingParentIds.length) {
+    const parentProducts = await client.product.findMany({
+      where: { id: { in: missingParentIds } },
+      take: 201,
+      select: productBaseSelect,
+    });
+    addProducts(parentProducts);
+  }
+
+  const variantsByProduct = new Map<string, VariantSource[]>();
+  for (const variant of variantById.values()) {
+    const list = variantsByProduct.get(variant.productId) ?? [];
+    list.push(variant);
+    variantsByProduct.set(variant.productId, list);
+  }
+
+  return [...productById.values()].map((product) => ({
+    ...product,
+    variants: variantsByProduct.get(product.id) ?? [],
+  }));
+}
+
 async function resolveSources(client: UnifiedPricingClient, lines: UnifiedPricingRequestLine[]): Promise<ResolvedSourceLine[]> {
   if (!Array.isArray(lines) || !lines.length || lines.length > 200) throw new Error('INVALID_UNIFIED_PRICING_REQUEST');
   const selectors = lines.map((line) => ({ ...line }));
-  const ors: Prisma.ProductWhereInput[] = [];
   for (const line of selectors) {
     if (!Number.isSafeInteger(line.quantity) || line.quantity <= 0) throw new Error('INVALID_QUANTITY');
-    if (line.productId) ors.push({ id: line.productId });
-    if (line.catalogNumber) {
-      ors.push({ catalogNumber: line.catalogNumber });
-      ors.push({ variants: { some: { catalogNumber: line.catalogNumber } } });
-    }
-    if (line.variantId) ors.push({ variants: { some: { id: line.variantId } } });
     if (!line.productId && !line.catalogNumber && !line.variantId) throw new Error('INVALID_UNIFIED_PRICING_IDENTITY');
   }
-  const variantIds = [...new Set(selectors.map((line) => line.variantId).filter((id): id is string => Boolean(id)))];
-  const variantCatalogNumbers = [...new Set(selectors.filter((line) => line.variantId !== null)
-    .map((line) => line.catalogNumber).filter((number): number is string => Boolean(number)))];
-  const selectForVariants = (variantConditions: Prisma.ProductVariantWhereInput[]) => ({
-    ...productSourceSelect,
-    variants: { where: variantConditions.length ? { OR: variantConditions } : { id: { in: [] } }, take: 201, select: variantSourceSelect },
-  });
-  let products = await client.product.findMany({ where: { OR: ors }, take: 201,
-    select: selectForVariants([...(variantIds.length ? [{ id: { in: variantIds } }] : []), ...(variantCatalogNumbers.length ? [{ catalogNumber: { in: variantCatalogNumbers } }] : [])]) });
-  const fallbackNumbers = [...new Set(selectors.filter((line) => line.productId && !line.catalogNumber && !products.some((product) => product.id === line.productId))
-    .map((line) => line.productId!))];
-  if (fallbackNumbers.length) {
-    const fallbackRows = await client.product.findMany({ where: { OR: [
-      { catalogNumber: { in: fallbackNumbers } }, { variants: { some: { catalogNumber: { in: fallbackNumbers } } } },
-    ] }, take: 201, select: selectForVariants([...(variantIds.length ? [{ id: { in: variantIds } }] : []), { catalogNumber: { in: fallbackNumbers } }]) });
-    products = [...new Map([...products, ...fallbackRows].map((product) => [product.id, product])).values()];
-  }
+  const products = await loadCandidateProducts(client, selectors);
   if (products.length > 200 || products.some((product) => (product.variants ?? []).length > 200)) throw new Error('PROMOTION_ENUMERATION_LIMIT');
   const resolved = selectors.map((input) => {
     let candidates: Array<{ product: ProductSource; variant: VariantSource | null }> = [];
@@ -202,6 +306,11 @@ async function resolveSources(client: UnifiedPricingClient, lines: UnifiedPricin
     return { identity, product, variant };
   });
   return resolved;
+}
+
+/** Resolve client-supplied SKU selectors to full transaction-read source rows for reuse within the same tx. */
+export async function resolveUnifiedPricingSources(client: UnifiedPricingClient, lines: UnifiedPricingRequestLine[]): Promise<ResolvedUnifiedPricingSource[]> {
+  return resolveSources(client, lines);
 }
 
 /** Resolve client-supplied SKU selectors to transaction-read identity and safety metadata. */
@@ -307,12 +416,22 @@ export async function createUnifiedPricingSnapshot(client: UnifiedPricingClient,
   optionalCoverage?: ReadonlySet<string>;
   excludedPromotionIds?: string[];
   includeCartView?: boolean;
+  /** Reuse transaction-local rows already fetched by the caller to eliminate duplicate DB reads. */
+  preloaded?: {
+    resolvedSources?: ResolvedUnifiedPricingSource[];
+    user?: UnifiedPricingUserRow | null;
+    brandRows?: BrandPolicyRow[];
+  };
+  /** Skip recursive canonical JSON serialization, SHA-256 hashing, and unitPriceAllocations on cart previews. */
+  skipEvidenceHash?: boolean;
 }): Promise<UnifiedPricingSnapshot> {
   const now = request.now ?? new Date();
   if (!Number.isFinite(now.getTime())) throw new Error('INVALID_UNIFIED_PRICING_REQUEST');
   const excludedPromotionIds = request.excludedPromotionIds === undefined ? undefined
     : parsePromotionPreference({ excludedPromotionIds: request.excludedPromotionIds })?.excludedPromotionIds;
-  const resolvedSources = await resolveSources(client, request.lines);
+  const resolvedSources = request.preloaded?.resolvedSources && request.preloaded.resolvedSources.length === request.lines.length
+    ? request.preloaded.resolvedSources
+    : await resolveSources(client, request.lines);
   const requestedQuantityBySku = new Map<string, number>();
   for (const { identity } of resolvedSources) {
     const next = (requestedQuantityBySku.get(identity.id) ?? 0) + identity.quantity;
@@ -322,14 +441,20 @@ export async function createUnifiedPricingSnapshot(client: UnifiedPricingClient,
   const products = [...new Map(resolvedSources.map(({ product }) => [product.id, product])).values()];
   const brandIds = [...new Set(products.map((product) => product.brandRecordId).filter((id): id is string => Boolean(id)))];
   const brandNames = [...new Set(products.filter((product) => !product.brandRecordId && product.brand).map((product) => product.brand))];
+  const hasPreloadedUser = Boolean(request.preloaded && 'user' in request.preloaded);
+  const hasPreloadedBrands = request.preloaded?.brandRows !== undefined;
   const [user, brandRows] = await Promise.all([
-    request.userId ? client.user.findUnique({ where: { id: request.userId }, select: { tier: true, discountRate: true, brandDiscounts: true, isFrozen: true } }) : Promise.resolve(null),
-    (brandIds.length || brandNames.length) && client.brand?.findMany
-      ? client.brand.findMany({
-        where: { OR: [...(brandIds.length ? [{ id: { in: brandIds } }] : []), ...(brandNames.length ? [{ name: { in: brandNames } }] : [])] },
-        select: { id: true, name: true, isActive: true, defaultDiscountRate: true, supplierQuoteRequiredAbove: true },
-      })
-      : Promise.resolve([]),
+    hasPreloadedUser
+      ? Promise.resolve(request.preloaded!.user ?? null)
+      : request.userId ? client.user.findUnique({ where: { id: request.userId }, select: { tier: true, discountRate: true, brandDiscounts: true, isFrozen: true } }) : Promise.resolve(null),
+    hasPreloadedBrands
+      ? Promise.resolve(request.preloaded!.brandRows!)
+      : (brandIds.length || brandNames.length) && client.brand?.findMany
+        ? client.brand.findMany({
+          where: { OR: [...(brandIds.length ? [{ id: { in: brandIds } }] : []), ...(brandNames.length ? [{ name: { in: brandNames } }] : [])] },
+          select: { id: true, name: true, isActive: true, defaultDiscountRate: true, supplierQuoteRequiredAbove: true },
+        })
+        : Promise.resolve([]),
   ]);
   const brandById = new Map(brandRows.map((row) => [row.id, row]));
   const brandByName = new Map(brandRows.map((row) => [row.name, row]));
@@ -640,29 +765,35 @@ export async function createUnifiedPricingSnapshot(client: UnifiedPricingClient,
     legacyPromotions: legacyPromotions.sort((a, b) => a.skuKey.localeCompare(b.skuKey) || a.id.localeCompare(b.id)),
     lines, ordinaryUnitPricesCents,
     ...(!needsCoveragePass && excludedPromotionIds ? { excludedPromotionIds } : {}) };
-  const stableEvidence = Object.fromEntries(Object.entries(evidence).filter(([key]) => key !== 'at'));
-  const evidenceHash = createHash('sha256').update(canonical(stableEvidence)).digest('hex');
-  const bySku = new Map(lines.map((line) => [JSON.stringify([line.productId, line.variantId]), line]));
-  const unitPriceAllocations = pricing.lines.map((line) => {
-    const key = JSON.stringify([line.productId, line.variantId]);
-    const source = bySku.get(key);
-    if (!source) throw new Error('INVALID_PROMOTION_PLAN');
-    const rawBands = line.priceBands ?? (source.unitPriceCents == null ? null : [{ unitCents: source.unitPriceCents, quantity: line.quantity, source: 'ordinary' as const }]);
-    if (!rawBands) return { productId: line.productId, variantId: line.variantId, quantity: line.quantity,
-      ordinaryUnitPriceCents: source.unitPriceCents, reconstructable: false, priceBands: null };
-    const bands = rawBands.map((band) => ({ quantity: band.quantity, unitPriceCents: band.unitCents,
-      promotionId: band.source === 'promotion' ? line.promotionId : null,
-      ...('sourceLineId' in band && band.sourceLineId ? { sourceLineId: band.sourceLineId } : {}) }));
-    const quantity = bands.reduce((sum, band) => sum + band.quantity, 0);
-    const total = bands.reduce((sum, band) => sum + band.quantity * band.unitPriceCents, 0);
-    if (quantity !== line.quantity || total !== line.totalAfterCents || bands.some((band) => !Number.isSafeInteger(band.quantity)
-      || band.quantity <= 0 || !Number.isSafeInteger(band.unitPriceCents) || band.unitPriceCents < 0)) {
-      return { productId: line.productId, variantId: line.variantId, quantity: line.quantity,
-        ordinaryUnitPriceCents: source.unitPriceCents, reconstructable: false, priceBands: null };
-    }
-    return { productId: line.productId, variantId: line.variantId, quantity: line.quantity,
-      ordinaryUnitPriceCents: source.unitPriceCents, reconstructable: true, priceBands: bands };
-  });
+  const skipHash = request.skipEvidenceHash === true;
+  const evidenceHash = skipHash
+    ? ''
+    : createHash('sha256').update(canonical(Object.fromEntries(Object.entries(evidence).filter(([key]) => key !== 'at')))).digest('hex');
+  const unitPriceAllocations: UnifiedPricingSnapshot['unitPriceAllocations'] = skipHash
+    ? []
+    : (() => {
+      const bySku = new Map(lines.map((line) => [JSON.stringify([line.productId, line.variantId]), line]));
+      return pricing.lines.map((line) => {
+        const key = JSON.stringify([line.productId, line.variantId]);
+        const source = bySku.get(key);
+        if (!source) throw new Error('INVALID_PROMOTION_PLAN');
+        const rawBands = line.priceBands ?? (source.unitPriceCents == null ? null : [{ unitCents: source.unitPriceCents, quantity: line.quantity, source: 'ordinary' as const }]);
+        if (!rawBands) return { productId: line.productId, variantId: line.variantId, quantity: line.quantity,
+          ordinaryUnitPriceCents: source.unitPriceCents, reconstructable: false, priceBands: null };
+        const bands = rawBands.map((band) => ({ quantity: band.quantity, unitPriceCents: band.unitCents,
+          promotionId: band.source === 'promotion' ? line.promotionId : null,
+          ...('sourceLineId' in band && band.sourceLineId ? { sourceLineId: band.sourceLineId } : {}) }));
+        const quantity = bands.reduce((sum, band) => sum + band.quantity, 0);
+        const total = bands.reduce((sum, band) => sum + band.quantity * band.unitPriceCents, 0);
+        if (quantity !== line.quantity || total !== line.totalAfterCents || bands.some((band) => !Number.isSafeInteger(band.quantity)
+          || band.quantity <= 0 || !Number.isSafeInteger(band.unitPriceCents) || band.unitPriceCents < 0)) {
+          return { productId: line.productId, variantId: line.variantId, quantity: line.quantity,
+            ordinaryUnitPriceCents: source.unitPriceCents, reconstructable: false, priceBands: null };
+        }
+        return { productId: line.productId, variantId: line.variantId, quantity: line.quantity,
+          ordinaryUnitPriceCents: source.unitPriceCents, reconstructable: true, priceBands: bands };
+      });
+    })();
   return { items: resolvedSources.map(({ identity }) => identity), evidence, evidenceHash, pricing, unitPriceAllocations,
     ...(cartView ? { cartView } : {}),
     ...(plan.omitted.size ? { omittedSkuKeys: [...plan.omitted] } : {}) };

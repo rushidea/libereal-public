@@ -264,18 +264,63 @@ export async function assertBrandDiscountPricesCurrent(
 ) {
   const canonical = items.map(item => ({ ...item }));
   const supplierLines = new Set<string>();
-  for (const [index, item] of items.entries()) {
-    if (item.source !== 'db' || !item.productId || item.quoteRequired) continue;
+  const activeEntries = items.flatMap((item, index) =>
+    item.source === 'db' && item.productId && !item.quoteRequired ? [{ item, index }] : []);
+  if (!activeEntries.length) return canonical;
+
+  const productSelect = { id: true, brand: true, brandRecordId: true, originalPrice: true, promotionalPrice: true } as const;
+  const variantSelect = { id: true, originalPrice: true, promotionalPrice: true } as const;
+  const uniqueProductIds = [...new Set(activeEntries.map(({ item }) => item.productId!))];
+  const uniqueVariantIds = [...new Set(activeEntries.map(({ item }) => item.variantId).filter((id): id is string => Boolean(id)))];
+
+  const canBatch = typeof tx.product?.findMany === 'function' && typeof tx.brand?.findMany === 'function';
+  const productById = new Map<string, { id: string; brand: string; brandRecordId: string | null; originalPrice: number | null; promotionalPrice: number | null }>();
+  if (canBatch) {
+    const rows = await tx.product.findMany({ where: { id: { in: uniqueProductIds } }, select: productSelect });
+    for (const row of rows) productById.set(row.id, row);
+  }
+  const variantById = new Map<string, { id: string; originalPrice: number | null; promotionalPrice: number | null }>();
+  const canBatchVariants = canBatch && typeof tx.productVariant?.findMany === 'function';
+  if (uniqueVariantIds.length && canBatchVariants) {
+    const rows = await tx.productVariant.findMany({ where: { id: { in: uniqueVariantIds } }, select: variantSelect });
+    for (const row of rows) variantById.set(row.id, row);
+  }
+  const brandById = new Map<string, BrandPricingPolicy>();
+  const brandByName = new Map<string, BrandPricingPolicy>();
+  if (canBatch && productById.size) {
+    const brandIds = [...new Set([...productById.values()].map((p) => p.brandRecordId).filter((id): id is string => Boolean(id)))];
+    const brandNames = [...new Set([...productById.values()].filter((p) => !p.brandRecordId && p.brand).map((p) => p.brand))];
+    if (brandIds.length || brandNames.length) {
+      const brandRows = await tx.brand.findMany({
+        where: { OR: [...(brandIds.length ? [{ id: { in: brandIds } }] : []), ...(brandNames.length ? [{ name: { in: brandNames } }] : [])] },
+        select: { id: true, name: true, isActive: true, defaultDiscountRate: true, supplierQuoteRequiredAbove: true },
+      });
+      for (const row of brandRows) {
+        brandById.set(row.id, row);
+        brandByName.set(row.name, row);
+      }
+    }
+  }
+
+  for (const { item, index } of activeEntries) {
     const expected = JSON.parse(item.pricingSnapshot) as Record<string, unknown>;
     if (context.inquiryId && expected.inquiryId && context.inquiryId !== expected.inquiryId) throw new Error('BRAND_DISCOUNT_PRICE_DRIFT');
-    const product = await tx.product.findUnique({
-      where: { id: item.productId },
-      select: { brand: true, brandRecordId: true, originalPrice: true, promotionalPrice: true },
-    });
-    const brandPolicy = product !== null ? await resolveBrandPricingPolicy(tx, product) : null;
-    const variant = item.variantId && tx.productVariant?.findUnique
-      ? await tx.productVariant.findUnique({ where: { id: item.variantId }, select: { originalPrice: true, promotionalPrice: true } })
-      : null;
+    const product = canBatch
+      ? productById.get(item.productId!) ?? null
+      : await tx.product.findUnique({ where: { id: item.productId! }, select: productSelect });
+    let brandPolicy: BrandPricingPolicy | null = null;
+    if (product !== null) {
+      brandPolicy = canBatch
+        ? (product.brandRecordId ? brandById.get(product.brandRecordId) ?? null : brandByName.get(product.brand) ?? null)
+        : await resolveBrandPricingPolicy(tx, product);
+    }
+    const variant = !item.variantId
+      ? null
+      : canBatchVariants
+        ? variantById.get(item.variantId) ?? null
+        : tx.productVariant?.findUnique
+          ? await tx.productVariant.findUnique({ where: { id: item.variantId }, select: variantSelect })
+          : null;
     const cataloguePrice = variant ? variant.originalPrice : product?.originalPrice;
     const promoPrice = variant ? variant.promotionalPrice : product?.promotionalPrice;
     const usesBrandPolicy = brandPolicy !== null && (brandPolicy.isActive === false
