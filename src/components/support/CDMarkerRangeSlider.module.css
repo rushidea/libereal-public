@@ -1,0 +1,87 @@
+.trackInteractive {
+  position: relative;
+  display: flex;
+  align-items: center;
+  width: 100%;
+  height: 44px;
+  cursor: pointer;
+  touch-action: none;
+  user-select: none;
+}
+
+.srRangeInput {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.glassCapsule {
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--brand-color-primary) 24%, rgb(255 255 255 / 0.62)) 0%,
+    color-mix(in srgb, var(--brand-color-primary) 42%, transparent) 100%
+  );
+  backdrop-filter: blur(8px) saturate(1.45);
+  -webkit-backdrop-filter: blur(8px) saturate(1.45);
+  border: 1.5px solid
+    color-mix(in srgb, var(--brand-color-primary) 58%, rgb(255 255 255 / 0.72));
+  box-shadow:
+    inset 0 1px 1px rgb(255 255 255 / 0.78),
+    inset 0 -1px 2px color-mix(in srgb, var(--brand-color-primary) 26%, transparent),
+    0 3px 10px color-mix(in srgb, var(--brand-color-primary) 22%, transparent),
+    0 1px 2px rgb(15 23 42 / 0.08);
+}
+
+.glassCapsuleHover {
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--brand-color-primary) 32%, rgb(255 255 255 / 0.56)) 0%,
+    color-mix(in srgb, var(--brand-color-primary) 50%, transparent) 100%
+  );
+  border-color: color-mix(in srgb, var(--brand-color-primary) 70%, rgb(255 255 255 / 0.65));
+}
+
+.glassCapsuleActive {
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--brand-color-primary) 38%, rgb(255 255 255 / 0.48)) 0%,
+    color-mix(in srgb, var(--brand-color-primary) 58%, transparent) 100%
+  );
+  border-color: color-mix(in srgb, var(--brand-color-primary) 80%, rgb(255 255 255 / 0.55));
+}
+
+:global(html.dark) .glassCapsule {
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, #34d399 36%, rgb(255 255 255 / 0.14)) 0%,
+    color-mix(in srgb, var(--brand-color-primary) 50%, transparent) 100%
+  );
+  border-color: color-mix(in srgb, #6ee7b7 64%, rgb(255 255 255 / 0.3));
+  box-shadow:
+    inset 0 1px 1px rgb(255 255 255 / 0.38),
+    inset 0 -1px 2px rgb(2 44 34 / 0.45),
+    0 4px 12px rgb(0 0 0 / 0.35);
+}
+
+:global(html.dark) .glassCapsuleHover {
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, #34d399 44%, rgb(255 255 255 / 0.18)) 0%,
+    color-mix(in srgb, var(--brand-color-primary) 58%, transparent) 100%
+  );
+  border-color: color-mix(in srgb, #6ee7b7 74%, rgb(255 255 255 / 0.36));
+}
+
+:global(html.dark) .glassCapsuleActive {
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, #34d399 50%, rgb(255 255 255 / 0.2)) 0%,
+    color-mix(in srgb, var(--brand-color-primary) 66%, transparent) 100%
+  );
+  border-color: color-mix(in srgb, #a7f3d0 82%, rgb(255 255 255 / 0.4));
+}
