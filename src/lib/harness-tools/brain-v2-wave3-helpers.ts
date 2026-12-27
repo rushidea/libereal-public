@@ -427,6 +427,8 @@ export async function allocateNextWechatSlug(
   return `${next}-${slugifyWechatSuffix(titleHint)}`;
 }
 
+export const BRAIN_V2_PLACEHOLDER_RE = /\[REDACTED\]|BV2ENTITY[0-9A-F]{12,24}|\[实体\d+\]|【实体\d+】/i;
+
 export function assertPublicKbContentClean(fields: {
   category: string;
   question: string;
@@ -437,6 +439,7 @@ export function assertPublicKbContentClean(fields: {
     .normalize('NFKC');
   if (
     PUBLIC_KB_BANNED_TERMS_RE.test(normalized)
+    || BRAIN_V2_PLACEHOLDER_RE.test(normalized)
     || CHINA_MOBILE_RE.test(normalized)
     || USCC_CODE_RE.test(normalized)
     || CN_ID_CARD_RE.test(normalized)

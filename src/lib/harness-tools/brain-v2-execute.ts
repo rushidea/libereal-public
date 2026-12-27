@@ -109,6 +109,7 @@ import {
 import {
   allocateNextWechatSlug,
   assertPublicKbContentClean,
+  BRAIN_V2_PLACEHOLDER_RE,
   brainV2CouponInstanceVersion,
   brainV2CouponVersion,
   brainV2OrderShippingVersion,
@@ -5019,7 +5020,7 @@ async function fulfillPointsRedemptionAction(
   if (!existing) throw new BrainV2Error(404, 'POINTS_REDEMPTION_NOT_FOUND');
   const currentVersion = brainV2PointsRedemptionVersion(existing);
   version(currentVersion, input.expectedVersion);
-  if (existing.pointsReturned && input.status && input.status !== 'cancelled') {
+  if (existing.pointsReturned || existing.status === 'cancelled' || existing.status === 'completed') {
     throw new BrainV2Error(409, 'POINTS_REDEMPTION_LOCKED');
   }
   const nextStatus = input.status ?? existing.status;
@@ -5205,6 +5206,9 @@ async function updateOrderShippingInfoAction(
   }
   if (['partially_shipped', 'shipped'].includes(order.status) || dispatchedCustomerParcelIds.length > 0 || shipmentIds.length > 0) {
     throw new BrainV2Error(409, 'ORDER_ALREADY_DISPATCHED');
+  }
+  if ([input.name, input.phone, input.address, input.institution ?? ''].some(v => BRAIN_V2_PLACEHOLDER_RE.test(v))) {
+    throw new BrainV2Error(400, 'INVALID_BRAIN_V2_REQUEST');
   }
   const nextInst = input.institution === undefined ? (order.addressSnapshot?.institution ?? null) : (input.institution || null);
   if (

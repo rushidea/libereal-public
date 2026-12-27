@@ -933,4 +933,79 @@ describe('Harness Brain V2 Wave 3 (D7 marketing/content, D5 order ops, D8 after-
     }, 409);
     expect(lockPart.code).toBe('ORDER_ALREADY_DISPATCHED');
   });
+
+  it('enforces P2-9 hardening: locked completed/cancelled redemptions, shipping placeholders, and KB placeholders', async () => {
+    const db = getTestDb();
+    const nowMs = Date.now();
+    db.prepare(
+      'INSERT INTO "PointsProduct" ("id", "name", "pointsCost", "stock", "category", "isActive", "createdAt", "updatedAt") VALUES (?, ?, 100, 5, ?, 1, ?, ?)',
+    ).run('pprod-lock-1', '测试礼品', 'labware', nowMs, nowMs);
+    const completedRed = await prisma.pointsRedemption.create({
+      data: {
+        id: 'pred-completed-1',
+        userId: fixture.customer.id,
+        productId: 'pprod-lock-1',
+        productName: '测试礼品',
+        pointsCost: 100,
+        status: 'completed',
+        pointsReturned: false,
+      },
+    });
+    const cancelledRed = await prisma.pointsRedemption.create({
+      data: {
+        id: 'pred-cancelled-1',
+        userId: fixture.customer.id,
+        productId: 'pprod-lock-1',
+        productName: '测试礼品',
+        pointsCost: 100,
+        status: 'cancelled',
+        pointsReturned: true,
+      },
+    });
+    const mktLock = await parseJson(await marketingGET(v2Request('read/marketing')), 200);
+    const mktAllReds = [
+      ...(mktLock.data.pointsAndWechat.pendingRedemptions ?? []),
+      ...(mktLock.data.pointsAndWechat.inProgressRedemptions ?? []),
+    ];
+    expect(mktAllReds.some((r: { id: string }) => r.id === completedRed.id)).toBe(false);
+    // Compute versions directly via helper so we hit fulfillPointsRedemptionAction lock checks even when omitted from active lists
+    const { brainV2PointsRedemptionVersion } = await import('@/lib/harness-tools/brain-v2-wave3-helpers');
+    for (const red of [completedRed, cancelledRed]) {
+      const lockRes = await execV2({
+        action: 'marketing.fulfill_points_redemption',
+        idempotencyKey: `w3-red-lock-${red.id}`,
+        redemptionId: red.id,
+        expectedVersion: brainV2PointsRedemptionVersion(red),
+        adminNote: '不应允许修改已结单或已取消记录',
+      }, 409);
+      expect(lockRes.code).toBe('POINTS_REDEMPTION_LOCKED');
+    }
+
+    await seedV2Order();
+    const ordShip = await parseJson(await orderGET(v2Request(`read/orders/${fixture.orderId}`), { params: Promise.resolve({ id: fixture.orderId }) }), 200);
+    for (const badPhone of ['+[REDACTED]', 'BV2ENTITYAABBCCDDEEFF']) {
+      const badShip = await execV2({
+        action: 'order.update_shipping_info',
+        idempotencyKey: `w3-ship-ph-${badPhone.length}`,
+        orderId: fixture.orderId,
+        expectedVersion: ordShip.data.shippingExpectedVersion,
+        name: '王五',
+        phone: badPhone,
+        address: '北京市海淀区合规地址',
+      }, 400);
+      expect(badShip.code).toBe('INVALID_BRAIN_V2_REQUEST');
+    }
+
+    for (const [idx, answer] of ['BV2ENTITYAABBCCDDEEFF', '[实体1]', '[REDACTED]'].entries()) {
+      const badKb = await execV2({
+        action: 'support.upsert_public_kb_faq',
+        idempotencyKey: `w3-kb-ph-${idx}`,
+        faqId: `bad-ph-${idx}`,
+        category: '实验技术',
+        question: '说明',
+        answer: `示例内容 ${answer} 说明`,
+      }, 400);
+      expect(badKb.code).toBe('PUBLIC_KB_SENSITIVE_CONTENT_BLOCKED');
+    }
+  });
 });
