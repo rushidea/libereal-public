@@ -489,7 +489,8 @@ describe('Harness Brain V2 Wave 1 (D1 supplier profile, D3 invoice/profile/org/g
     const grpApproveRow = ops.data.pendingGroups.rows.find((r: { id: string }) => r.id === grpApprove.id);
     const grpRejectRow = ops.data.pendingGroups.rows.find((r: { id: string }) => r.id === grpReject.id);
     expect(createRow?.expectedVersion).toMatch(/^[a-f0-9]{64}$/);
-    expect(grpRejectRow?.ownerEmail).toBe('grpreject@example.invalid');
+    expect(grpRejectRow?.ownerEmailDomain).toBe('example.invalid');
+    expect(JSON.stringify(ops)).not.toContain('grpreject@example.invalid');
 
     // Approve org creation
     const approveOrgRes = await executeRoute(v2Request('execute', {
