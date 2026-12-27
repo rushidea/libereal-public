@@ -59,7 +59,7 @@ export const b03Snapshot = snapshot as {
 export const b03TopicRoutes = [
   { topicId: 'H019', slug: 'patient-derived-organoids-disease-models', shortLabel: '患者来源类器官与疾病模型' },
   { topicId: 'H020', slug: 'organ-chips-microphysiological-systems', shortLabel: '器官芯片与微生理系统' },
-  { topicId: 'H021', slug: 'scalable-organoid-stem-cell-manufacturing', shortLabel: '类器官与干细胞规模化制造' },
+  { topicId: 'H021', slug: 'scalable-organoid-stem-cell-manufacturing', shortLabel: '类器官与干细胞规模化制备工艺' },
   { topicId: 'H042', slug: 'human-relevant-pkpd-adme-tox-models', shortLabel: '人体相关药代、药效与安全性模型' },
 ] as const;
 

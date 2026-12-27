@@ -59,7 +59,7 @@ export const b02Snapshot = snapshot as {
 export const b02TopicRoutes = [
   { topicId: 'H005', slug: 'single-cell-regulatory-epigenomics', shortLabel: '单细胞调控基因组与表观基因组' },
   { topicId: 'H006', slug: 'crispr-precision-editing-screening', shortLabel: 'CRISPR 精准编辑与功能筛选' },
-  { topicId: 'H007', slug: 'single-cell-transcriptomics-perturbation-screening', shortLabel: '单细胞转录组与扰动筛选' },
+  { topicId: 'H007', slug: 'single-cell-transcriptomics-perturbation-screening', shortLabel: '高通量单细胞转录组与扰动筛选' },
   { topicId: 'H016', slug: 'molecular-recording-lineage-tracing', shortLabel: '分子记录、谱系追踪与命运解析' },
 ] as const;
 

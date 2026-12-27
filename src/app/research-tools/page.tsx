@@ -80,6 +80,7 @@ export default function ResearchToolsPage() {
           imageAlt: '生物科研计算工具与数据分析平台',
         }}
         groups={RESEARCH_TOOLS_GROUPS}
+        collapsibleOnMobile
       />
       <SiteFooter />
       <MobileBottomNav />

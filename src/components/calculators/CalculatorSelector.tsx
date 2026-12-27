@@ -4,6 +4,7 @@ import { useState } from 'react';
 import {
   Atom,
   Beaker,
+  ChevronDown,
   Dna,
   Droplet,
   FlaskConical,
@@ -15,10 +16,12 @@ import {
   Pipette,
   Scale,
   Scissors,
+  Search,
   SlidersHorizontal,
   Syringe,
   TestTube2,
   Timer,
+  X,
 } from 'lucide-react';
 import { uiSurfaces } from '@/lib/ui-surfaces';
 
@@ -101,64 +104,164 @@ interface CalculatorSelectorProps {
 
 export default function CalculatorSelector({ activeType, onSelect }: CalculatorSelectorProps) {
   const [group, setGroup] = useState<CalculatorGroupId>('all');
+  const [mobileExpanded, setMobileExpanded] = useState(false);
+  const [mobileQuery, setMobileQuery] = useState('');
 
-  const visibleCalculators =
+  const activeCalc = calculators.find((c) => c.type === activeType) ?? calculators[0];
+  const activeGroupLabel = CALCULATOR_GROUPS.find((g) => g.id === activeCalc.group)?.label ?? '';
+
+  const normalizedQuery = mobileQuery.trim().toLowerCase();
+  const groupFiltered =
     group === 'all' ? calculators : calculators.filter((c) => c.group === group);
+  const visibleCalculators = normalizedQuery
+    ? groupFiltered.filter(
+        (c) =>
+          c.name.toLowerCase().includes(normalizedQuery) ||
+          c.desc.toLowerCase().includes(normalizedQuery) ||
+          c.type.toLowerCase().includes(normalizedQuery),
+      )
+    : groupFiltered;
+
+  const handleSelect = (type: CalculatorType) => {
+    onSelect(type);
+    setMobileExpanded(false);
+    setMobileQuery('');
+  };
 
   return (
     <div className="space-y-3">
-      {/* Category filter pills: single-row scroll on mobile */}
-      <div className="flex gap-2 overflow-x-auto pb-1 sm:flex-wrap sm:overflow-visible">
-        <button
-          type="button"
-          onClick={() => setGroup('all')}
-          className={`min-h-[44px] shrink-0 rounded-brand-sm px-3 text-[length:var(--type-button)] font-medium transition-colors ${uiSurfaces.focusRing} ${
-            group === 'all' ? uiSurfaces.buttonPrimary : uiSurfaces.buttonSecondary
-          }`}
-        >
-          全部 ({calculators.length})
-        </button>
-        {CALCULATOR_GROUPS.map((g) => (
+      {/* Mobile-only collapsible header bar */}
+      <button
+        type="button"
+        aria-expanded={mobileExpanded}
+        aria-controls="calculator-selector-panel"
+        onClick={() => setMobileExpanded((prev) => !prev)}
+        className={`flex min-h-[56px] w-full items-center justify-between gap-3 rounded-brand border px-3.5 py-2.5 text-left transition-colors sm:hidden ${uiSurfaces.panel} ${uiSurfaces.focusRing}`}
+      >
+        <span className="flex min-w-0 flex-1 items-center gap-2.5">
+          <span className={`shrink-0 ${uiSurfaces.textInteractive}`}>{activeCalc.icon}</span>
+          <span className="min-w-0 flex-1">
+            <span className={`block truncate text-sm font-medium ${uiSurfaces.titleText}`}>
+              {activeCalc.name}
+            </span>
+            <span className={`block truncate text-xs ${uiSurfaces.mutedText}`}>
+              {activeGroupLabel} · {activeCalc.desc}
+            </span>
+          </span>
+        </span>
+        <span className={`flex shrink-0 items-center gap-1 text-xs font-medium ${uiSurfaces.textInteractive}`}>
+          <span>
+            {mobileExpanded ? '收起' : '切换工具'} ({calculators.length})
+          </span>
+          <ChevronDown
+            size={16}
+            className={`transition-transform ${mobileExpanded ? 'rotate-180' : ''}`}
+            aria-hidden="true"
+          />
+        </span>
+      </button>
+
+      {/* Selector controls: collapsible on mobile, always open on sm+ */}
+      <div
+        id="calculator-selector-panel"
+        className={`${mobileExpanded ? 'block' : 'hidden'} space-y-3 sm:block`}
+      >
+        {/* Mobile-only inline search */}
+        <div className="relative sm:hidden">
+          <Search
+            size={16}
+            className={`pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 ${uiSurfaces.mutedText}`}
+            aria-hidden="true"
+          />
+          <input
+            type="search"
+            value={mobileQuery}
+            onChange={(e) => setMobileQuery(e.target.value)}
+            placeholder="搜索计算器（如离心、PCR、抗体、计时）…"
+            aria-label="搜索计算器"
+            className={`min-h-[44px] w-full rounded-brand-sm pl-9 pr-10 text-sm ${uiSurfaces.input} ${uiSurfaces.focusRing}`}
+          />
+          {mobileQuery ? (
+            <button
+              type="button"
+              onClick={() => setMobileQuery('')}
+              aria-label="清空搜索"
+              className={`absolute right-1 top-1/2 flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-brand-sm ${uiSurfaces.mutedText} hover:text-[var(--brand-color-text)] ${uiSurfaces.focusRing}`}
+            >
+              <X size={16} aria-hidden="true" />
+            </button>
+          ) : null}
+        </div>
+
+        {/* Category filter pills: single-row scroll on mobile */}
+        <div className="flex gap-2 overflow-x-auto pb-1 sm:flex-wrap sm:overflow-visible">
           <button
-            key={g.id}
             type="button"
-            onClick={() => setGroup(g.id)}
+            onClick={() => setGroup('all')}
             className={`min-h-[44px] shrink-0 rounded-brand-sm px-3 text-[length:var(--type-button)] font-medium transition-colors ${uiSurfaces.focusRing} ${
-              group === g.id ? uiSurfaces.buttonPrimary : uiSurfaces.buttonSecondary
+              group === 'all' ? uiSurfaces.buttonPrimary : uiSurfaces.buttonSecondary
             }`}
           >
-            {g.label}
+            全部 ({calculators.length})
           </button>
-        ))}
-      </div>
-
-      {/* Tool grid: 2 columns on mobile so every tool is easy to tap one-handed */}
-      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">
-        {visibleCalculators.map((calc) => {
-          const isActive = activeType === calc.type;
-          return (
+          {CALCULATOR_GROUPS.map((g) => (
             <button
-              key={calc.type}
+              key={g.id}
               type="button"
-              onClick={() => onSelect(calc.type)}
-              className={`flex min-h-[56px] items-center gap-2.5 rounded-brand border px-3 py-2.5 text-left transition-colors ${uiSurfaces.focusRing} ${
-                isActive
-                  ? uiSurfaces.buttonPrimary
-                  : `${uiSurfaces.panel} ${uiSurfaces.text} hover:border-[var(--brand-color-primary-border-hover)] hover:bg-[var(--surface-hover)]`
+              onClick={() => setGroup(g.id)}
+              className={`min-h-[44px] shrink-0 rounded-brand-sm px-3 text-[length:var(--type-button)] font-medium transition-colors ${uiSurfaces.focusRing} ${
+                group === g.id ? uiSurfaces.buttonPrimary : uiSurfaces.buttonSecondary
               }`}
             >
-              <span className={`shrink-0 ${isActive ? 'text-[var(--brand-color-primary-text)]' : uiSurfaces.textInteractive}`}>
-                {calc.icon}
-              </span>
-              <span className="min-w-0 flex-1">
-                <span className="block truncate text-xs font-medium">{calc.name}</span>
-                <span className={`block truncate text-[11px] ${isActive ? 'text-[var(--brand-color-primary-text)]/80' : uiSurfaces.mutedText}`}>
-                  {calc.desc}
-                </span>
-              </span>
+              {g.label}
             </button>
-          );
-        })}
+          ))}
+        </div>
+
+        {/* Tool grid: 2 columns on mobile so every tool is easy to tap one-handed */}
+        {visibleCalculators.length > 0 ? (
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">
+            {visibleCalculators.map((calc) => {
+              const isActive = activeType === calc.type;
+              return (
+                <button
+                  key={calc.type}
+                  type="button"
+                  onClick={() => handleSelect(calc.type)}
+                  className={`flex min-h-[56px] items-center gap-2.5 rounded-brand border px-3 py-2.5 text-left transition-colors ${uiSurfaces.focusRing} ${
+                    isActive
+                      ? uiSurfaces.buttonPrimary
+                      : `${uiSurfaces.panel} ${uiSurfaces.text} hover:border-[var(--brand-color-primary-border-hover)] hover:bg-[var(--surface-hover)]`
+                  }`}
+                >
+                  <span className={`shrink-0 ${isActive ? 'text-[var(--brand-color-primary-text)]' : uiSurfaces.textInteractive}`}>
+                    {calc.icon}
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-xs font-medium">{calc.name}</span>
+                    <span className={`block truncate text-[11px] ${isActive ? 'text-[var(--brand-color-primary-text)]/80' : uiSurfaces.mutedText}`}>
+                      {calc.desc}
+                    </span>
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        ) : (
+          <div className={`flex flex-col items-center justify-center gap-2 rounded-brand border px-4 py-6 text-center ${uiSurfaces.panel}`}>
+            <p className={`text-sm ${uiSurfaces.textSecondary}`}>未找到匹配的计算器</p>
+            <button
+              type="button"
+              onClick={() => {
+                setGroup('all');
+                setMobileQuery('');
+              }}
+              className={`min-h-[44px] rounded-brand-sm px-4 text-xs font-medium ${uiSurfaces.buttonSecondary} ${uiSurfaces.focusRing}`}
+            >
+              清空筛选
+            </button>
+          </div>
+        )}
       </div>
     </div>
   );

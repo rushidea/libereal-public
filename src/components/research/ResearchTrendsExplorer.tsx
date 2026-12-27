@@ -157,7 +157,6 @@ export default function ResearchTrendsExplorer({
                   <h3 className={`relative z-10 libereal-heading-balance mt-2 max-w-[82%] text-[length:var(--type-card-title)] leading-[var(--type-leading-card-title)] tracking-[var(--type-tracking-card-title)] font-medium ${uiSurfaces.text}`}>
                     {hotspot.nameZh}
                   </h3>
-                  <p lang="en" className={`relative z-10 mt-1 max-w-[82%] text-[length:var(--type-card-meta)] font-normal leading-[1.4] ${uiSurfaces.textSecondary}`}>{hotspot.nameEn}</p>
                   <div className={`relative z-10 mt-3 mb-4 text-[length:var(--type-card-body)] font-normal leading-[1.55] ${uiSurfaces.textSecondary}`}>
                     <p>{hotspot.summary}</p>
                     <div className="mt-2 border-l-2 border-[var(--brand-color-primary)] pl-3">
