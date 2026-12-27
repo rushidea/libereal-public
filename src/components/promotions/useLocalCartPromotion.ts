@@ -32,6 +32,7 @@ type CacheState = {
   pending: boolean;
   error: { message: string; key: string } | null;
   lastFetchedAt: string;
+  clockMs: number;
 };
 
 const cache: CacheState = {
@@ -44,6 +45,7 @@ const cache: CacheState = {
   pending: false,
   error: null,
   lastFetchedAt: '',
+  clockMs: 0,
 };
 
 const listeners = new Set<() => void>();
@@ -72,6 +74,7 @@ export function resetLocalCartRuleCache() {
   cache.pending = false;
   cache.error = null;
   cache.lastFetchedAt = '';
+  cache.clockMs = 0;
   emit();
 }
 
@@ -99,6 +102,7 @@ function fetchRulePack(items: ProductCartItem[], requestKey: string, force = fal
   cache.inFlightController = controller;
   cache.pending = true;
   cache.error = null;
+  cache.clockMs = Date.now();
   emit();
 
   // Deduplicate by SKU selector; quantity is never sent to cart-rules.
@@ -151,6 +155,7 @@ function fetchRulePack(items: ProductCartItem[], requestKey: string, force = fal
         Object.assign(cache.staticCatalogOfferTargets, pack.staticCatalogOfferTargets);
       }
       cache.lastFetchedAt = pack.fetchedAt;
+      cache.clockMs = nowMs;
       cache.inFlightController = null;
       cache.inFlightKey = null;
       cache.pending = false;
@@ -221,24 +226,30 @@ export function useLocalCartPromotion(
   }, [items]);
   const skuSetKey = JSON.stringify(selectorKeys);
 
+  const referenceNowMs = useMemo(() => {
+    void cacheVersion;
+    return cache.clockMs;
+  }, [cacheVersion]);
+
   const missingSelectors = useMemo(() => {
     void cacheVersion;
-    const nowMs = Date.now();
-    return selectorKeys.filter((key) => !isSkuFresh(key, nowMs));
-  }, [selectorKeys, cacheVersion]);
+    return selectorKeys.filter((key) => !isSkuFresh(key, referenceNowMs));
+  }, [selectorKeys, cacheVersion, referenceNowMs]);
 
-  const missingKey = JSON.stringify(missingSelectors);
   const eligible = enabled && viewerReady && !identityError && !cartHydrating && items.length > 0;
 
   useEffect(() => {
-    if (!eligible || missingSelectors.length === 0) return;
+    if (!eligible) return;
+    const nowMs = Date.now();
+    const expiredOrMissing = selectorKeys.filter((key) => !isSkuFresh(key, nowMs));
+    if (expiredOrMissing.length === 0) return;
     // Fetch rules for the current SKU set (keeping cross-SKU bindings coherent) only when missing/stale.
     const requestKey = `${skuSetKey}#${retryNonce}`;
     if (cache.error?.key === requestKey && retryNonce === 0) return;
     fetchRulePack(items, requestKey, retryNonce > 0);
-    // Intentionally keyed by skuSetKey / missingKey / retryNonce, NOT by items reference or quantities.
+    // Intentionally keyed by skuSetKey / retryNonce / cacheVersion, NOT by items reference or quantities.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [eligible, skuSetKey, missingKey, retryNonce]);
+  }, [eligible, skuSetKey, retryNonce]);
 
   const retry = useCallback(() => {
     if (!eligible) return;
@@ -259,7 +270,7 @@ export function useLocalCartPromotion(
     }
 
     // Build merged pack from cached SKUs + active campaigns for immediate 0ms evaluation.
-    const nowMs = Date.now();
+    const nowMs = referenceNowMs;
     const skuLookup = new Map<string, CartRuleSkuMeta>();
     const skus: CartRuleSkuMeta[] = [];
     for (const key of selectorKeys) {
@@ -303,5 +314,5 @@ export function useLocalCartPromotion(
       return { ...evaluated, loading: true };
     }
     return evaluated;
-  }, [enabled, items, identityError, viewerReady, cartHydrating, selectorKeys, missingSelectors, skuSetKey, retryNonce, cacheVersion, retry]);
+  }, [enabled, items, identityError, viewerReady, cartHydrating, selectorKeys, missingSelectors, skuSetKey, retryNonce, cacheVersion, referenceNowMs, retry]);
 }

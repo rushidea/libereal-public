@@ -173,7 +173,7 @@ export default function OrderCheckoutPage() {
   }, [session?.user]);
   const productItems = items.filter((item): item is ProductCartItem => !item.isQuickOrder);
   const quickOrderItems = items.filter((item): item is QuickOrderItem => Boolean(item.isQuickOrder));
-  const cartIdentityUnavailable = !promotionIdentityReady || promotionIdentityError;
+  const cartIdentityUnavailable = promotionIdentityReady === false || Boolean(promotionIdentityError);
   const classificationKey = JSON.stringify([
     productItems.map((item) => [getCartItemKey(item), item.quantity, item.addon?.addonPrice ?? null]),
     promotionViewerKey,
