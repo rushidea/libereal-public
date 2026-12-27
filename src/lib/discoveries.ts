@@ -22,6 +22,8 @@ const PUBMED_JOURNAL_QUERIES: Partial<Record<DiscoveryJournalId, string>> = {
   kd: '"Kidney Dis (Basel)"[jour] OR "Kidney Diseases"[jour]',
   sm: '"Smart Medicine"[jour] OR "Smart Med"[jour]',
   bdr: '"BioDesign Research"[jour] OR "Biodes Res"[jour]',
+  smab: '"Syst Microbiol Biomanuf"[jour] OR 2662-7663[ISSN]',
+  rmp: '"Radiat Med Prot"[jour] OR 2666-5557[ISSN]',
   cmi: '"Cell Mol Immunol"[jour]',
   jzusb: '"J Zhejiang Univ Sci B"[jour]',
   bdm: '"Biodes Manuf"[jour] OR "Bio-Design and Manufacturing"[jour]',
@@ -38,6 +40,8 @@ const CROSSREF_SOURCES: Partial<Record<DiscoveryJournalId, { issn: string; sort:
   er: { issn: '2666-1381', sort: 'created' },
   sm: { issn: '2751-1871', sort: 'published' },
   bdr: { issn: '2693-1257', sort: 'created' },
+  smab: { issn: '2662-7663', sort: 'published' },
+  rmp: { issn: '2666-5557', sort: 'created' },
   inm: { issn: '3067-2775', sort: 'published' },
   cme: { issn: '3005-7086', sort: 'published' },
   bdm: { issn: '2522-8552', sort: 'published' },
@@ -243,6 +247,26 @@ function stableId(value: string): string {
     hash = ((hash << 5) - hash + value.charCodeAt(index)) | 0;
   }
   return Math.abs(hash).toString(36);
+}
+
+export function extractJbrCoverUrl(html: string): string | null {
+  const issueMatch = html.match(/"coverImgSrc"\s*:\s*"(journal\/article\/[^"]+\.(?:jpg|jpeg|png|webp))"/i);
+  if (issueMatch?.[1]) {
+    return `http://www.jbr-pub.org.cn/fileSWYXYJZZYWB/${issueMatch[1].replace(/^\/+/, '')}`;
+  }
+
+  const yearMatch = html.match(/"year"\s*:\s*"?(\d{4})"?/);
+  const issueNumMatch = html.match(/"issue"\s*:\s*"?(\d{1,2})"?/);
+  if (yearMatch?.[1] && issueNumMatch?.[1]) {
+    return `http://www.jbr-pub.org.cn/catalog/cover/${yearMatch[1]}/${issueNumMatch[1]}`;
+  }
+
+  const fallbackMatch = html.match(/"coverImgSrc"\s*:\s*"(\/?fileSWYXYJZZYWB\/[^"]+\.(?:jpg|jpeg|png|webp))"/i);
+  if (fallbackMatch?.[1]) {
+    return `http://www.jbr-pub.org.cn/${fallbackMatch[1].replace(/^\/+/, '')}`;
+  }
+
+  return null;
 }
 
 export function inferDiscoveryArticleType(title: string, types: string[] = []): string {
@@ -559,6 +583,12 @@ function fetchJournalDiscoveries(
         () => fetchPubMedDiscoveries(journalId, limit),
         () => fetchCrossrefDiscoveries(journalId, limit),
         () => fetchRssDiscoveries(journalId, limit),
+      ]);
+    case 'smab':
+    case 'rmp':
+      return fetchWithFallback(journalId, [
+        () => fetchCrossrefDiscoveries(journalId, limit),
+        () => fetchPubMedDiscoveries(journalId, limit),
       ]);
     case 'cmi':
       return fetchWithFallback(journalId, [

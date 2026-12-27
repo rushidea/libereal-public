@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { DiscoveryItem } from '@/data/discoveries';
 import {
+  extractJbrCoverUrl,
   inferDiscoveryArticleType,
   mapCrossrefWork,
   mapPubMedSummary,
@@ -232,7 +233,7 @@ describe('refreshDiscoveries PubMed fallback', () => {
     vi.restoreAllMocks();
   });
 
-  it('falls back to PubMed when CMI RSS returns 503 and refreshes all 18 journals', async () => {
+  it('falls back to PubMed when CMI RSS returns 503 and refreshes all 20 journals', async () => {
     vi.spyOn(console, 'warn').mockImplementation(() => {});
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
       const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
@@ -292,6 +293,29 @@ describe('refreshDiscoveries PubMed fallback', () => {
           },
         });
       }
+      if (url.includes('api.crossref.org/journals/2662-7663/works')) {
+        return Response.json({
+          message: {
+            items: [{
+              DOI: '10.1007/s43393-026-00001-x',
+              title: ['SMAB study'],
+              published: { 'date-parts': [[2026, 12, 14]] },
+            }],
+          },
+        });
+      }
+      if (url.includes('api.crossref.org/journals/2666-5557/works')) {
+        return Response.json({
+          message: {
+            items: [{
+              DOI: '10.1016/j.radmp.2026.12.001',
+              title: ['RMP study'],
+              published: { 'date-parts': [[2026, 12]] },
+              created: { 'date-parts': [[2026, 12, 10]] },
+            }],
+          },
+        });
+      }
       if (url.includes('esearch.fcgi')) {
         const pmMap: Array<[string, string]> = [
           ['Cell%20Mol%20Immunol', '43228843'],
@@ -332,7 +356,7 @@ describe('refreshDiscoveries PubMed fallback', () => {
 
     const refreshed = await refreshDiscoveries();
     const expectedIds = [
-      'jbr', 'cjnm', 'kd', 'er', 'sm', 'bdr',
+      'jbr', 'cjnm', 'kd', 'er', 'sm', 'bdr', 'smab', 'rmp',
       'cmi', 'inm', 'cme',
       'jzusb', 'bdm', 'eav', 'wjp',
       'phenomics', 'lifemet', 'tn', 'medx', 'jim',
@@ -342,6 +366,8 @@ describe('refreshDiscoveries PubMed fallback', () => {
     }
     expect(refreshed.discoveries.some((item) => item.journalId === 'cmi' && item.id === 'cmi-43228843')).toBe(true);
     expect(refreshed.discoveries.some((item) => item.journalId === 'er' && item.publishedAt === '2026-11-26')).toBe(true);
+    expect(refreshed.discoveries.some((item) => item.journalId === 'smab' && item.doi === '10.1007/s43393-026-00001-x')).toBe(true);
+    expect(refreshed.discoveries.some((item) => item.journalId === 'rmp' && item.doi === '10.1016/j.radmp.2026.12.001')).toBe(true);
     expect(refreshed.discoveries.some((item) => item.journalId === 'bdm' && item.doi === '10.1631/bdm.2600191')).toBe(true);
     expect(refreshed.discoveries.some((item) => item.journalId === 'inm' && item.doi === '10.1002/inm3.1')).toBe(true);
     expect(refreshed.discoveries.some((item) => item.journalId === 'cme' && item.doi === '10.53964/cme.2026004')).toBe(true);
@@ -371,5 +397,16 @@ describe('discovery ordering and labels', () => {
     expect(inferDiscoveryArticleType('A systematic review')).toBe('综述');
     expect(inferDiscoveryArticleType('Editorial commentary')).toBe('评论');
     expect(inferDiscoveryArticleType('Experimental study')).toBe('研究论文');
+  });
+
+  it('extracts current issue cover URL from JBR homepage markup', () => {
+    const html = `
+      <script>
+      var catalog = {"year":"2026","issue":"6","coverImgSrc":"journal/article/swyxyjzzywb/2026/6/5def066c-f558-4dca-82fc-4eeb62b25d7e.jpg"};
+      </script>
+    `;
+    expect(extractJbrCoverUrl(html)).toBe(
+      'http://www.jbr-pub.org.cn/fileSWYXYJZZYWB/journal/article/swyxyjzzywb/2026/6/5def066c-f558-4dca-82fc-4eeb62b25d7e.jpg',
+    );
   });
 });

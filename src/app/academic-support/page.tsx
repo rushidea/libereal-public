@@ -26,7 +26,7 @@ const ACADEMIC_SUPPORT_GROUPS: SiteOverviewGroup[] = [
       {
         id: 'journals',
         label: '期刊论文速递',
-        description: '南京、安徽、浙江、上海高校生物医药英文期刊简介与论文速读',
+        description: '江苏、浙江、上海、安徽高校生物医药英文期刊简介与论文速读',
         href: '/academic-support/journals',
       },
       {

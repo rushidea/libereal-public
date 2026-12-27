@@ -113,9 +113,17 @@ function ImpactFactorTrend({
   );
 }
 
+function formatJournalDisplayName(journal: DiscoveryJournal): string {
+  return journal.shortName.toLowerCase() === journal.name.toLowerCase()
+    ? journal.name
+    : `${journal.name} (${journal.shortName})`;
+}
+
 function JournalCover({ journal }: { journal: DiscoveryJournal }) {
-  const [failedUrl, setFailedUrl] = useState<string | null>(null);
-  const showImage = Boolean(journal.coverUrl && failedUrl !== journal.coverUrl);
+  const candidates = [journal.coverUrl, journal.coverFallbackUrl].filter((url): url is string => Boolean(url));
+  const [attemptIndex, setAttemptIndex] = useState(0);
+  const currentUrl = candidates[attemptIndex];
+  const useContain = Boolean(currentUrl) && (attemptIndex > 0 || journal.coverFit === 'contain');
 
   return (
     <a
@@ -125,19 +133,19 @@ function JournalCover({ journal }: { journal: DiscoveryJournal }) {
       title={`前往 ${journal.name} 官网查看当期封面`}
       className={`group/cover relative block aspect-[3/4] w-24 shrink-0 self-start overflow-hidden rounded-brand border border-[var(--brand-color-border)] bg-[var(--brand-color-bg-subtle)] transition-colors hover:border-[var(--brand-color-primary-border-hover)] sm:w-28 ${uiSurfaces.focusRing}`}
     >
-      {showImage ? (
-        journal.coverFit === 'contain' ? (
+      {currentUrl ? (
+        useContain ? (
           <div className="flex h-full w-full flex-col justify-between bg-white p-2 dark:bg-slate-900">
             <span className={`text-[10px] font-medium leading-tight tracking-wide ${uiSurfaces.textInteractive}`}>
               {journal.shortName}
             </span>
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
-              src={journal.coverUrl}
+              src={currentUrl}
               alt={`${journal.name} 期刊封面`}
               loading="eager"
               referrerPolicy="no-referrer"
-              onError={() => setFailedUrl(journal.coverUrl ?? null)}
+              onError={() => setAttemptIndex(index => index + 1)}
               className="my-auto w-full rounded-sm object-contain transition-transform duration-300 motion-safe:group-hover/cover:scale-[1.03]"
             />
             <span className="font-mono text-[9px] tabular-nums text-[var(--brand-color-text-secondary)]">
@@ -147,11 +155,11 @@ function JournalCover({ journal }: { journal: DiscoveryJournal }) {
         ) : (
           /* eslint-disable-next-line @next/next/no-img-element */
           <img
-            src={journal.coverUrl}
+            src={currentUrl}
             alt={`${journal.name} 当期封面`}
             loading="eager"
             referrerPolicy="no-referrer"
-            onError={() => setFailedUrl(journal.coverUrl ?? null)}
+            onError={() => setAttemptIndex(index => index + 1)}
             className="h-full w-full object-cover transition-transform duration-300 motion-safe:group-hover/cover:scale-[1.03]"
           />
         )
@@ -219,7 +227,7 @@ export default function DiscoveriesClient({ initialJournal }: { initialJournal?:
     const controller = new AbortController();
     setLoading(true);
     setError(false);
-    fetch('/api/discoveries?limit=160', { signal: controller.signal })
+    fetch('/api/discoveries?limit=180', { signal: controller.signal })
       .then(async response => {
         if (!response.ok) throw new Error(`Discoveries returned ${response.status}`);
         return response.json() as Promise<DiscoveriesResponse>;
@@ -271,15 +279,17 @@ export default function DiscoveriesClient({ initialJournal }: { initialJournal?:
           : `${uiSurfaces.panel} ${uiSurfaces.textSecondary} hover:border-[var(--brand-color-border-hover)] hover:text-[var(--brand-color-text)]`
       }`}
     >
-      <span className="block text-[length:var(--type-button)] font-medium">{journal.shortName}</span>
-      <span className={`mt-0.5 hidden truncate text-[length:var(--type-meta)] leading-4 lg:block ${uiSurfaces.mutedText}`}>
+      <span className="block whitespace-nowrap text-[length:var(--type-meta)] font-medium leading-snug lg:whitespace-normal lg:text-[length:var(--type-card-body)]">
+        {formatJournalDisplayName(journal)}
+      </span>
+      <span className={`mt-0.5 hidden truncate text-[length:var(--type-card-meta)] leading-4 lg:block ${uiSurfaces.mutedText}`}>
         {journal.nameZh}
       </span>
     </button>
   );
 
   return (
-    <div className="grid gap-6 lg:grid-cols-[15rem_minmax(0,1fr)] lg:items-start">
+    <div className="grid gap-6 lg:grid-cols-[18.5rem_minmax(0,1fr)] lg:items-start">
       <aside className="lg:sticky lg:top-20 lg:max-h-[calc(100vh-6rem)] lg:overflow-y-auto lg:pr-1">
         <div className="flex gap-2 overflow-x-auto pb-2 lg:block lg:space-y-4 lg:pb-0" aria-label="期刊筛选">
           <button
@@ -390,19 +400,19 @@ export default function DiscoveriesClient({ initialJournal }: { initialJournal?:
                     onClick={() => handleSelectFilter(journal.id)}
                     className={`min-h-[44px] rounded-brand-lg p-3.5 text-left transition-colors hover:border-[var(--brand-color-primary-border-hover)] ${uiSurfaces.panel} ${uiSurfaces.focusRing}`}
                   >
-                    <div className="flex items-center justify-between gap-2">
-                      <p className={`truncate text-[length:var(--type-meta)] font-medium ${uiSurfaces.textInteractive}`}>
-                        {journal.shortName}
-                        <span className={`font-normal ${uiSurfaces.textSecondary}`}> · {journal.city}</span>
+                    <div className="flex items-start justify-between gap-2">
+                      <p className={`text-[length:var(--type-card-body)] font-medium leading-snug ${uiSurfaces.titleText}`}>
+                        {formatJournalDisplayName(journal)}
                       </p>
                       {latestIf && latestIf.value !== null ? (
-                        <span className={`shrink-0 font-mono text-[length:var(--type-card-meta)] tabular-nums ${uiSurfaces.textSecondary}`}>
+                        <span className={`shrink-0 pt-0.5 font-mono text-[length:var(--type-card-meta)] tabular-nums ${uiSurfaces.textSecondary}`}>
                           IF {latestIf.value.toFixed(1)}
                         </span>
                       ) : null}
                     </div>
-                    <p className={`mt-1 truncate text-[length:var(--type-card-body)] font-medium ${uiSurfaces.titleText}`}>
+                    <p className={`mt-1 truncate text-[length:var(--type-meta)] ${uiSurfaces.textInteractive}`}>
                       {journal.nameZh}
+                      <span className={`font-normal ${uiSurfaces.textSecondary}`}> · {journal.city}</span>
                     </p>
                     <p className={`mt-0.5 truncate text-[length:var(--type-card-meta)] ${uiSurfaces.textSecondary}`}>
                       {journal.institution}

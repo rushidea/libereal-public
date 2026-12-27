@@ -1,5 +1,5 @@
-export type DiscoveryJournalRegion = 'nanjing' | 'anhui' | 'zhejiang' | 'shanghai';
-export type DiscoveryJournalCity = '南京' | '合肥' | '杭州' | '温州' | '上海';
+export type DiscoveryJournalRegion = 'jiangsu' | 'zhejiang' | 'shanghai' | 'anhui';
+export type DiscoveryJournalCity = '南京' | '无锡' | '苏州' | '合肥' | '杭州' | '温州' | '上海';
 
 export type DiscoveryJournalId =
   | 'jbr'
@@ -8,6 +8,8 @@ export type DiscoveryJournalId =
   | 'er'
   | 'sm'
   | 'bdr'
+  | 'smab'
+  | 'rmp'
   | 'cmi'
   | 'inm'
   | 'cme'
@@ -42,6 +44,7 @@ export type DiscoveryJournal = {
   description: string;
   homepageUrl: string;
   coverUrl?: string;
+  coverFallbackUrl?: string;
   coverFit?: 'cover' | 'contain';
 };
 
@@ -71,10 +74,10 @@ export type DiscoveryCacheData = {
 };
 
 export const DISCOVERY_REGIONS = [
-  { id: 'nanjing', label: '南京高校', shortLabel: '南京' },
-  { id: 'anhui', label: '安徽高校', shortLabel: '安徽' },
+  { id: 'jiangsu', label: '江苏高校', shortLabel: '江苏' },
   { id: 'zhejiang', label: '浙江高校', shortLabel: '浙江' },
   { id: 'shanghai', label: '上海高校', shortLabel: '上海' },
+  { id: 'anhui', label: '安徽高校', shortLabel: '安徽' },
 ] as const satisfies ReadonlyArray<{
   id: DiscoveryJournalRegion;
   label: string;
@@ -89,7 +92,7 @@ export const DISCOVERY_JOURNALS = [
     nameZh: '生物医学研究杂志',
     institution: '南京医科大学',
     city: '南京',
-    region: 'nanjing',
+    region: 'jiangsu',
     issn: '1674-8301',
     editorInChief: '胡志斌（执行主编：魏庆义）',
     impactFactorHistory: [
@@ -100,6 +103,8 @@ export const DISCOVERY_JOURNALS = [
     focus: '基础医学、临床医学、转化医学与公共卫生',
     description: '前身为《南京医科大学学报（英文版）》，由南京医科大学主办，刊发基础医学、临床医学、转化医学及公共卫生领域的原创研究与综述。',
     homepageUrl: 'https://www.jbr-pub.org.cn/',
+    coverUrl: '/api/discoveries/cover/jbr',
+    coverFit: 'cover',
   },
   {
     id: 'cjnm',
@@ -108,7 +113,7 @@ export const DISCOVERY_JOURNALS = [
     nameZh: '中国天然药物（英文）',
     institution: '中国药科大学、中国药学会',
     city: '南京',
-    region: 'nanjing',
+    region: 'jiangsu',
     issn: '2095-6975',
     editorInChief: '孔令义',
     impactFactorHistory: [
@@ -129,7 +134,7 @@ export const DISCOVERY_JOURNALS = [
     nameZh: '肾脏疾病',
     institution: '南京大学医学院附属金陵医院等',
     city: '南京',
-    region: 'nanjing',
+    region: 'jiangsu',
     issn: '2296-9381',
     editorInChief: '余学清（顾问主编：刘志红）',
     impactFactorHistory: [
@@ -139,9 +144,10 @@ export const DISCOVERY_JOURNALS = [
     ],
     focus: '肾脏病学基础机制与临床研究',
     description: '由南京大学医学院附属金陵医院（国家肾脏疾病临床医学研究中心）等参与主办、S. Karger AG / Oxford Academic 出版，专注肾脏病学基础研究与临床转化进展。',
-    homepageUrl: 'https://karger.com/kdd',
-    coverUrl: 'https://academic.oup.com/data/sitebuilderassetsoriginals/live/images/kdd/kdd_ogimage.png',
-    coverFit: 'contain',
+    homepageUrl: 'https://karger.com/kdd/issue/12/1',
+    coverUrl: 'https://karger.silverchair-cdn.com/karger/content_public/journal/kdd/issue/12/1/59/m_285313_cover.png?Expires=1801365983&Signature=YFgc16WgKzoFVAzrStWspsJO2KK92tT61kjR4z4YAcgiXIleW84rdMZXb6ShFw02C2Eja04dXFhWUBc3jasabEFWdLTHHAbHLSrt1C3Dn6VSjRd~UQUEuUry2g8uMivJhEbKYn3DPXAq4Ti6qODDWV2OX4GWwRGoa2MTnfOaKtmuis-GkMge1eft6hpA4NxE0jeq3EZwqfh4qzshi46VhwWrIa9HvTfz46i0OkL0ah2ZbvHlnHgKxm10vhCDoOiocXgaQinzgXNnki4QtV7Qh44W3Tfb0H0XBGRDmOQO49DB-RN6pS0z0y6lrc-a~b4LO-c7IA~oXqI5CbrURDNsJA__&Key-Pair-Id=APKAIE5G5CRDK6RD3PGA',
+    coverFallbackUrl: 'https://academic.oup.com/data/sitebuilderassetsoriginals/live/images/kdd/kdd_ogimage.png',
+    coverFit: 'cover',
   },
   {
     id: 'er',
@@ -150,7 +156,7 @@ export const DISCOVERY_JOURNALS = [
     nameZh: '工程再生',
     institution: '东南大学 / 南京鼓楼医院团队',
     city: '南京',
-    region: 'nanjing',
+    region: 'jiangsu',
     issn: '2666-1381',
     editorInChief: '赵远锦、边黎明、朱东晖',
     impactFactorHistory: [
@@ -172,7 +178,7 @@ export const DISCOVERY_JOURNALS = [
     nameZh: '智能医学',
     institution: '东南大学 / 南京鼓楼医院团队',
     city: '南京',
-    region: 'nanjing',
+    region: 'jiangsu',
     issn: '2751-1871',
     editorInChief: 'Yihai Cao（曹义海）、David A. Weitz',
     impactFactorHistory: [
@@ -193,7 +199,7 @@ export const DISCOVERY_JOURNALS = [
     nameZh: '生物设计研究',
     institution: '南京农业大学',
     city: '南京',
-    region: 'nanjing',
+    region: 'jiangsu',
     issn: '2693-1257',
     editorInChief: 'Xiaohan Yang、Alfonso Jaramillo（执行主编：程宗明）',
     impactFactorHistory: [
@@ -205,6 +211,49 @@ export const DISCOVERY_JOURNALS = [
     description: '依托南京农业大学主办，核心聚焦合成生物学、基因编辑、生物系统设计与工程细胞等生物医药上游关键技术。',
     homepageUrl: 'https://www.sciencedirect.com/journal/biodesign-research',
     coverUrl: 'https://ars.els-cdn.com/content/image/X26931257.jpg',
+    coverFit: 'cover',
+  },
+  {
+    id: 'smab',
+    shortName: 'SMAB',
+    name: 'Systems Microbiology and Biomanufacturing',
+    nameZh: '系统微生物学与生物制造（英文）',
+    institution: '江南大学',
+    city: '无锡',
+    region: 'jiangsu',
+    issn: '2662-7663',
+    editorInChief: '徐岩、Ashok Pandey（执行主编：刘龙）',
+    impactFactorHistory: [
+      { year: 2023, value: null },
+      { year: 2024, value: 2.9 },
+      { year: 2025, value: 3.5 },
+    ],
+    focus: '系统微生物学、合成生物学、代谢工程与绿色生物制造',
+    description: '由江南大学主办并与 Springer Nature 合作出版的国际英文期刊，聚焦系统微生物学、合成生物学、代谢工程及其在生物医药与生命科学领域的生物制造应用。',
+    homepageUrl: 'https://link.springer.com/journal/43393',
+    coverUrl: 'https://media.springernature.com/w316/springer-static/cover-hires/journal/43393?as=webp',
+    coverFit: 'cover',
+  },
+  {
+    id: 'rmp',
+    shortName: 'RMP',
+    name: 'Radiation Medicine and Protection',
+    nameZh: '辐射医学与防护（英文）',
+    institution: '苏州大学、中华医学会',
+    city: '苏州',
+    region: 'jiangsu',
+    issn: '2666-5557',
+    editorInChief: '周光明',
+    impactFactorHistory: [
+      { year: 2023, value: null },
+      { year: 2024, value: null },
+      { year: 2025, value: null },
+    ],
+    impactFactorNote: 'ESCI / Scopus 收录（暂未出 JCR IF）',
+    focus: '放射生物学、辐射肿瘤治疗、核医学与放射防护',
+    description: '由苏州大学与中国疾病预防控制中心辐射防护与核安全医学所等共建、Elsevier 合作出版的英文期刊，聚焦放射生物学、肿瘤放疗机制与辐射医学防护。',
+    homepageUrl: 'https://www.sciencedirect.com/journal/radiation-medicine-and-protection',
+    coverUrl: 'https://ars.els-cdn.com/content/image/X26665557.jpg',
     coverFit: 'cover',
   },
   {
@@ -269,6 +318,8 @@ export const DISCOVERY_JOURNALS = [
     focus: '临床流行病学、分子流行病学与公共卫生',
     description: '由安徽医科大学公共卫生学院等参与共建的英文期刊，聚焦临床与分子流行病学、疾病风险机制及公共卫生交叉研究。',
     homepageUrl: 'https://www.innovationforever.com/Journals/CME',
+    coverUrl: 'https://image.innovationforever.com/file/20240520/c52af2d606bc433ca60b43afaa2eaa88/CME-C.jpg',
+    coverFit: 'cover',
   },
   {
     id: 'jzusb',
@@ -393,8 +444,9 @@ export const DISCOVERY_JOURNALS = [
     focus: '细胞与器官代谢、代谢性疾病与能量稳态',
     description: '依托复旦大学代谢与整合生物学研究院，与高等教育出版社及牛津大学出版社合作出版的开放获取期刊，专注代谢生物学与代谢性疾病前沿机制。',
     homepageUrl: 'https://academic.oup.com/lifemeta',
-    coverUrl: 'https://academic.oup.com/data/sitebuilderassetsoriginals/live/images/lifemeta/lifemeta_ogimage.png',
-    coverFit: 'contain',
+    coverUrl: 'https://oup.silverchair-cdn.com/oup/backfile/Content_public/Journal/lifemeta/Issue/5/6/9/m_cover.jpeg?Expires=1801366340&Signature=o6L0FgIE5xkUhKbAOS~NReEzs09PNE7DzQZFhDoQGm2N6DvoRQnEPXk14B670y1Cx0ShWDHrabewFwqbhJp9LJLoVpeWATCPLHB2A-6s3Pe3ZUApvVR4~eB35sWbFsNuIvc490IwxriGcm8K~4Z8BvbcanODwR0XPwzbYTzyNhVWz2A4SJP7XOIvEVCVv36tLDBxQTpbxuF3BVYgEerHlJGs5v3kvMoPNH0DWxmrt02MsXToO1rpHNWMBcEQKDWRXiOXOAYnR3AyYDDIzstjsE35BXcE-L18gx8EAc6EwFDogHeASuDYxW1~PQApHvGO1xsOYnBGrt5mt7-GDCYI3w__&Key-Pair-Id=APKAIE5G5CRDK6RD3PGA',
+    coverFallbackUrl: 'https://academic.oup.com/data/sitebuilderassetsoriginals/live/images/lifemeta/lifemeta_ogimage.png',
+    coverFit: 'cover',
   },
   {
     id: 'tn',
@@ -462,4 +514,4 @@ export const DISCOVERY_JOURNALS = [
   },
 ] as const satisfies ReadonlyArray<DiscoveryJournal>;
 
-export const DISCOVERY_PAGE_SIZE = 144;
+export const DISCOVERY_PAGE_SIZE = 160;
