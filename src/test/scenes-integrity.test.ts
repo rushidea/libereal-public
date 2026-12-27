@@ -18,6 +18,7 @@ import {
   scaleBufferAmount,
   scaleBufferAmountForVolume,
 } from '@/lib/protocol-steps';
+import { getSchematicById } from '@/components/protocols/schematics';
 import { getSceneTheme } from '@/lib/scene-theme';
 import { getSceneUiCopy } from '@/lib/scene-ui-copy';
 
@@ -153,6 +154,30 @@ describe('Scenes integrity & cross-links gate (P0)', () => {
 
     expect(linkedProtocols.size).toBeGreaterThanOrEqual(90);
     expect(linkedBuffers.size).toBeGreaterThanOrEqual(50);
+  });
+
+  it('maps explicit scene schematics without cross-scene leakage', () => {
+    for (const scene of scenes) {
+      const { schematicIds } = getSceneWorkbenchLinks(scene.slug);
+      expect(new Set(schematicIds).size, `${scene.slug} duplicate schematicIds`).toBe(
+        schematicIds.length,
+      );
+      expect(schematicIds.length, `${scene.slug} max 2 schematics`).toBeLessThanOrEqual(2);
+      for (const schematicId of schematicIds) {
+        expect(
+          getSchematicById(schematicId),
+          `${scene.slug} unknown schematicId ${schematicId}`,
+        ).toBeDefined();
+      }
+    }
+
+    expect(getSceneWorkbenchLinks('western-blot').schematicIds).toEqual(['wb-transfer-sandwich']);
+    expect(getSceneWorkbenchLinks('western-blot').schematicIds).not.toContain('autophagy-tandem-lc3');
+    expect(getSceneWorkbenchLinks('ihc').schematicIds).not.toContain('stereotaxic-patch-clamp');
+    expect(getSceneWorkbenchLinks('immunofluorescence').schematicIds).not.toContain('drosophila-gal4-uas');
+    expect(getSceneWorkbenchLinks('small-animal-imaging').schematicIds).not.toContain('stereotaxic-patch-clamp');
+    expect(getSceneWorkbenchLinks('single-cell-omics').schematicIds).not.toContain('spatial-visium-capture');
+    expect(getSceneWorkbenchLinks('proteomics-mass-spec').schematicIds).toEqual([]);
   });
 
   it('all 20 scenes have distinct WebP hero photos and existing fallback assets', () => {

@@ -22,7 +22,7 @@ import {
 import AdaptiveHeaderWithProductSearch from '@/components/AdaptiveHeaderWithProductSearch';
 import JsonLd from '@/components/JsonLd';
 import MobileBottomNav from '@/components/mobile/MobileBottomNav';
-import { getSchematicForProtocol, type ProtocolSchematicEntry } from '@/components/protocols/schematics';
+import { getSchematicById, type ProtocolSchematicEntry } from '@/components/protocols/schematics';
 import SceneAnchorScroll from '@/components/scenes/SceneAnchorScroll';
 import SceneBufferRecipesPanel from '@/components/scenes/SceneBufferRecipesPanel';
 import SceneBundleSelector from '@/components/scenes/SceneBundleSelector';
@@ -183,11 +183,11 @@ export default async function ScenePage({ params }: ScenePageProps) {
   const workbench = getSceneWorkbenchLinks(scene.slug);
   const campaignBanner = getSceneCampaignBanner(scene.slug);
 
-  // Deduplicate SVG schematics referenced by this scene
+  // Resolve explicit SVG schematics mapped to this scene (deduplicated, max 2)
   const seenSchematicIds = new Set<string>();
   const sceneSchematics: ProtocolSchematicEntry[] = [];
-  for (const protocolId of workbench.schematicProtocolIds) {
-    const entry = getSchematicForProtocol(protocolId);
+  for (const schematicId of workbench.schematicIds) {
+    const entry = getSchematicById(schematicId);
     if (!entry || seenSchematicIds.has(entry.id)) continue;
     seenSchematicIds.add(entry.id);
     sceneSchematics.push(entry);
