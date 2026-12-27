@@ -11,7 +11,7 @@ import { uiSurfaces } from '@/lib/ui-surfaces';
 export const metadata: Metadata = buildSeoPageMetadata({
   title: '期刊论文速递：生物医药英文期刊精选',
   description:
-    '收录江苏、浙江、上海、安徽高校主办的生物医药英文期刊简介、主编信息、近三年影响因子与近期论文摘要。',
+    '收录江苏、浙江、上海、安徽高校主办的生物医药英文期刊简介、主编信息、近三年影响因子走势与近期论文摘要，覆盖免疫学、转化医学、再生医学与生物工程等方向。',
   path: '/academic-support/journals',
 });
 
