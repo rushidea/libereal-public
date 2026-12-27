@@ -40,17 +40,46 @@ function journalMeta(id: DiscoveryJournalId) {
   return DISCOVERY_JOURNALS.find(journal => journal.id === id)!;
 }
 
-function decodeXml(value: string): string {
+function decodeEntitiesOnce(value: string): string {
   return value
-    .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1')
-    .replace(/&lt;/g, '<')
-    .replace(/&gt;/g, '>')
-    .replace(/&amp;/g, '&')
-    .replace(/&quot;/g, '"')
-    .replace(/&#39;|&apos;/g, "'")
-    .replace(/&nbsp;/g, ' ')
-    .replace(/<[^>]+>/g, ' ')
+    .replace(/&#x([0-9a-f]+);/gi, (_, hex) => {
+      const code = Number.parseInt(hex, 16);
+      return Number.isFinite(code) && code >= 0 && code <= 0x10ffff ? String.fromCodePoint(code) : _;
+    })
+    .replace(/&#(\d+);/g, (_, dec) => {
+      const code = Number.parseInt(dec, 10);
+      return Number.isFinite(code) && code >= 0 && code <= 0x10ffff ? String.fromCodePoint(code) : _;
+    })
+    .replace(/&lt;/gi, '<')
+    .replace(/&gt;/gi, '>')
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;|&apos;/gi, "'")
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/&amp;/gi, '&');
+}
+
+const INLINE_TAG_NAMES = '(?:i|b|u|em|strong|sub|sup|italic|bold|span|font|small)';
+const BLOCK_TAG_NAMES = '(?:p|br|div|sec|title|h[1-6]|li|ul|ol|tr|td|th|table|blockquote)';
+
+function decodeXml(value: string): string {
+  let text = value.replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1');
+
+  for (let pass = 0; pass < 3; pass += 1) {
+    const next = decodeEntitiesOnce(text);
+    if (next === text) break;
+    text = next;
+  }
+
+  return text
+    // Strip malformed JBR-style `<tag<` / `</tag<` closing typos without touching inequalities like `P < 0.05`
+    .replace(new RegExp(`<\\/?${INLINE_TAG_NAMES}\\b[^<>]*<`, 'gi'), '')
+    .replace(new RegExp(`<\\/?${BLOCK_TAG_NAMES}\\b[^<>]*<`, 'gi'), ' ')
+    // Strip standard HTML/XML tags (inline without adding spaces; block/other with space)
+    .replace(new RegExp(`<\\/?${INLINE_TAG_NAMES}\\b(?:\\s[^<>]*)?\\/?>`, 'gi'), '')
+    .replace(/<\/?[a-z][a-z0-9:_-]*(?:\s[^<>]*)?\/?>/gi, ' ')
     .replace(/\s+/g, ' ')
+    .replace(/\(\s+/g, '(')
+    .replace(/\s+([,.;:)])/g, '$1')
     .trim();
 }
 

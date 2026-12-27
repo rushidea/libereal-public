@@ -40,6 +40,22 @@ describe('parseDiscoveryRss', () => {
       issue: '4',
     });
   });
+
+  it('cleans double-escaped and malformed JBR markup while preserving scientific inequalities', () => {
+    const xml = `
+      <rdf:RDF>
+        <item>
+          <title><![CDATA[Combating &amp;lt;i&amp;lt;Pseudomonas aeruginosa&amp;lt;/i&amp;lt; biofilms (P &lt; 0.05)]]></title>
+          <link>https://example.com/jbr</link>
+          <dc:date>2026-11-28</dc:date>
+          <description><![CDATA[&lt;br/&gt;&lt;p&gt;&amp;lt;p&amp;lt;Biofilms form on biotic surfaces (&amp;lt;italic&amp;lt;e.g.&amp;lt;/italic&amp;lt;, living tissues) with P &lt; 0.05.]]></description>
+        </item>
+      </rdf:RDF>`;
+
+    const [item] = parseDiscoveryRss(xml, 'jbr');
+    expect(item.title).toBe('Combating Pseudomonas aeruginosa biofilms (P < 0.05)');
+    expect(item.summary).toBe('Biofilms form on biotic surfaces (e.g., living tissues) with P < 0.05.');
+  });
 });
 
 describe('mapPubMedSummary', () => {
