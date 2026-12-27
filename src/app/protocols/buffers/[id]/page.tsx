@@ -196,7 +196,7 @@ export default function BufferDetailPage() {
             <Breadcrumb
               items={[
                 { label: '首页', href: '/' },
-                { label: '实验方案库', href: '/protocols' },
+                { label: '资源中心', href: '/resources' },
                 { label: '缓冲液配制', href: backHref },
                 { label: buffer.name },
               ]}

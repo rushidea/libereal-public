@@ -46,8 +46,16 @@ it('keeps 品牌中心 leftmost before 产品目录 while defaulting to 产品�
   expect(brands).toHaveAttribute('aria-current', 'true');
 });
 
-it('renders synced 7-group public tools with external links opening in a new tab', () => {
+it('renders synced 5-group calculators by default and switches to 7-group public tools', () => {
   render(<DesktopSiteNavigation activeNavId="research-tools" onActiveNavChange={vi.fn()} onQuickOrder={vi.fn()} />);
+
+  for (const label of ['溶液与离心', '分子与核酸', '蛋白与免疫', '细胞与体内', '速查与计时']) {
+    expect(screen.getByRole('button', { name: label })).toBeInTheDocument();
+  }
+  expect(screen.getByRole('link', { name: '溶液稀释' })).toHaveAttribute('href', '/research-tools/calculators?calculator=dilution');
+  expect(screen.getByRole('link', { name: '梯度稀释' })).toHaveAttribute('href', '/research-tools/calculators?calculator=serial-dilution');
+
+  fireEvent.mouseEnter(screen.getByRole('link', { name: '公共工具与分析软件' }));
 
   const expectedGroups = groupPublicTools(getUniquePublicTools());
   for (const group of expectedGroups) {

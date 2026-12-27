@@ -904,10 +904,10 @@ export default function HomeResourceServices() {
                   </p>
                 </div>
                 <Link
-                  href="/support"
+                  href="/research-tools"
                   className={`group/cta inline-flex min-h-[44px] flex-shrink-0 items-center gap-1.5 text-[length:var(--type-card-button)] font-medium transition-colors sm:min-h-[32px] ${interactiveText} ${uiSurfaces.focusRing}`}
                 >
-                  <span>进入支持中心</span>
+                  <span>进入研究工具</span>
                   <ArrowRight
                     size={13}
                     aria-hidden="true"

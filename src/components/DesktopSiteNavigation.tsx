@@ -282,14 +282,14 @@ function CascadeDropdown({
   onClose: () => void;
   onQuickOrder: () => void;
 }) {
-  const deepLink = links.find((link) => link.children?.some((child) => child.children?.length));
+  const deepLinks = links.filter((link) => link.children?.some((child) => child.children?.length));
 
-  if (deepLink) {
+  if (deepLinks.length > 0) {
     return (
       <DeepCascadeDropdown
         label={label}
         links={links}
-        deepLink={deepLink}
+        deepLinks={deepLinks}
         onClose={onClose}
         onQuickOrder={onQuickOrder}
       />
@@ -311,18 +311,22 @@ function CascadeDropdown({
 function DeepCascadeDropdown({
   label,
   links,
-  deepLink,
+  deepLinks,
   onClose,
   onQuickOrder,
 }: {
   label: string;
   links: SiteNavigationLink[];
-  deepLink: SiteNavigationLink;
+  deepLinks: SiteNavigationLink[];
   onClose: () => void;
   onQuickOrder: () => void;
 }) {
+  const [activeDeepLinkId, setActiveDeepLinkId] = useState<string>(deepLinks[0]?.id ?? '');
   const [activeCategoryId, setActiveCategoryId] = useState<string | null>(null);
-  const activeCategory = deepLink.children?.find((link) => link.id === activeCategoryId) ?? deepLink.children?.[0];
+  const deepLinkIds = new Set(deepLinks.map((item) => item.id));
+  const activeDeepLink = deepLinks.find((item) => item.id === activeDeepLinkId) ?? deepLinks[0];
+  const activeCategory =
+    activeDeepLink?.children?.find((link) => link.id === activeCategoryId) ?? activeDeepLink?.children?.[0];
 
   return (
     <div data-header-popup className={`w-[min(62rem,calc(100vw-2rem))] overflow-hidden ${popupSurface}`}>
@@ -331,7 +335,7 @@ function DeepCascadeDropdown({
           <p className={`px-2 pb-1 text-[11px] font-medium ${headerMutedText}`}>{label}</p>
           <div className="space-y-0.5">
             {links.map((link) => {
-              const isDeepLink = link.id === deepLink.id;
+              const isDeepLink = deepLinkIds.has(link.id);
               if (!isDeepLink) {
                 return (
                   <LinkItem
@@ -344,14 +348,21 @@ function DeepCascadeDropdown({
                 );
               }
 
+              const isSelected = activeDeepLink?.id === link.id;
               return (
                 <Link
                   key={link.id}
                   href={link.href ?? '#'}
                   onClick={onClose}
-                  onMouseEnter={() => setActiveCategoryId(link.children?.[0]?.id ?? null)}
-                  onFocus={() => setActiveCategoryId(link.children?.[0]?.id ?? null)}
-                  className={`flex items-start justify-between gap-2 rounded-[var(--brand-border-radius)] px-3 py-2 text-left text-sm font-medium ${activeCategory ? `bg-[var(--brand-color-primary-bg)] ${headerInteractiveActive}` : popupItem}`}
+                  onMouseEnter={() => {
+                    setActiveDeepLinkId(link.id);
+                    setActiveCategoryId(link.children?.[0]?.id ?? null);
+                  }}
+                  onFocus={() => {
+                    setActiveDeepLinkId(link.id);
+                    setActiveCategoryId(link.children?.[0]?.id ?? null);
+                  }}
+                  className={`flex items-start justify-between gap-2 rounded-[var(--brand-border-radius)] px-3 py-2 text-left text-sm font-medium ${isSelected ? `bg-[var(--brand-color-primary-bg)] ${headerInteractiveActive}` : popupItem}`}
                 >
                   <span className="min-w-0">{link.label}</span>
                   <ChevronRight className={`mt-0.5 h-3.5 w-3.5 shrink-0 ${headerMutedText}`} />
@@ -362,9 +373,9 @@ function DeepCascadeDropdown({
         </div>
 
         <div className="min-w-0 overflow-y-auto p-2">
-          <p className={`px-2 pb-1 text-[11px] font-medium ${headerMutedText}`}>{deepLink.label}</p>
+          <p className={`px-2 pb-1 text-[11px] font-medium ${headerMutedText}`}>{activeDeepLink?.label ?? label}</p>
           <div className="space-y-0.5">
-            {deepLink.children?.map((category) => (
+            {activeDeepLink?.children?.map((category) => (
               <button
                 key={category.id}
                 type="button"
@@ -729,11 +740,23 @@ function AcademicDropdown({
       ) : activeLink ? (
         <section className="pt-3">
           <Link href={activeLink.href ?? '/academic-support'} onClick={onClose} className={`mb-2 inline-flex rounded-[var(--brand-border-radius)] px-2 py-1 text-sm font-medium ${headerInteractiveText} ${headerInteractiveHover} ${uiSurfaces.focusRing}`}>{activeLink.label}</Link>
-          <div className="space-y-0.5">
-            {activeLink.children?.map((link) => (
-              <LinkItem key={link.id} link={link} onClose={onClose} onQuickOrder={onQuickOrder} className={`block rounded-[var(--brand-border-radius)] px-2 py-2 text-sm ${popupItem}`} />
-            ))}
-          </div>
+          {activeLink.children?.length ? (
+            <div className="space-y-0.5">
+              {activeLink.children.map((link) => (
+                <LinkItem key={link.id} link={link} onClose={onClose} onQuickOrder={onQuickOrder} className={`block rounded-[var(--brand-border-radius)] px-2 py-2 text-sm ${popupItem}`} />
+              ))}
+            </div>
+          ) : (
+            <div className="px-2 pb-1">
+              <Link
+                href={activeLink.href ?? '/academic-support'}
+                onClick={onClose}
+                className={`inline-flex items-center gap-1 rounded-[var(--brand-border-radius)] px-2 py-1.5 text-xs ${popupItem}`}
+              >
+                前往{activeLink.label} →
+              </Link>
+            </div>
+          )}
         </section>
       ) : null}
     </div>

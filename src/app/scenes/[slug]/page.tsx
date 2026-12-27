@@ -560,7 +560,7 @@ export default async function ScenePage({ params }: ScenePageProps) {
               {matchedArticles.map((article) => (
                 <TopicLinkCard
                   key={article.slug}
-                  href={`/discoveries/${article.slug}`}
+                  href={`/academic-support/articles/${article.slug}`}
                   variant="standard"
                   media={
                     article.cover

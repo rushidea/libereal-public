@@ -211,7 +211,7 @@ export default function WechatArticlesAdminPage() {
     <div className="space-y-6">
       <AdminPageHeader
         title="服务号文章管理"
-        description="修改排期日期、发表日期或文章链接后点击保存，/discoveries 页面会在下次构建后同步更新。"
+        description="修改排期日期、发表日期或文章链接后点击保存，/academic-support/articles 页面会在下次构建后同步更新。"
         backLink={{ href: '/admin', label: '返回管理工作台' }}
         secondaryActions={(
           <button
@@ -405,7 +405,7 @@ export default function WechatArticlesAdminPage() {
           <li>排期日期和发表日期均可直接在表格中手动修改，修改后点击「保存」写入 frontmatter。</li>
           <li>发表日期列的日历图标可一键设为上海时区今日日期，清除按钮可清空发表日期。</li>
           <li>服务号链接仅支持以 https:// 开头的完整地址，保存时校验并记录操作审计。</li>
-          <li>/discoveries 页面在下次构建后显示更新后的排期与链接。</li>
+          <li>/academic-support/articles 页面在下次构建后显示更新后的排期与链接。</li>
         </ol>
       </div>
     </div>

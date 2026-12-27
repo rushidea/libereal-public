@@ -60,8 +60,8 @@ export default async function BufferDetailLayout({ children, params }: LayoutPro
       <JsonLd
         data={buildBreadcrumbListJsonLd([
           { name: '首页', path: '/' },
-          { name: '实验方案库', path: '/protocols' },
-          { name: '常用缓冲液配方', path: '/protocols?tab=buffers' },
+          { name: '资源中心', path: '/resources' },
+          { name: '缓冲液配制', path: '/protocols?tab=buffers' },
           { name: buffer.name, path: `/protocols/buffers/${buffer.id}` },
         ])}
       />

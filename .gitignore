@@ -58,6 +58,7 @@ next-env.d.ts
 # runtime caches (RSS 轮询自动更新，每次 diff 都是噪音)
 /src/data/news-cache.json
 /src/data/*-cache.json
+/src/data/journal-covers/
 
 # playwright test artifacts
 /test-results/

@@ -88,7 +88,8 @@ export default function UserBufferDetailPage() {
           <Breadcrumb
             items={[
               { label: '首页', href: '/' },
-              { label: '实验方案库', href: '/protocols' },
+              { label: '资源中心', href: '/resources' },
+              { label: '缓冲液配制', href: '/protocols?tab=buffers' },
               { label: '用户贡献', href: '/protocols?tab=community' },
               { label: content.name },
             ]}

@@ -42,6 +42,16 @@ const nextConfig: NextConfig = {
         permanent: true,
       },
       {
+        source: '/discoveries/articles',
+        destination: '/academic-support/articles',
+        statusCode: 301,
+      },
+      {
+        source: '/discoveries/:slug',
+        destination: '/academic-support/articles/:slug',
+        statusCode: 301,
+      },
+      {
         source: '/research/trends/federated-clinical-data-precision-cohorts',
         destination: '/research/trends/multicenter-clinical-data-precision-cohorts',
         statusCode: 301,
@@ -145,8 +155,7 @@ const nextConfig: NextConfig = {
           '/protocols/:path((?!user(?:/|$)|buffers/user(?:/|$)).+)',
           '/scenes',
           '/scenes/:path*',
-          '/discoveries',
-          '/discoveries/:path*',
+          '/academic-support/:path*',
           '/research/trends',
           '/research/trends/:path((?!trac-engineering-components(?:/|$)).+)',
           '/brands',

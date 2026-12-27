@@ -86,10 +86,16 @@ const SUPPORT_HUB_GROUPS: readonly SupportHubGroup[] = [
         href: '/faq',
       },
       {
-        id: 'discoveries',
-        label: '科研发现与期刊速递',
-        description: '实验室技术科普专栏与最新生物医学期刊摘要',
-        href: '/discoveries',
+        id: 'journals',
+        label: '期刊论文速递',
+        description: '最新生物医药权威期刊精选论文摘要与原文入口',
+        href: '/academic-support/journals',
+      },
+      {
+        id: 'articles',
+        label: '服务号科普文章',
+        description: '实验室技术科普专栏与常见故障排查指南',
+        href: '/academic-support/articles',
       },
       {
         id: 'trends',

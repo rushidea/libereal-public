@@ -11,7 +11,7 @@ const TOOL_NAV_ITEMS: readonly {
   { key: 'calculators', label: '计算工具', href: '/research-tools/calculators' },
   { key: 'spectra', label: '荧光光谱', href: '/research-tools/spectra' },
   { key: 'cd-markers', label: 'CD 分子查询', href: '/research-tools/cd-markers' },
-  { key: 'public-tools', label: '公共分析软件', href: '/public-tools' },
+  { key: 'public-tools', label: '公共工具与分析软件', href: '/public-tools' },
 ];
 
 type ResearchToolsNavProps = {

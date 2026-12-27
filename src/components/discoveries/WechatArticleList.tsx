@@ -32,7 +32,7 @@ export default function WechatArticleList({ articles, showAllHref }: WechatArtic
         {articles.map((article) => (
           <Link
             key={article.slug}
-            href={`/discoveries/${article.slug}`}
+            href={`/academic-support/articles/${article.slug}`}
             className={`group flex flex-col overflow-hidden rounded-brand-lg transition-colors hover:border-[var(--brand-color-primary-border-hover)] ${uiSurfaces.panel} ${uiSurfaces.focusRing}`}
           >
             <div className="relative aspect-[16/9] w-full overflow-hidden border-b border-[var(--brand-color-border)] bg-[var(--brand-color-bg-subtle)]">

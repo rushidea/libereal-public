@@ -36,8 +36,25 @@ const cache: DiscoveryCacheData = {
   updatedAt: '2026-07-20T00:00:00.000Z',
   sources: {
     jbr: { fetched: 1, available: true },
-    cmi: { fetched: 2, available: true },
     cjnm: { fetched: 1, available: true },
+    kd: { fetched: 1, available: true },
+    er: { fetched: 1, available: true },
+    sm: { fetched: 1, available: true },
+    bdr: { fetched: 1, available: true },
+    smab: { fetched: 1, available: true },
+    rmp: { fetched: 1, available: true },
+    cmi: { fetched: 2, available: true },
+    inm: { fetched: 1, available: true },
+    cme: { fetched: 1, available: true },
+    jzusb: { fetched: 1, available: true },
+    bdm: { fetched: 1, available: true },
+    eav: { fetched: 1, available: true },
+    wjp: { fetched: 1, available: true },
+    phenomics: { fetched: 1, available: true },
+    lifemet: { fetched: 1, available: true },
+    tn: { fetched: 1, available: true },
+    medx: { fetched: 1, available: true },
+    jim: { fetched: 1, available: true },
   },
 };
 
@@ -58,6 +75,16 @@ describe('GET /api/discoveries', () => {
       source: 'cache',
     });
     expect(mocks.refreshDiscoveries).not.toHaveBeenCalled();
+  });
+
+  it('allows limits up to 200 for 20-journal views', async () => {
+    const many = Array.from({ length: 160 }, (_, index) => ({ ...item, id: `cmi-${index}` }));
+    mocks.readDiscoveryCache.mockReturnValueOnce({ ...cache, discoveries: many });
+    const response = await GET(new Request('https://libereal.cn/api/discoveries?limit=180'));
+
+    expect(response.status).toBe(200);
+    const payload = await response.json() as { discoveries: DiscoveryItem[] };
+    expect(payload.discoveries).toHaveLength(160);
   });
 
   it('writes successful refresh results to the cache', async () => {
