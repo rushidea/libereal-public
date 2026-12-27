@@ -34,7 +34,7 @@ test.describe('Western Blot scene workbench', () => {
     await page.locator('a[href="#prep-assistant"]').first().click();
     const section = page.locator('#prep-assistant');
     await expect(section).toBeInViewport({ ratio: 0.2 });
-    await expect(section.getByText('实验材料准备助手')).toBeVisible();
+    await expect(section.getByRole('heading', { name: 'Western Blot 材料准备' })).toBeVisible();
   });
 
   test('workflow and support expose free open-source densitometry tool', async ({ page }) => {
@@ -56,6 +56,6 @@ test.describe('Western Blot scene workbench', () => {
     await page.goto('/scenes/western-blot#difficulty', { waitUntil: 'domcontentloaded' });
     const section = page.locator('#difficulty');
     await expect(section).toBeInViewport({ ratio: 0.15 });
-    await expect(section.getByRole('heading', { name: /结果不理想/ })).toBeVisible();
+    await expect(section.getByRole('heading', { name: '异常排查' })).toBeVisible();
   });
 });

@@ -35,14 +35,14 @@ test.describe('ELISA scene workbench', () => {
     await page.locator('a[href="#product-decisions"]').first().click();
     const hub = page.locator('#product-decisions');
     await expect(hub).toBeInViewport({ ratio: 0.2 });
-    await expect(hub.getByRole('heading', { name: /买试剂盒前先确认什么/ })).toBeVisible();
+    await expect(hub.getByRole('heading', { name: '选型要点' })).toBeVisible();
   });
 
   test('direct hash URL lands on difficulty section', async ({ page }) => {
     await page.goto('/scenes/elisa#difficulty', { waitUntil: 'domcontentloaded' });
     const section = page.locator('#difficulty');
     await expect(section).toBeInViewport({ ratio: 0.15 });
-    await expect(section.getByRole('heading', { name: /检测遇到异常/ })).toBeVisible();
+    await expect(section.getByRole('heading', { name: '异常排查' })).toBeVisible();
   });
 
   test('product decision links point to products routes', async ({ page }) => {

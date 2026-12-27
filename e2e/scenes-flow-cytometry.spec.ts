@@ -54,7 +54,7 @@ test.describe('Flow cytometry scene workbench', () => {
     await page.goto('/scenes/flow-cytometry#difficulty', { waitUntil: 'domcontentloaded' });
     const section = page.locator('#difficulty');
     await expect(section).toBeInViewport({ ratio: 0.15 });
-    await expect(section.getByRole('heading', { name: /流式结果不理想/ })).toBeVisible();
+    await expect(section.getByRole('heading', { name: '异常排查' })).toBeVisible();
   });
 
   test('shows Cytoflow under analysis software resources', async ({ page }) => {

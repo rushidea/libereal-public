@@ -58,6 +58,6 @@ test.describe('IHC scene workbench', () => {
     await page.goto('/scenes/ihc#difficulty', { waitUntil: 'domcontentloaded' });
     const section = page.locator('#difficulty');
     await expect(section).toBeInViewport({ ratio: 0.15 });
-    await expect(section.getByRole('heading', { name: /染色结果不理想/ })).toBeVisible();
+    await expect(section.getByRole('heading', { name: '异常排查' })).toBeVisible();
   });
 });

@@ -61,6 +61,6 @@ test.describe('Immunofluorescence scene workbench', () => {
     await page.goto('/scenes/immunofluorescence#difficulty', { waitUntil: 'domcontentloaded' });
     const section = page.locator('#difficulty');
     await expect(section).toBeInViewport({ ratio: 0.15 });
-    await expect(section.getByRole('heading', { name: /荧光图像不理想/ })).toBeVisible();
+    await expect(section.getByRole('heading', { name: '异常排查' })).toBeVisible();
   });
 });
