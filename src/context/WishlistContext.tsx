@@ -128,7 +128,7 @@ export function WishlistProvider({ children }: { children: ReactNode }) {
     setWishlist(prev => prev.filter(p => p.id !== productId));
     if (status === 'authenticated') {
       try {
-        await fetch(`/api/wishlist/${productId}`, { method: 'DELETE' });
+        await fetch(`/api/wishlist/${encodeURIComponent(productId)}`, { method: 'DELETE' });
       } catch (err) {
         console.error('[WishlistContext] remove from DB failed:', err);
       }
@@ -140,7 +140,7 @@ export function WishlistProvider({ children }: { children: ReactNode }) {
     setWishlist([]);
     if (status === 'authenticated') {
       await Promise.all(current.map(item =>
-        fetch(`/api/wishlist/${item.id}`, { method: 'DELETE' }).catch(() => {})
+        fetch(`/api/wishlist/${encodeURIComponent(item.id)}`, { method: 'DELETE' }).catch(() => {})
       ));
     }
   }, [wishlist, status]);

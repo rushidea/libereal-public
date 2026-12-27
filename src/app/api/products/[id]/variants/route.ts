@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
+import { decodeProductRouteParam } from '@/lib/product-href';
 import {
   getCstBaseCatalogNumber,
   isCstCatalogSizeSibling,
@@ -12,7 +13,8 @@ export async function GET(
   _req: NextRequest,
   context: { params: Promise<{ id: string }> }
 ) {
-  const { id } = await context.params;
+  const { id: rawId } = await context.params;
+  const id = decodeProductRouteParam(rawId);
   const baseSku = getCstBaseCatalogNumber(id);
 
   try {
