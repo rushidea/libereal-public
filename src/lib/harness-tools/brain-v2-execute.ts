@@ -1,6 +1,21 @@
 import type { Prisma } from '@prisma/client';
 import { z } from 'zod';
 import { isAdminEmail } from '@/lib/auth-helpers';
+import { buildLegacyInstitution, buildLegacySchoolFields } from '@/data/institution-profile';
+import { normalizeOrderPaymentMethod } from '@/data/payment-methods';
+import {
+  assertValidAgreementBrandKey,
+  clearOtherPrimaryAgreements,
+  COST_TAX_BASES,
+  hasActiveCostBearingPrimaryAgreement,
+  isSafeHttpUrl,
+  loadAvailableSupplierBrandKeys,
+  resolveParentBrandIdsForAgreements,
+  SUPPLIER_STATUSES,
+  SUPPLIER_TYPES,
+  supplierHasActiveCostBearingPrimaryAgreement,
+  SUPPLY_SCOPES,
+} from '@/lib/admin-suppliers';
 import { afterSaleAction } from '@/lib/after-sale-actions';
 import { refundTerms } from '@/lib/after-sale-refunds';
 import { afterSaleCaseInclude } from '@/lib/after-sale-workspace';
@@ -18,6 +33,7 @@ import { ensureLocalStockShipment } from '@/lib/fulfillment-legacy';
 import { dispatchParcel, previewDispatchParcel, updateParcelTracking } from '@/lib/fulfillment-parcels';
 import { parcelInclude } from '@/lib/fulfillment-records';
 import { receiptInventoryOptions, selectReceiptInventory } from '@/lib/fulfillment-stock';
+import { normalizeAdminIdentity } from '@/lib/identity-options';
 import { currentCatalogRepricingDraft, InquiryQuotePublishRejected, persistInquiryQuotePublication } from '@/lib/inquiry-quote-publish';
 import { shipOrderInventory } from '@/lib/inventory';
 import { isApiTrackingSupported } from '@/lib/logistics/adapters';
@@ -28,13 +44,21 @@ import { applyOrderAmountAdjustment } from '@/lib/order-amount-adjustment';
 import { orderApprovalConflict } from '@/lib/order-approval';
 import { jsonObject } from '@/lib/order-catalog-repricing';
 import { fulfillmentStatus, validateShipmentItems } from '@/lib/order-domain';
-import { assertBrandDiscountPricesCurrent, discountPricingFailure, verifyAndPriceItems } from '@/lib/pricing';
+import { validateCorporateInvoiceInput } from '@/lib/order-invoice';
+import { OrganizationRbacError, organizationRbacErrorStatus, reviewOrganizationCreation } from '@/lib/organization-service';
+import { assertBrandDiscountPricesCurrent, CustomerUnavailableProductError, discountPricingFailure, verifyAndPriceItems } from '@/lib/pricing';
 import { pricingContentHash } from '@/lib/pricing-adjustment-approval';
 import { prisma } from '@/lib/prisma';
 import { addPurchaseActivity, purchaseObject, type PurchaseActor, type PurchaseAuthorization } from '@/lib/purchase-activity';
 import { applyPurchaseAction, prepareOrderPurchases, previewPurchaseAction, purchaseWorkspace, savePurchaseLine } from '@/lib/purchase-orders';
 import { normalizePurchaseTerms, PurchaseError } from '@/lib/purchase-terms';
 import { mergeQuoteConstraintMetadata, packageConstraintFromVariant, readExplicitQuantityConstraint } from '@/lib/quote-acceptance';
+import { normalizeChinaMobilePhone } from '@/lib/sms-verification';
+import {
+  continueOriginalQuoteForSupplierReview,
+  prepareSupplierQuoteReview,
+  recordSupplierQuoteReply,
+} from '@/lib/supplier-quote-review';
 import { sha256Hex, yubikeyAssertionSchema } from './auth';
 import { approvedBrainV2Credential, consumeBrainV2Approval, issueBrainV2Approval } from './brain-approval';
 import { dayMilliseconds } from './brain-board-contract';
@@ -46,7 +70,11 @@ import {
   brainV2InquiryPreview,
   brainV2OrderAcceptance,
   brainV2OrderBounds,
+  brainV2OrderInvoiceVersion,
+  brainV2OrganizationVersion,
   brainV2PurchaseContext,
+  brainV2ResearchGroupVersion,
+  brainV2SupplierProfileVersion,
   brainV2UserSelect,
   brainV2UserVersion,
   computeCustomerInvoiceEligibility,
@@ -113,21 +141,112 @@ const purchasePaymentSchema = z.strictObject({
 });
 
 const contactText = (limit: number) => z.string().trim().max(limit).default('');
+const internalSourceRefRe = /^(?:owner_chat|doc_intake|qq_group|email|manual_entry):[A-Za-z0-9._:-]{1,120}$/;
+function isPublicHttpsSourceRef(reference: string) {
+  try {
+    const url = new URL(reference);
+    return url.protocol === 'https:' && !url.username && !url.password && url.hostname.includes('.')
+      && !/^(?:localhost|127\.|10\.|192\.168\.|172\.(?:1[6-9]|2\d|3[01])\.)/i.test(url.hostname)
+      && !/\.(?:local|internal|localhost)$/i.test(url.hostname) && redactBrainV2(reference) === reference;
+  } catch {
+    return false;
+  }
+}
 const contactInput = z.strictObject({
   companyName: z.string().trim().min(1).max(160),
   contactName: z.string().trim().min(1).max(80),
   salutation: contactText(100), email: contactText(254), phone: contactText(80), qq: contactText(80),
   notes: contactText(2_000), enabled: z.boolean(), brandIds: z.array(brainV2BrandId).max(50),
-  sourceReference: note.refine(reference => {
-    try {
-      const url = new URL(reference);
-      return url.protocol === 'https:' && !url.username && !url.password && url.hostname.includes('.')
-        && !/^(?:localhost|127\.|10\.|192\.168\.|172\.(?:1[6-9]|2\d|3[01])\.)/i.test(url.hostname)
-        && !/\.(?:local|internal|localhost)$/i.test(url.hostname) && redactBrainV2(reference) === reference;
-    } catch {
-      return false;
-    }
-  }),
+  sourceReference: note.refine(isPublicHttpsSourceRef),
+});
+
+function isSafePublicHttpUrl(raw: string) {
+  if (!isSafeHttpUrl(raw)) return false;
+  try {
+    const url = new URL(raw);
+    return !url.username && !url.password && url.hostname.includes('.')
+      && !/^(?:localhost|127\.|10\.|192\.168\.|169\.254\.|0\.|172\.(?:1[6-9]|2\d|3[01])\.)/i.test(url.hostname)
+      && !/\.(?:local|internal|localhost)$/i.test(url.hostname)
+      && !/^\[?(?:fe80|fc|fd|::1)/i.test(url.hostname)
+      && redactBrainV2(raw) === raw;
+  } catch {
+    return false;
+  }
+}
+const safeOptionalUrl = z.string().trim().max(1000).refine(v => !v || isSafePublicHttpUrl(v), 'Invalid URL').nullable().optional();
+const supplierProfileInput = z.strictObject({
+  name: z.string().trim().min(1).max(160),
+  code: z.string().trim().max(64).nullable().optional(),
+  supplierType: z.enum(SUPPLIER_TYPES).optional(),
+  status: z.enum(SUPPLIER_STATUSES).optional(),
+  region: z.string().trim().max(120).nullable().optional(),
+  websiteUrl: safeOptionalUrl,
+  paymentTerms: z.string().trim().max(200).nullable().optional(),
+  notes: z.string().trim().max(2_000).nullable().optional(),
+});
+
+const supplierAgreementInput = z.strictObject({
+  brandKey: z.string().trim().min(1).max(200),
+  isPrimary: z.boolean().optional(),
+  priorityOrder: z.number().int().min(1).max(99).optional(),
+  status: z.enum(SUPPLIER_STATUSES).optional(),
+  supplyScope: z.enum(SUPPLY_SCOPES).optional(),
+  scopeNote: z.string().trim().max(500).nullable().optional(),
+  regularCostDiscountRate: z.number().gt(0).lte(2).nullable().optional(),
+  costTaxBasis: z.enum(COST_TAX_BASES).optional(),
+  costVatRate: z.number().min(0).max(1).nullable().optional(),
+  catalogVersion: z.string().trim().max(120).nullable().optional(),
+  catalogUrl: safeOptionalUrl,
+  validFrom: z.string().trim().max(64).nullable().optional(),
+  validUntil: z.string().trim().max(64).nullable().optional(),
+  leadTimeNote: z.string().trim().max(200).nullable().optional(),
+  paymentTerms: z.string().trim().max(200).nullable().optional(),
+  notes: z.string().trim().max(2_000).nullable().optional(),
+});
+
+const supplierProfileContactInput = z.strictObject({
+  contactId: brainV2Id.optional(),
+  contactName: z.string().trim().min(1).max(80),
+  salutation: contactText(100),
+  email: contactText(254),
+  phone: contactText(80),
+  qq: contactText(80),
+  notes: contactText(2_000),
+  enabled: z.boolean().default(true),
+  sourceReference: note.refine(ref =>
+    (internalSourceRefRe.test(ref) && redactBrainV2(ref) === ref) || isPublicHttpsSourceRef(ref)),
+}).refine(v => Boolean(v.email || v.phone || v.qq), { message: 'Contact requires email, phone, or qq' });
+
+const userProfilePatchSchema = z.strictObject({
+  name: z.string().trim().max(120).nullable().optional(),
+  phone: z.string().trim().max(40).nullable().optional(),
+  identity: z.string().trim().max(80).nullable().optional(),
+  institutionType: z.string().trim().max(60).nullable().optional(),
+  institutionName: z.string().trim().max(160).nullable().optional(),
+  institutionUnit: z.string().trim().max(160).nullable().optional(),
+  department: z.string().trim().max(160).nullable().optional(),
+  institutionFacility: z.string().trim().max(160).nullable().optional(),
+  piLab: z.string().trim().max(160).nullable().optional(),
+  affiliatedLab: z.string().trim().max(160).nullable().optional(),
+  advisorName: z.string().trim().max(120).nullable().optional(),
+  advisorPhone: z.string().trim().max(40).nullable().optional(),
+}).refine(obj => Object.values(obj).some(v => v !== undefined), { message: 'At least one profile field required' });
+
+const currencyUnitPrice = z.number().finite().positive().max(1_000_000_000)
+  .refine(v => Math.abs(Math.round(v * 100) - v * 100) <= 0.000001, 'Max 2 decimals');
+
+const inquirySupplierQuoteReplySchema = z.strictObject({
+  supplier: note,
+  channel: note,
+  reference: note,
+  supplierUnitPrice: currencyUnitPrice,
+  customerUnitPrice: currencyUnitPrice.optional(),
+  currency: z.literal('CNY'),
+  taxBasis: z.enum(['included', 'excluded']),
+  leadTime: note,
+  validUntil: z.string().trim().min(1).max(64).refine(v => Number.isFinite(Date.parse(v)), 'Invalid validUntil'),
+  conditions: note,
+  customerConditions: note,
 });
 
 const l2Schemas = [
@@ -214,6 +333,25 @@ const l2Schemas = [
     sha256: brainV2Version,
     description: note.optional() }),
   z.strictObject({ ...common, action: z.literal('supplier.upsert_contact'), contactId: brainV2Id.optional(), contact: contactInput }),
+  z.strictObject({ ...common, action: z.literal('supplier.upsert_profile'), supplierId: brainV2Id.optional(),
+    supplier: supplierProfileInput,
+    agreements: z.array(supplierAgreementInput).max(20).optional(),
+    contact: supplierProfileContactInput.optional() }),
+  z.strictObject({ ...common, action: z.literal('order.update_invoice_profile'), orderId: brainV2Id,
+    invoiceTitle: z.string().trim().max(120).nullable(),
+    invoiceTaxId: z.string().trim().max(32).nullable() }),
+  z.strictObject({ ...common, action: z.literal('user.update_profile'), userId: brainV2Id, profile: userProfilePatchSchema }),
+  z.strictObject({ ...common, action: z.literal('organization.review'), organizationId: brainV2Id,
+    decision: z.enum(['approve', 'reject']), note: note.optional() }),
+  z.strictObject({ ...common, action: z.literal('research_group.review'), researchGroupId: brainV2Id,
+    decision: z.enum(['approve', 'reject']), note: note.optional() }),
+  z.strictObject({ ...common, action: z.literal('inquiry.record_supplier_quote'), inquiryId: brainV2Id,
+    inquiryItemId: brainV2Id,
+    quantity: positiveQuantity.optional(),
+    reviewId: brainV2Id.optional(),
+    requestHash: brainV2Version.optional(),
+    renewalReason: z.string().trim().min(1).max(500).optional(),
+    reply: inquirySupplierQuoteReplySchema }),
   z.strictObject({ ...common, action: z.literal('purchase.record_offline_or_manual'), orderId: brainV2Id,
     orderItemId: brainV2Id.optional(), purchaseOrderId: brainV2Id.optional(), channel: manualChannel,
     reference: note, details: note }),
@@ -352,6 +490,12 @@ const permissions = {
   'finance.record_supplier_invoice': ['finance.read', 'finance.write'],
   'finance.record_customer_invoice': ['finance.read', 'finance.write'],
   'supplier.upsert_contact': ['inquiries.write'],
+  'supplier.upsert_profile': ['admin.access'],
+  'order.update_invoice_profile': ['orders.read', 'orders.write'],
+  'user.update_profile': ['customers.write'],
+  'organization.review': ['organizations.write'],
+  'research_group.review': ['points.write'],
+  'inquiry.record_supplier_quote': ['inquiries.write'],
   'user.approve': ['customers.write'],
   'user.reject': ['customers.write'],
   'user.set_freeze': ['customers.write'],
@@ -385,7 +529,10 @@ const receiptData = z.strictObject({
     'fulfillment.record_dispatch', 'fulfillment.confirm_inbound_receipt', 'fulfillment.dispatch_from_warehouse',
     'fulfillment.update_parcel_tracking', 'fulfillment.sync_tracking',
     'finance.record_cash_posting', 'finance.record_supplier_invoice', 'finance.record_customer_invoice',
-    'supplier.upsert_contact', 'user.approve', 'user.reject', 'user.set_freeze',
+    'supplier.upsert_contact', 'supplier.upsert_profile',
+    'order.update_invoice_profile', 'user.update_profile',
+    'organization.review', 'research_group.review', 'inquiry.record_supplier_quote',
+    'user.approve', 'user.reject', 'user.set_freeze',
     'after_sale.claim_case', 'after_sale.record_technical_review', 'after_sale.approve_reship_or_exchange',
     'after_sale.approve_refund', 'after_sale.close_case', 'order.adjust_amount',
   ]),
@@ -421,7 +568,13 @@ const receiptData = z.strictObject({
     syncFailCount: z.number().int().nonnegative(),
   })).optional(),
   forwardedShipmentId: brainV2Id.optional(), stockShipmentId: brainV2Id.optional(),
-  activityId: brainV2Id.optional(), contactId: brainV2Id.optional(), userId: brainV2Id.optional(),
+  activityId: brainV2Id.optional(), contactId: brainV2Id.optional(),
+  supplierId: brainV2Id.optional(), agreementIds: z.array(brainV2Id).optional(),
+  userId: brainV2Id.optional(),
+  organizationId: brainV2Id.optional(), organizationStatus: z.string().optional(),
+  researchGroupId: brainV2Id.optional(),
+  inquiryId: brainV2Id.optional(), inquiryItemId: brainV2Id.optional(),
+  reviewId: brainV2Id.optional(), replyHash: brainV2Version.optional(), readyToPublish: z.boolean().optional(),
   postingId: brainV2Id.optional(), invoiceId: brainV2Id.optional(), caseId: brainV2Id.optional(),
   adjustmentId: brainV2Id.optional(),
   deliveryRoute: deliveryRouteEnum.optional(),
@@ -491,9 +644,11 @@ function authorization(input: AnyActionInput, identity: BrainV2Identity) {
   let allowed: boolean | undefined;
   switch (input.action) {
     case 'inquiry.publish_quote':
+    case 'inquiry.record_supplier_quote':
       allowed = Boolean(policy.inquiryExecute || policy.inquiryIds?.includes(input.inquiryId));
       break;
     case 'order.accept':
+    case 'order.update_invoice_profile':
       allowed = Boolean(policy.orderExecute || policy.orderIds?.includes(input.orderId));
       break;
     case 'order.adjust_amount':
@@ -530,11 +685,25 @@ function authorization(input: AnyActionInput, identity: BrainV2Identity) {
     case 'user.approve':
     case 'user.reject':
     case 'user.set_freeze':
+    case 'user.update_profile':
       allowed = policy.userIds?.includes(input.userId)
         || (input.action === 'user.set_freeze' ? Boolean(policy.userFreeze) : Boolean(policy.userReview));
       break;
+    case 'organization.review':
+      allowed = Boolean(policy.organizationReview);
+      break;
+    case 'research_group.review':
+      allowed = Boolean(policy.researchGroupReview);
+      break;
     case 'supplier.upsert_contact':
-      allowed = input.contactId ? policy.supplierContactIds?.includes(input.contactId) : policy.supplierCreate;
+      allowed = input.contactId
+        ? Boolean(policy.supplierExecute || policy.supplierContactIds?.includes(input.contactId))
+        : Boolean(policy.supplierExecute || policy.supplierCreate);
+      break;
+    case 'supplier.upsert_profile':
+      allowed = input.supplierId
+        ? Boolean(policy.supplierExecute)
+        : Boolean(policy.supplierExecute || policy.supplierCreate);
       break;
   }
   if (!allowed) throw new BrainV2Error(403, 'BRAIN_V2_TARGET_FORBIDDEN');
@@ -552,6 +721,9 @@ function extraRequiredPermissions(input: AnyActionInput, current: readonly Admin
   }
   if (input.action === 'order.adjust_amount') {
     return current.includes('orders.write') || current.includes('finance.write');
+  }
+  if (input.action === 'supplier.upsert_profile') {
+    return current.includes('purchases.write') || current.includes('pricing.write');
   }
   return true;
 }
@@ -864,6 +1036,578 @@ async function upsertContact(tx: Db, input: Extract<Input, { action: 'supplier.u
   const contact = await saveLetterContact({ ...fields, confirm: true, previewHash: preview.previewHash }, actor, tx);
   return { result: { action: input.action, subjectId: contact.id, contactId: contact.id, status: 'saved',
     newVersion: brainV2ContactVersion(contact) }, before: prior ?? null, after: contact };
+}
+
+function parseOptionalAgreementDate(raw: string | null | undefined): Date | null | undefined {
+  if (raw === undefined) return undefined;
+  if (raw === null || raw === '') return null;
+  const parsed = new Date(raw);
+  if (Number.isNaN(parsed.getTime())) throw new BrainV2Error(400, 'INVALID_BRAIN_V2_REQUEST');
+  return parsed;
+}
+
+async function upsertSupplierProfile(
+  tx: Db,
+  input: Extract<Input, { action: 'supplier.upsert_profile' }>,
+  actor: PurchaseActor,
+  identity: BrainV2Identity,
+): Promise<Effect> {
+  const actorUser = await tx.user.findUniqueOrThrow({
+    where: { id: actor.id },
+    select: { id: true, email: true, role: true },
+  });
+  const actorPerms = await getAdminPermissions(actorUser, tx);
+  const hasPricingWrite = actorPerms.includes('pricing.write');
+  const agreementsInput = input.agreements ?? [];
+
+  for (const ag of agreementsInput) {
+    const hasCost = ag.regularCostDiscountRate !== undefined || ag.costTaxBasis !== undefined || ag.costVatRate !== undefined;
+    if (hasCost && !hasPricingWrite) throw new BrainV2Error(403, 'BRAIN_V2_ACTOR_FORBIDDEN');
+    if (ag.costTaxBasis === 'excluded' && ag.regularCostDiscountRate != null && ag.costVatRate == null) {
+      throw new BrainV2Error(400, 'INVALID_BRAIN_V2_REQUEST');
+    }
+    const vf = parseOptionalAgreementDate(ag.validFrom);
+    const vu = parseOptionalAgreementDate(ag.validUntil);
+    if (vf && vu && vu.getTime() < vf.getTime()) throw new BrainV2Error(400, 'INVALID_BRAIN_V2_REQUEST');
+  }
+
+  const priorSupplier = input.supplierId
+    ? await tx.supplier.findUnique({
+        where: { id: input.supplierId },
+        include: { brandAgreements: { orderBy: [{ priorityOrder: 'asc' }, { brandKey: 'asc' }] } },
+      })
+    : null;
+  if (input.supplierId && !priorSupplier) throw new BrainV2Error(404, 'SUPPLIER_NOT_FOUND');
+
+  const priorContacts = priorSupplier
+    ? await tx.$queryRaw<Array<{ id: string; revision: number }>>`SELECT id, revision FROM BusinessLetterContact WHERE supplierId=${priorSupplier.id}`
+    : [];
+  version(
+    brainV2SupplierProfileVersion(priorSupplier, priorSupplier?.brandAgreements ?? [], priorContacts),
+    input.expectedVersion,
+  );
+
+  const normalizedName = input.supplier.name.trim();
+  const normalizedCode = input.supplier.code === undefined ? undefined : (input.supplier.code?.trim() || null);
+  const duplicateName = await tx.supplier.findFirst({
+    where: { name: normalizedName, ...(priorSupplier ? { id: { not: priorSupplier.id } } : {}) },
+    select: { id: true },
+  });
+  if (duplicateName) throw new BrainV2Error(409, 'BRAIN_V2_SUPPLIER_CONFLICT');
+  if (normalizedCode) {
+    const duplicateCode = await tx.supplier.findFirst({
+      where: { code: normalizedCode, ...(priorSupplier ? { id: { not: priorSupplier.id } } : {}) },
+      select: { id: true },
+    });
+    if (duplicateCode) throw new BrainV2Error(409, 'BRAIN_V2_SUPPLIER_CONFLICT');
+  }
+
+  if (priorSupplier && input.supplier.status !== undefined && input.supplier.status !== priorSupplier.status) {
+    if (await supplierHasActiveCostBearingPrimaryAgreement(tx, priorSupplier.id) && !hasPricingWrite) {
+      throw new BrainV2Error(403, 'BRAIN_V2_ACTOR_FORBIDDEN');
+    }
+  }
+
+  const { brandKeys: availableBrandKeys, brandIdByName } = await loadAvailableSupplierBrandKeys(tx);
+  const resolvedAgreements = agreementsInput.map(ag => {
+    const check = assertValidAgreementBrandKey(ag.brandKey, availableBrandKeys);
+    if (!check.ok) throw new BrainV2Error(409, check.code);
+    return { ag, brandKey: check.brandKey };
+  });
+  const seenKeys = new Set<string>();
+  for (const { brandKey } of resolvedAgreements) {
+    if (seenKeys.has(brandKey)) throw new BrainV2Error(400, 'INVALID_BRAIN_V2_REQUEST');
+    seenKeys.add(brandKey);
+  }
+
+  const mergedAgreements = resolvedAgreements.map(({ ag, brandKey }) => {
+    const existingAg = priorSupplier?.brandAgreements.find(a => a.brandKey === brandKey);
+    const nextIsPrimary = ag.isPrimary ?? existingAg?.isPrimary ?? false;
+    const nextStatus = ag.status ?? existingAg?.status ?? 'active';
+    const nextPriority = nextIsPrimary ? 1 : (ag.priorityOrder ?? existingAg?.priorityOrder ?? 1);
+    const vf = parseOptionalAgreementDate(ag.validFrom);
+    const vu = parseOptionalAgreementDate(ag.validUntil);
+    const effectiveValidFrom = vf !== undefined ? vf : (existingAg?.validFrom ?? null);
+    const effectiveValidUntil = vu !== undefined ? vu : (existingAg?.validUntil ?? null);
+    const effectiveCostRate = ag.regularCostDiscountRate !== undefined ? ag.regularCostDiscountRate : (existingAg?.regularCostDiscountRate ?? null);
+    const effectiveTaxBasis = ag.costTaxBasis ?? (existingAg?.costTaxBasis as 'included' | 'excluded' | undefined) ?? 'included';
+    const effectiveVatRate = effectiveTaxBasis === 'included'
+      ? null
+      : (ag.costVatRate !== undefined ? ag.costVatRate : (existingAg?.costVatRate ?? null));
+
+    if (effectiveTaxBasis === 'excluded' && effectiveCostRate != null && effectiveVatRate == null) {
+      throw new BrainV2Error(400, 'INVALID_BRAIN_V2_REQUEST');
+    }
+    if (effectiveValidFrom && effectiveValidUntil && effectiveValidUntil.getTime() < effectiveValidFrom.getTime()) {
+      throw new BrainV2Error(400, 'INVALID_BRAIN_V2_REQUEST');
+    }
+
+    return {
+      ag,
+      brandKey,
+      existingAg,
+      nextIsPrimary,
+      nextStatus,
+      nextPriority,
+      vf,
+      vu,
+      effectiveValidFrom,
+      effectiveValidUntil,
+      effectiveTaxBasis,
+      effectiveVatRate,
+    };
+  });
+
+  for (const item of mergedAgreements) {
+    const { brandKey, existingAg, nextIsPrimary, nextStatus, effectiveValidFrom, effectiveValidUntil } = item;
+    if (nextIsPrimary && nextStatus === 'active') {
+      if (await hasActiveCostBearingPrimaryAgreement(tx, brandKey, existingAg?.id) && !hasPricingWrite) {
+        throw new BrainV2Error(403, 'BRAIN_V2_ACTOR_FORBIDDEN');
+      }
+    }
+    if (existingAg && existingAg.regularCostDiscountRate != null) {
+      const effectiveChanged = nextIsPrimary !== existingAg.isPrimary
+        || nextStatus !== existingAg.status
+        || (effectiveValidFrom?.getTime() ?? null) !== (existingAg.validFrom?.getTime() ?? null)
+        || (effectiveValidUntil?.getTime() ?? null) !== (existingAg.validUntil?.getTime() ?? null);
+      if (effectiveChanged && !hasPricingWrite) {
+        throw new BrainV2Error(403, 'BRAIN_V2_ACTOR_FORBIDDEN');
+      }
+    }
+  }
+
+  const cleanNullable = (v: string | null | undefined) => (v === undefined ? undefined : (v?.trim() || null));
+  const supplierData = {
+    name: normalizedName,
+    ...(normalizedCode !== undefined ? { code: normalizedCode } : {}),
+    ...(input.supplier.supplierType !== undefined ? { supplierType: input.supplier.supplierType } : {}),
+    ...(input.supplier.status !== undefined ? { status: input.supplier.status } : {}),
+    ...(input.supplier.region !== undefined ? { region: cleanNullable(input.supplier.region) } : {}),
+    ...(input.supplier.websiteUrl !== undefined ? { websiteUrl: cleanNullable(input.supplier.websiteUrl) } : {}),
+    ...(input.supplier.paymentTerms !== undefined ? { paymentTerms: cleanNullable(input.supplier.paymentTerms) } : {}),
+    ...(input.supplier.notes !== undefined ? { notes: cleanNullable(input.supplier.notes) } : {}),
+  };
+
+  identity.assertCurrent();
+  const savedSupplier = priorSupplier
+    ? await tx.supplier.update({ where: { id: priorSupplier.id }, data: supplierData })
+    : await tx.supplier.create({
+        data: {
+          ...supplierData,
+          supplierType: input.supplier.supplierType ?? 'distributor',
+          status: input.supplier.status ?? 'active',
+        },
+      });
+
+  const savedAgreementIds: string[] = [];
+  for (const item of mergedAgreements) {
+    const { ag, brandKey, existingAg, nextIsPrimary, nextStatus, nextPriority, vf, vu, effectiveTaxBasis, effectiveVatRate } = item;
+    if (nextIsPrimary && nextStatus === 'active') {
+      await clearOtherPrimaryAgreements(tx, brandKey, existingAg?.id);
+    }
+    const patch = {
+      isPrimary: nextIsPrimary,
+      priorityOrder: nextPriority,
+      status: nextStatus,
+      ...(ag.supplyScope !== undefined ? { supplyScope: ag.supplyScope } : {}),
+      ...(ag.scopeNote !== undefined ? { scopeNote: cleanNullable(ag.scopeNote) } : {}),
+      ...(ag.regularCostDiscountRate !== undefined ? { regularCostDiscountRate: ag.regularCostDiscountRate } : {}),
+      ...(ag.costTaxBasis !== undefined ? { costTaxBasis: effectiveTaxBasis, costVatRate: effectiveVatRate } : {}),
+      ...(ag.costTaxBasis === undefined && ag.costVatRate !== undefined ? { costVatRate: effectiveVatRate } : {}),
+      ...(ag.catalogVersion !== undefined ? { catalogVersion: cleanNullable(ag.catalogVersion) } : {}),
+      ...(ag.catalogUrl !== undefined ? { catalogUrl: cleanNullable(ag.catalogUrl) } : {}),
+      ...(vf !== undefined ? { validFrom: vf } : {}),
+      ...(vu !== undefined ? { validUntil: vu } : {}),
+      ...(ag.leadTimeNote !== undefined ? { leadTimeNote: cleanNullable(ag.leadTimeNote) } : {}),
+      ...(ag.paymentTerms !== undefined ? { paymentTerms: cleanNullable(ag.paymentTerms) } : {}),
+      ...(ag.notes !== undefined ? { notes: cleanNullable(ag.notes) } : {}),
+    };
+    const upsertedAg = existingAg
+      ? await tx.supplierBrandAgreement.update({ where: { id: existingAg.id }, data: patch })
+      : await tx.supplierBrandAgreement.create({
+          data: {
+            supplierId: savedSupplier.id,
+            brandKey,
+            ...patch,
+            supplyScope: ag.supplyScope ?? 'full',
+            costTaxBasis: effectiveTaxBasis,
+            costVatRate: effectiveVatRate,
+          },
+        });
+    savedAgreementIds.push(upsertedAg.id);
+  }
+
+  const freshAgreements = await tx.supplierBrandAgreement.findMany({
+    where: { supplierId: savedSupplier.id },
+    orderBy: [{ priorityOrder: 'asc' }, { brandKey: 'asc' }],
+  });
+
+  let savedContactId: string | undefined;
+  if (input.contact) {
+    const existingContact = input.contact.contactId ? await readContact(tx, input.contact.contactId) : undefined;
+    if (existingContact && existingContact.supplierId && existingContact.supplierId !== savedSupplier.id) {
+      throw new BrainV2Error(409, 'BRAIN_V2_SUPPLIER_CONFLICT');
+    }
+    const activeBrandKeys = freshAgreements.filter(a => a.status === 'active').map(a => a.brandKey);
+    const derivedBrandIds = resolveParentBrandIdsForAgreements(activeBrandKeys, brandIdByName);
+    const mergedBrandIds = [...new Set([...(existingContact?.brandIds ?? []), ...derivedBrandIds])].sort();
+    const fields = {
+      ...(existingContact ? { id: existingContact.id, revision: existingContact.revision } : {}),
+      supplierId: savedSupplier.id,
+      companyName: savedSupplier.name,
+      contactName: input.contact.contactName,
+      salutation: input.contact.salutation,
+      email: input.contact.email,
+      phone: input.contact.phone,
+      qq: input.contact.qq,
+      notes: input.contact.notes,
+      enabled: input.contact.enabled,
+      brandIds: mergedBrandIds,
+      sourceReference: input.contact.sourceReference,
+    };
+    const preview = await previewLetterContact(fields, tx);
+    identity.assertCurrent();
+    const savedContact = await saveLetterContact({ ...fields, confirm: true, previewHash: preview.previewHash }, actor, tx);
+    savedContactId = savedContact.id;
+  }
+
+  const freshContacts = await tx.$queryRaw<Array<{ id: string; revision: number }>>`SELECT id, revision FROM BusinessLetterContact WHERE supplierId=${savedSupplier.id}`;
+  return {
+    result: {
+      action: input.action,
+      subjectId: savedSupplier.id,
+      supplierId: savedSupplier.id,
+      ...(savedContactId ? { contactId: savedContactId } : {}),
+      agreementIds: savedAgreementIds,
+      status: 'saved',
+      newVersion: brainV2SupplierProfileVersion(savedSupplier, freshAgreements, freshContacts),
+    },
+    before: priorSupplier ?? null,
+    after: { supplier: savedSupplier, agreements: freshAgreements, contactId: savedContactId ?? null },
+  };
+}
+
+async function updateOrderInvoiceProfile(
+  tx: Db,
+  input: Extract<Input, { action: 'order.update_invoice_profile' }>,
+  actor: PurchaseActor,
+  identity: BrainV2Identity,
+): Promise<Effect> {
+  const order = await tx.order.findUnique({
+    where: { id: input.orderId },
+    select: {
+      id: true, status: true, archivedAt: true, paymentMethod: true,
+      invoiceTitle: true, invoiceTaxId: true,
+    },
+  });
+  if (!order) throw new BrainV2Error(404, 'ORDER_NOT_FOUND');
+  if (order.archivedAt || ['completed', 'cancelled', 'closed'].includes(order.status)) {
+    throw new BrainV2Error(409, 'BRAIN_V2_ORDER_INVOICE_LOCKED');
+  }
+  if (normalizeOrderPaymentMethod(order.paymentMethod) !== 'bank_transfer') {
+    throw new BrainV2Error(400, 'INVALID_BRAIN_V2_REQUEST');
+  }
+  version(brainV2OrderInvoiceVersion(order), input.expectedVersion);
+
+  const check = validateCorporateInvoiceInput({
+    paymentMethod: order.paymentMethod,
+    invoiceTitle: input.invoiceTitle,
+    invoiceTaxId: input.invoiceTaxId,
+    required: false,
+    strictGb32100: true,
+  });
+  if (!check.ok) throw new BrainV2Error(400, 'INVALID_BRAIN_V2_REQUEST');
+
+  identity.assertCurrent();
+  const updated = await tx.order.update({
+    where: { id: order.id },
+    data: {
+      invoiceTitle: check.invoiceTitle,
+      invoiceTaxId: check.invoiceTaxId,
+      events: {
+        create: [{
+          type: 'invoice_info_updated',
+          actorId: actor.id,
+          actorEmail: actor.email,
+          message: 'AI 大脑更新了对公转账开票信息',
+          metadata: JSON.stringify({
+            source: 'harness_v2',
+            invoiceTitle: check.invoiceTitle,
+            invoiceTaxId: check.invoiceTaxId,
+          }),
+        }],
+      },
+    },
+    select: {
+      id: true, status: true, archivedAt: true, paymentMethod: true,
+      invoiceTitle: true, invoiceTaxId: true,
+    },
+  });
+  return {
+    result: {
+      action: input.action,
+      subjectId: updated.id,
+      orderId: updated.id,
+      status: 'saved',
+      newVersion: brainV2OrderInvoiceVersion(updated),
+    },
+    before: order,
+    after: updated,
+  };
+}
+
+async function updateCustomerProfile(
+  tx: Db,
+  input: Extract<Input, { action: 'user.update_profile' }>,
+  identity: BrainV2Identity,
+): Promise<Effect> {
+  const current = await tx.user.findUnique({ where: { id: input.userId }, select: brainV2UserSelect });
+  if (!current) throw new BrainV2Error(404, 'USER_NOT_FOUND');
+  if (current.role !== 'customer' || isAdminEmail(current.email)) throw new BrainV2Error(403, 'ADMIN_USER_FORBIDDEN');
+  if (current.deactivatedAt) throw new BrainV2Error(409, 'USER_DEACTIVATED');
+  version(brainV2UserVersion(current), input.expectedVersion);
+
+  const patch = input.profile;
+  const data: Prisma.UserUpdateInput = {};
+  const cleanStr = (v: string | null) => (v === null ? null : (v.trim() || null));
+
+  if (patch.name !== undefined) data.name = cleanStr(patch.name);
+  if (patch.phone !== undefined) {
+    if (patch.phone === null || !patch.phone.trim()) {
+      data.phone = null;
+    } else {
+      const normalized = normalizeChinaMobilePhone(patch.phone);
+      if (!normalized) throw new BrainV2Error(400, 'INVALID_BRAIN_V2_REQUEST');
+      data.phone = normalized;
+    }
+  }
+  if (patch.identity !== undefined) {
+    const idCheck = normalizeAdminIdentity(patch.identity, current.identity);
+    if (!idCheck.ok) throw new BrainV2Error(400, 'INVALID_BRAIN_V2_REQUEST');
+    data.identity = idCheck.identity;
+  }
+  if (patch.advisorName !== undefined) data.advisorName = cleanStr(patch.advisorName);
+  if (patch.advisorPhone !== undefined) {
+    if (patch.advisorPhone === null || !patch.advisorPhone.trim()) {
+      data.advisorPhone = null;
+    } else {
+      const normalized = normalizeChinaMobilePhone(patch.advisorPhone);
+      if (!normalized) throw new BrainV2Error(400, 'INVALID_BRAIN_V2_REQUEST');
+      data.advisorPhone = normalized;
+    }
+  }
+
+  const touchesInstitution = patch.institutionType !== undefined
+    || patch.institutionName !== undefined
+    || patch.institutionUnit !== undefined
+    || patch.department !== undefined
+    || patch.institutionFacility !== undefined
+    || patch.piLab !== undefined
+    || patch.affiliatedLab !== undefined;
+
+  if (touchesInstitution) {
+    const nextInst = {
+      institutionType: (patch.institutionType !== undefined ? cleanStr(patch.institutionType) : current.institutionType) ?? '',
+      institutionName: (patch.institutionName !== undefined ? cleanStr(patch.institutionName) : (current.institutionName ?? current.school ?? current.institution)) ?? '',
+      institutionUnit: (patch.institutionUnit !== undefined ? cleanStr(patch.institutionUnit) : (current.institutionUnit ?? current.college)) ?? '',
+      department: (patch.department !== undefined ? cleanStr(patch.department) : (current.department ?? current.major)) ?? '',
+      institutionFacility: (patch.institutionFacility !== undefined ? cleanStr(patch.institutionFacility) : (current.institutionFacility ?? current.building)) ?? '',
+      piLab: (patch.piLab !== undefined ? cleanStr(patch.piLab) : current.piLab) ?? '',
+      affiliatedLab: (patch.affiliatedLab !== undefined ? cleanStr(patch.affiliatedLab) : current.affiliatedLab) ?? '',
+    };
+    const legacySchool = buildLegacySchoolFields(nextInst);
+    data.institutionType = nextInst.institutionType || null;
+    data.institutionName = nextInst.institutionName || null;
+    data.institutionUnit = nextInst.institutionUnit || null;
+    data.department = nextInst.department || null;
+    data.institutionFacility = nextInst.institutionFacility || null;
+    data.piLab = nextInst.piLab || null;
+    data.affiliatedLab = nextInst.affiliatedLab || null;
+    data.institution = buildLegacyInstitution(nextInst) || null;
+    data.school = legacySchool.school;
+    data.college = legacySchool.college;
+    data.major = legacySchool.major;
+    data.building = legacySchool.building;
+  }
+
+  identity.assertCurrent();
+  const updated = await tx.user.update({ where: { id: current.id }, data, select: brainV2UserSelect });
+  return {
+    result: {
+      action: input.action,
+      subjectId: updated.id,
+      userId: updated.id,
+      status: 'saved',
+      newVersion: brainV2UserVersion(updated),
+    },
+    before: current,
+    after: updated,
+  };
+}
+
+async function reviewOrganizationAction(
+  tx: Db,
+  input: Extract<Input, { action: 'organization.review' }>,
+  actor: PurchaseActor,
+  identity: BrainV2Identity,
+): Promise<Effect> {
+  const before = await tx.organization.findUnique({
+    where: { id: input.organizationId },
+    select: { id: true, name: true, pendingName: true, status: true, ownerUserId: true, updatedAt: true },
+  });
+  if (!before) throw new BrainV2Error(404, 'ORGANIZATION_NOT_FOUND');
+  version(brainV2OrganizationVersion(before), input.expectedVersion);
+
+  identity.assertCurrent();
+  await reviewOrganizationCreation(actor.id, input.organizationId, input.decision, tx);
+  const updated = await tx.organization.findUniqueOrThrow({
+    where: { id: input.organizationId },
+    select: { id: true, name: true, pendingName: true, status: true, ownerUserId: true, updatedAt: true },
+  });
+  return {
+    result: {
+      action: input.action,
+      subjectId: updated.id,
+      organizationId: updated.id,
+      organizationStatus: updated.status,
+      status: input.decision === 'approve' ? 'approved' : 'rejected',
+      newVersion: brainV2OrganizationVersion(updated),
+    },
+    before,
+    after: { ...updated, ...(input.note ? { note: input.note } : {}) },
+  };
+}
+
+async function reviewResearchGroupAction(
+  tx: Db,
+  input: Extract<Input, { action: 'research_group.review' }>,
+  actor: PurchaseActor,
+  identity: BrainV2Identity,
+): Promise<Effect> {
+  const before = await tx.researchGroup.findUnique({
+    where: { id: input.researchGroupId },
+    include: { members: { select: { id: true, userId: true, role: true } } },
+  });
+  if (!before) throw new BrainV2Error(404, 'RESEARCH_GROUP_NOT_FOUND');
+  version(brainV2ResearchGroupVersion(before), input.expectedVersion);
+  if (before.status !== 'pending') throw new BrainV2Error(409, 'BRAIN_V2_GROUP_ALREADY_REVIEWED');
+
+  identity.assertCurrent();
+  if (input.decision === 'approve') {
+    const now = new Date();
+    const res = await tx.researchGroup.updateMany({
+      where: { id: before.id, status: 'pending' },
+      data: {
+        status: 'active',
+        locked: true,
+        lockedAt: now,
+        reviewedAt: now,
+        reviewedByEmail: actor.email || 'admin',
+      },
+    });
+    if (res.count !== 1) throw new BrainV2Error(409, 'BRAIN_V2_GROUP_ALREADY_REVIEWED');
+    const updated = await tx.researchGroup.findUniqueOrThrow({ where: { id: before.id } });
+    return {
+      result: {
+        action: input.action,
+        subjectId: updated.id,
+        researchGroupId: updated.id,
+        status: 'approved',
+        newVersion: brainV2ResearchGroupVersion(updated),
+      },
+      before,
+      after: { ...updated, ...(input.note ? { note: input.note } : {}) },
+    };
+  }
+
+  if (before.points !== 0 || before.cashWalletCents !== 0 || before.rebatePoints !== 0) {
+    throw new BrainV2Error(409, 'BRAIN_V2_GROUP_NONZERO_BALANCE');
+  }
+  const deleted = await tx.researchGroup.deleteMany({ where: { id: before.id, status: 'pending' } });
+  if (deleted.count !== 1) throw new BrainV2Error(409, 'BRAIN_V2_GROUP_ALREADY_REVIEWED');
+  return {
+    result: {
+      action: input.action,
+      subjectId: before.id,
+      researchGroupId: before.id,
+      status: 'rejected',
+      newVersion: brainV2ResearchGroupVersion(null, before.id),
+    },
+    before,
+    after: { id: before.id, status: 'discarded', ...(input.note ? { note: input.note } : {}) },
+  };
+}
+
+async function recordInquirySupplierQuoteAction(
+  tx: Db,
+  input: Extract<Input, { action: 'inquiry.record_supplier_quote' }>,
+  actor: PurchaseActor,
+  identity: BrainV2Identity,
+): Promise<Effect> {
+  const initial = await brainV2InquiryPreview(tx, input.inquiryId);
+  version(initial.expectedVersion, input.expectedVersion);
+
+  const prepared = await prepareSupplierQuoteReview(tx, {
+    inquiryId: input.inquiryId,
+    inquiryItemId: input.inquiryItemId,
+    quantity: input.quantity,
+    actor,
+    ...(input.renewalReason ? { renewalReason: input.renewalReason } : {}),
+  });
+  if (input.reviewId && input.reviewId !== prepared.reviewId) {
+    throw new BrainV2Error(409, 'BRAIN_V2_VERSION_CONFLICT');
+  }
+  if (input.requestHash && input.requestHash !== prepared.requestHash) {
+    throw new BrainV2Error(409, 'BRAIN_V2_VERSION_CONFLICT');
+  }
+
+  const expectedCustomerPrice = prepared.scope.customerPricing.finalPrice;
+  if (input.reply.customerUnitPrice !== undefined && input.reply.customerUnitPrice !== expectedCustomerPrice) {
+    throw new BrainV2Error(409, 'BRAIN_V2_PRICING_CHANGED');
+  }
+
+  identity.assertCurrent();
+  const recorded = await recordSupplierQuoteReply(tx, {
+    inquiryId: input.inquiryId,
+    reviewId: prepared.reviewId,
+    requestHash: prepared.requestHash,
+    reply: {
+      ...input.reply,
+      customerUnitPrice: expectedCustomerPrice,
+    },
+    actor,
+  });
+  const continuation = await continueOriginalQuoteForSupplierReview(tx, input.inquiryId, recorded.reviewId, actor);
+  const checkedTask = await tx.backgroundTask.findUniqueOrThrow({ where: { id: recorded.reviewId } });
+  await tx.backgroundTask.update({
+    where: { id: recorded.reviewId },
+    data: { result: JSON.stringify({ ...jsonObject(checkedTask.result), continuation }) },
+  });
+
+  const refreshed = await brainV2InquiryPreview(tx, input.inquiryId);
+  return {
+    result: {
+      action: input.action,
+      subjectId: input.inquiryId,
+      inquiryId: input.inquiryId,
+      inquiryItemId: recorded.inquiryItemId,
+      reviewId: recorded.reviewId,
+      replyHash: recorded.replyHash,
+      readyToPublish: refreshed.preview.data.readyToDraft && !refreshed.preview.data.lineReview.warnings.length,
+      status: 'saved',
+      newVersion: refreshed.expectedVersion,
+    },
+    before: { expectedVersion: initial.expectedVersion, reviewId: prepared.reviewId },
+    after: {
+      reviewId: recorded.reviewId,
+      replyHash: recorded.replyHash,
+      supplierUnitPrice: input.reply.supplierUnitPrice,
+      customerUnitPrice: expectedCustomerPrice,
+      taxBasis: input.reply.taxBasis,
+      leadTime: input.reply.leadTime,
+      continuation,
+    },
+  };
 }
 
 async function buildMachineVerifiedTerms(
@@ -2619,6 +3363,7 @@ async function replay(tx: Db, auditId: string, binding: string, riskTier: 2 | 3)
 
 function domainError(error: unknown) {
   if (error instanceof BrainV2Error) return error;
+  if (error instanceof OrganizationRbacError) return new BrainV2Error(organizationRbacErrorStatus(error), error.code);
   if (error instanceof InquiryQuotePublishRejected) return new BrainV2Error(error.status, 'BRAIN_V2_QUOTE_REVIEW_REQUIRED');
   if (error instanceof LetterError) return new BrainV2Error(error.status, error.status === 404 ? 'SUPPLIER_CONTACT_NOT_FOUND' : 'BRAIN_V2_CONTACT_REVIEW_REQUIRED');
   if (error instanceof PurchaseError) {
@@ -2630,7 +3375,16 @@ function domainError(error: unknown) {
   if (orderApprovalConflict(error) || (error as { code?: string } | null)?.code === 'P2025') {
     return new BrainV2Error(409, 'BRAIN_V2_VERSION_CONFLICT');
   }
+  if (error instanceof CustomerUnavailableProductError) {
+    return new BrainV2Error(409, 'BRAIN_V2_QUOTE_REVIEW_REQUIRED');
+  }
   if (error instanceof Error) {
+    if (error.message.startsWith('SUPPLIER_QUOTE_') || [
+      'BRAND_CATALOG_PRICE_REQUIRED', 'BRAND_NOT_ACTIVE',
+      'CATALOG_REPRICING_REQUIRES_REVIEW', 'CATALOG_REPRICING_ORDER_LINK_REQUIRED',
+    ].includes(error.message)) {
+      return new BrainV2Error(409, error.message);
+    }
     if (error.message === 'ORDER_NOT_FOUND' || error.message === 'ADJUSTMENT_NOT_FOUND') {
       return new BrainV2Error(404, error.message);
     }
@@ -2954,8 +3708,13 @@ export async function executeBrainV2(raw: unknown, identity: BrainV2Identity) {
       let effect: Effect;
       switch (cleanActionInput.action) {
         case 'inquiry.publish_quote': effect = await publishQuote(tx, cleanActionInput, actor, identity); break;
+        case 'inquiry.record_supplier_quote': effect = await recordInquirySupplierQuoteAction(tx, cleanActionInput, actor, identity); break;
         case 'order.accept': effect = await acceptOrder(tx, cleanActionInput, actor, identity); break;
+        case 'order.update_invoice_profile': effect = await updateOrderInvoiceProfile(tx, cleanActionInput, actor, identity); break;
         case 'supplier.upsert_contact': effect = await upsertContact(tx, cleanActionInput, actor, identity); break;
+        case 'supplier.upsert_profile': effect = await upsertSupplierProfile(tx, cleanActionInput, actor, identity); break;
+        case 'organization.review': effect = await reviewOrganizationAction(tx, cleanActionInput, actor, identity); break;
+        case 'research_group.review': effect = await reviewResearchGroupAction(tx, cleanActionInput, actor, identity); break;
         case 'purchase.create_order': effect = await createPurchase(tx, cleanActionInput, actor, identity, auditId); break;
         case 'purchase.set_delivery_route': effect = await setPurchaseDeliveryRoute(tx, cleanActionInput, actor, identity); break;
         case 'purchase.approve': effect = await approvePurchaseOrder(tx, cleanActionInput, actor, identity, auditId, yubikeyAuthenticatorId!); break;
@@ -2975,6 +3734,9 @@ export async function executeBrainV2(raw: unknown, identity: BrainV2Identity) {
         case 'user.set_freeze':
           effect = await mutateCustomerAccount(tx, cleanActionInput, identity);
           break;
+        case 'user.update_profile':
+          effect = await updateCustomerProfile(tx, cleanActionInput, identity);
+          break;
         case 'after_sale.claim_case':
         case 'after_sale.record_technical_review':
         case 'after_sale.approve_reship_or_exchange':
@@ -2988,12 +3750,16 @@ export async function executeBrainV2(raw: unknown, identity: BrainV2Identity) {
       }
       identity.assertCurrent();
       const secrets = [identity.client.tokenSha256, process.env.AUTH_SECRET, process.env.NEXTAUTH_SECRET];
+      const targetType = cleanActionInput.action === 'supplier.upsert_profile' ? 'Supplier'
+        : cleanActionInput.action === 'organization.review' ? 'Organization'
+        : cleanActionInput.action === 'research_group.review' ? 'ResearchGroup'
+        : 'inquiryId' in cleanActionInput ? 'Inquiry'
+        : 'caseId' in cleanActionInput ? 'AfterSaleCase'
+        : 'orderId' in cleanActionInput ? 'Order'
+        : 'userId' in cleanActionInput ? 'User'
+        : 'BusinessLetterContact';
       const audit = await writeAuditLog({ id: auditId, actorId: actor.id, actorEmail: actor.email, action: auditAction, resource: auditResource,
-        targetType: 'inquiryId' in cleanActionInput ? 'Inquiry'
-          : 'caseId' in cleanActionInput ? 'AfterSaleCase'
-          : 'orderId' in cleanActionInput ? 'Order'
-          : 'userId' in cleanActionInput ? 'User'
-          : 'BusinessLetterContact',
+        targetType,
         targetId: effect.result.subjectId,
         before: redactBrainV2(effect.before, secrets), after: redactBrainV2(effect.after, secrets),
         reason: typeof cleanActionInput.reason === 'string' ? String(redactBrainV2(cleanActionInput.reason, secrets)) : null,

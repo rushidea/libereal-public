@@ -5,6 +5,7 @@ import { calculatePrice } from '@/lib/price-engine';
 import { explicitBrandDiscount } from '@/lib/discount-brand-catalog';
 import { CONFIRMED_TIER_DISCOUNT_RATES } from '@/lib/discount';
 import { quoteContentHash } from '@/lib/quote-records';
+import { prepareInitialSupplierQuoteDraft, repriceQuotesAfterCatalogChange } from '@/lib/quote-catalog-repricing';
 
 type Db = Prisma.TransactionClient;
 type Actor = { id: string; email: string };
@@ -344,4 +345,47 @@ export async function readApprovedSupplierQuote(db: Db, input: {
   try { reply = validateSupplierQuoteReply(result.reply); } catch { return null; }
   if (result.replyHash !== pricingContentHash({ requestHash: request.requestHash, reply })) return null;
   return { reviewId, requestHash: request.requestHash as string, replyHash: result.replyHash as string, reply };
+}
+
+export async function continueOriginalQuoteForSupplierReview(
+  tx: Db,
+  inquiryId: string,
+  reviewId: string,
+  actor: Actor,
+) {
+  const task = await tx.backgroundTask.findUniqueOrThrow({ where: { id: reviewId } });
+  const request = object(task.payload);
+  const scope = request.scope as {
+    inquiryItemId: string;
+    quantity: number;
+    productId: string;
+    variantId?: string | null;
+    catalogNumber: string;
+    brand: string;
+  };
+  const latest = await tx.quote.findFirst({ where: { inquiryId }, orderBy: { version: 'desc' } });
+  if (!latest && task.status === 'succeeded') {
+    const draft = await prepareInitialSupplierQuoteDraft(tx, {
+      inquiryId,
+      supplierReviewId: reviewId,
+      approvalHash: request.requestHash as string,
+      actor,
+    });
+    return draft && 'status' in draft ? draft : draft ? [draft] : null;
+  }
+  if (!latest || !['draft', 'sent', 'accepted', 'expired'].includes(latest.status)) return null;
+  const orders = await tx.order.findMany({
+    where: { inquiryId, archivedAt: null, status: { in: ['pending', 'unpaid'] } },
+    select: { id: true },
+  });
+  return repriceQuotesAfterCatalogChange(tx, {
+    impact: { quoteIds: [latest.id], pendingOrderIds: orders.map(order => order.id), contents: [] },
+    changes: [{ productId: scope.productId, variantId: scope.variantId, catalogNumber: scope.catalogNumber, brand: scope.brand }],
+    // This is a source-bound quote review, not a new foundation-data approval.
+    approvalHash: request.requestHash as string,
+    supplierReviewId: reviewId,
+    ...(request.quantityChange ? { quantityChange: { inquiryItemId: scope.inquiryItemId, quantity: scope.quantity } } : {}),
+    operationKey: pricingContentHash({ kind: 'supplier_quote_review', reviewId, status: task.status, previousQuoteId: latest.id }),
+    actor,
+  });
 }

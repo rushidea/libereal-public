@@ -1,3 +1,5 @@
+import { isValidGb32100TaxId } from '@/lib/order-invoice';
+
 const protectedField = /password|passwd|secret|token|cookie|session|mfa|webauthn|passkey|authenticator|authorization|credential|privatekey|apikey|accesskey|signingkey|encryptionkey|bankaccount|accountnumber|iban|routingnumber|cardnumber|cvv|cvc|paymentgateway|paymentproviderconfig|checkoutrequestfingerprint/i;
 const protectedChineseField = /密码|密碼|口令|密钥|密鑰|私钥|私鑰|令牌|登入凭据|登录凭据|登录憑據|会话凭据|會話憑據|多因素认证|多因素認證|支付网关|支付閘道|银行(?:账[号户]|帐[号户]|卡[号號])|銀行(?:賬[號戶]|帳[號戶]|卡[号號])|信用卡[号號]/;
 
@@ -51,6 +53,7 @@ function redactNumericRun(value: string) {
   if (value.length < 15) return value;
   const normalized = value.normalize('NFKC');
   const digits = normalized.replace(/\D/g, '');
+  if (normalized.length === 18 && normalized === digits && isValidGb32100TaxId(digits)) return value;
   const longGroupedRun = digits.length > 19 && digits.length < normalized.length;
   if (!isCardNumber(digits) && !longGroupedRun) return value;
 

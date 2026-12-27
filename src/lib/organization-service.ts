@@ -1,3 +1,4 @@
+import type { Prisma } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
 import { sendOrganizationNotificationEmail } from '@/lib/mail';
 import {
@@ -484,12 +485,13 @@ export async function reviewOrganizationCreation(
   reviewerUserId: string,
   organizationId: string,
   action: OrganizationCreationReviewAction,
+  externalTx?: Prisma.TransactionClient,
 ) {
   if (action !== 'approve' && action !== 'reject') {
     throw new OrganizationRbacError('INVALID_APPROVAL', '审核动作无效');
   }
 
-  return prisma.$transaction(async (tx) => {
+  const run = async (tx: Prisma.TransactionClient) => {
     const organization = await tx.organization.findUnique({
       where: { id: organizationId },
       select: { id: true, name: true, pendingName: true, status: true, ownerUserId: true, owner: { select: { email: true } } },
@@ -539,7 +541,9 @@ export async function reviewOrganizationCreation(
       },
     });
     return { organizationId, status: reviewedStatus };
-  });
+  };
+
+  return externalTx ? run(externalTx) : prisma.$transaction(run);
 }
 
 export async function updateOrganizationProfile(

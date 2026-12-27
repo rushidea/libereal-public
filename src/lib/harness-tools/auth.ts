@@ -163,9 +163,12 @@ export type BrainV2Policy = {
   afterSaleCaseIds?: string[];
   supplierContactIds?: string[];
   supplierCreate?: boolean;
+  supplierExecute?: boolean;
   userIds?: string[];
   userReview?: boolean;
   userFreeze?: boolean;
+  organizationReview?: boolean;
+  researchGroupReview?: boolean;
   approval?: BrainApprovalPolicy;
 };
 export type BrainWriteTarget = { subjectKind: 'inquiry' | 'order'; subjectId: string; afterSaleCaseId?: string };
@@ -255,7 +258,8 @@ function parseBrainV2Policy(value: unknown): BrainV2Policy | null {
   if (!configFields(value, [
     'actorId', 'inquiryIds', 'inquiryExecute', 'orderIds', 'orderExecute', 'purchaseExecute',
     'fulfillmentExecute', 'financeExecute', 'afterSaleExecute', 'afterSaleCaseIds',
-    'supplierContactIds', 'supplierCreate', 'userIds', 'userReview', 'userFreeze', 'approval',
+    'supplierContactIds', 'supplierCreate', 'supplierExecute',
+    'userIds', 'userReview', 'userFreeze', 'organizationReview', 'researchGroupReview', 'approval',
   ]) || !isMonitorId(value.actorId)) return null;
   if (value.inquiryExecute !== undefined && typeof value.inquiryExecute !== 'boolean') return null;
   if (value.orderExecute !== undefined && typeof value.orderExecute !== 'boolean') return null;
@@ -264,8 +268,11 @@ function parseBrainV2Policy(value: unknown): BrainV2Policy | null {
   if (value.financeExecute !== undefined && typeof value.financeExecute !== 'boolean') return null;
   if (value.afterSaleExecute !== undefined && typeof value.afterSaleExecute !== 'boolean') return null;
   if (value.supplierCreate !== undefined && typeof value.supplierCreate !== 'boolean') return null;
+  if (value.supplierExecute !== undefined && typeof value.supplierExecute !== 'boolean') return null;
   if (value.userReview !== undefined && typeof value.userReview !== 'boolean') return null;
   if (value.userFreeze !== undefined && typeof value.userFreeze !== 'boolean') return null;
+  if (value.organizationReview !== undefined && typeof value.organizationReview !== 'boolean') return null;
+  if (value.researchGroupReview !== undefined && typeof value.researchGroupReview !== 'boolean') return null;
   const policy: BrainV2Policy = {
     actorId: value.actorId,
     inquiryExecute: value.inquiryExecute,
@@ -275,8 +282,11 @@ function parseBrainV2Policy(value: unknown): BrainV2Policy | null {
     financeExecute: value.financeExecute,
     afterSaleExecute: value.afterSaleExecute,
     supplierCreate: value.supplierCreate,
+    supplierExecute: value.supplierExecute,
     userReview: value.userReview,
     userFreeze: value.userFreeze,
+    organizationReview: value.organizationReview,
+    researchGroupReview: value.researchGroupReview,
   };
   for (const field of ['inquiryIds', 'orderIds', 'afterSaleCaseIds', 'supplierContactIds', 'userIds'] as const) {
     if (value[field] === undefined) continue;
@@ -299,9 +309,12 @@ function parseBrainV2Policy(value: unknown): BrainV2Policy | null {
     || policy.afterSaleCaseIds
     || policy.supplierContactIds
     || policy.supplierCreate
+    || policy.supplierExecute
     || policy.userIds
     || policy.userReview
     || policy.userFreeze
+    || policy.organizationReview
+    || policy.researchGroupReview
     ? policy
     : null;
 }
@@ -444,8 +457,12 @@ function parseHarnessToolsConfig(raw: unknown): HarnessToolsConfig | null {
   const writeRegions = new Map<string, MonitorRegion>();
   const inquiryWriteRegions = new Set<MonitorRegion>();
   const orderWriteRegions = new Set<MonitorRegion>();
+  const supplierWriteRegions = new Set<MonitorRegion>();
+  const customerAdminWriteRegions = new Set<MonitorRegion>();
   let hasDynamicInquiryWrites = false;
   let hasDynamicOrderWrites = false;
+  let hasDynamicSupplierWrites = false;
+  let hasDynamicCustomerAdminWrites = false;
   for (const { brainWrite, brainV2, allowedRegions } of clients) {
     if ((!brainWrite && !brainV2) || !allowedRegions) continue;
     const region = allowedRegions[0];
@@ -454,6 +471,7 @@ function parseHarnessToolsConfig(raw: unknown): HarnessToolsConfig | null {
       orderIds: brainWrite?.orderIds ?? brainV2?.orderIds,
       afterSaleCaseIds: brainWrite?.afterSaleCaseIds ?? brainV2?.afterSaleCaseIds,
       supplierContactIds: brainV2?.supplierContactIds,
+      userIds: brainV2?.userIds,
     };
     const dynamicInquiry = brainV2?.inquiryExecute === true;
     const dynamicOrder = brainV2?.orderExecute === true
@@ -461,10 +479,19 @@ function parseHarnessToolsConfig(raw: unknown): HarnessToolsConfig | null {
       || brainV2?.fulfillmentExecute === true
       || brainV2?.financeExecute === true
       || brainV2?.afterSaleExecute === true;
+    const dynamicSupplier = brainV2?.supplierExecute === true || brainV2?.supplierCreate === true;
+    const dynamicCustomerAdmin = brainV2?.organizationReview === true
+      || brainV2?.researchGroupReview === true
+      || brainV2?.userReview === true
+      || brainV2?.userFreeze === true;
     if (dynamicInquiry || allowlists.inquiryIds?.length) inquiryWriteRegions.add(region);
     if (dynamicOrder || allowlists.orderIds?.length || allowlists.afterSaleCaseIds?.length) orderWriteRegions.add(region);
+    if (dynamicSupplier || allowlists.supplierContactIds?.length) supplierWriteRegions.add(region);
+    if (dynamicCustomerAdmin || allowlists.userIds?.length) customerAdminWriteRegions.add(region);
     hasDynamicInquiryWrites ||= dynamicInquiry;
     hasDynamicOrderWrites ||= dynamicOrder;
+    hasDynamicSupplierWrites ||= dynamicSupplier;
+    hasDynamicCustomerAdminWrites ||= dynamicCustomerAdmin;
 
     for (const [field, ids] of Object.entries(allowlists)) {
       for (const id of ids ?? []) {
@@ -477,7 +504,9 @@ function parseHarnessToolsConfig(raw: unknown): HarnessToolsConfig | null {
   }
   // A dynamic flag covers every target in its domain, so all writers in that domain must share one region.
   if ((hasDynamicInquiryWrites && inquiryWriteRegions.size > 1)
-    || (hasDynamicOrderWrites && orderWriteRegions.size > 1)) return null;
+    || (hasDynamicOrderWrites && orderWriteRegions.size > 1)
+    || (hasDynamicSupplierWrites && supplierWriteRegions.size > 1)
+    || (hasDynamicCustomerAdminWrites && customerAdminWriteRegions.size > 1)) return null;
   return {
     enabled: obj.enabled,
     environment: obj.environment,
