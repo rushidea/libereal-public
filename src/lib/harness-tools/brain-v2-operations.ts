@@ -1,7 +1,7 @@
 import { Prisma } from '@prisma/client';
 import { z } from 'zod';
 import { prisma } from '@/lib/prisma';
-import { brainV2UserVersion } from './brain-v2-read';
+import { brainV2OrganizationVersion, brainV2ResearchGroupVersion, brainV2UserVersion } from './brain-v2-read';
 import { brainV2Privacy } from './brain-v2-redaction';
 import { brainV2Pagination } from './brain-v2-route';
 import {
@@ -48,7 +48,7 @@ async function taskSubjects(tx: Prisma.TransactionClient, ids: string[]) {
 export function readBrainV2Operations(input: z.infer<typeof brainV2OperationsQuery>) {
   const page = ledgerTake(input);
   return prisma.$transaction(async tx => {
-    const [counts, tasks, exceptionCount, exceptions, saleCount, sales, userCount, users, groupCount, groups, orgCount] = await Promise.all([
+    const [counts, tasks, exceptionCount, exceptions, saleCount, sales, userCount, users, groupCount, groups, orgCount, organizations] = await Promise.all([
       tx.backgroundTask.groupBy({ by: ['status'], where: { status: { in: ledgerTaskStatuses } }, _count: { _all: true } }),
       tx.backgroundTask.findMany({ ...page, where: { status: { in: ledgerTaskStatuses } },
         orderBy: [{ updatedAt: 'desc' }, { id: 'asc' }], select: { id: true, type: true, status: true, runAt: true, updatedAt: true } }),
@@ -63,14 +63,28 @@ export function readBrainV2Operations(input: z.infer<typeof brainV2OperationsQue
           events: { orderBy: [...ledgerRecent], take: 1, select: { createdAt: true } } } }),
       tx.user.count({ where: pendingUser }),
       tx.user.findMany({ ...page, where: pendingUser, orderBy: [...ledgerRecent],
-        select: { id: true, role: true, email: true, name: true, institution: true, institutionName: true,
+        select: { id: true, role: true, email: true, name: true, phone: true, identity: true,
+          institution: true, department: true, institutionType: true, institutionName: true,
+          institutionUnit: true, institutionFacility: true, piLab: true, affiliatedLab: true,
+          advisorName: true, advisorPhone: true,
           approvalStatus: true, registrationStage: true, isFrozen: true, isBlacklisted: true, deactivatedAt: true,
           createdAt: true, updatedAt: true, researchGroupMembership: { select: { group: { select: { name: true } } } } } }),
       tx.researchGroup.count({ where: pendingGroup }),
       tx.researchGroup.findMany({ ...page, where: pendingGroup, orderBy: [...ledgerRecent],
-        select: { id: true, name: true, createdAt: true, _count: { select: { members: true } },
-          members: { orderBy: { userId: 'asc' }, take: 1, select: { user: { select: { institution: true, institutionName: true } } } } } }),
+        select: { id: true, name: true, status: true, locked: true, createdAt: true, updatedAt: true,
+          _count: { select: { members: true } },
+          members: {
+            orderBy: [{ role: 'desc' }, { userId: 'asc' }],
+            take: 1,
+            select: {
+              userId: true,
+              user: { select: { email: true, name: true, institution: true, institutionName: true } },
+            },
+          } } }),
       tx.organization.count({ where: { status: { in: ['pending', 'pending_reapproval'] } } }),
+      tx.organization.findMany({ ...page, where: { status: { in: ['pending', 'pending_reapproval'] } }, orderBy: [...ledgerRecent],
+        select: { id: true, name: true, pendingName: true, status: true, ownerUserId: true, createdAt: true, updatedAt: true,
+          owner: { select: { email: true, name: true } } } }),
     ]);
     const subjects = await taskSubjects(tx, tasks.map(task => task.id));
     return {
@@ -109,8 +123,30 @@ export function readBrainV2Operations(input: z.infer<typeof brainV2OperationsQue
         registrationStage: row.registrationStage, createdAt: row.createdAt, expectedVersion: brainV2UserVersion(row),
       })), input),
       pendingGroups: ledgerPage(groups.map(row => ({
-        id: row.id, name: row.name, institution: row.members[0]?.user.institutionName || row.members[0]?.user.institution || '',
-        memberCount: row._count.members, createdAt: row.createdAt,
+        id: row.id,
+        name: row.name,
+        status: row.status,
+        locked: row.locked,
+        institution: row.members[0]?.user.institutionName || row.members[0]?.user.institution || '',
+        ownerUserId: row.members[0]?.userId ?? null,
+        ownerEmailDomain: /@([a-z0-9.-]+)$/i.exec(row.members[0]?.user.email ?? '')?.[1].toLowerCase() ?? null,
+        ownerName: row.members[0]?.user.name ?? null,
+        memberCount: row._count.members,
+        createdAt: row.createdAt,
+        updatedAt: row.updatedAt,
+        expectedVersion: brainV2ResearchGroupVersion(row),
+      })), input),
+      pendingOrganizations: ledgerPage(organizations.map(row => ({
+        id: row.id,
+        name: row.name,
+        pendingName: row.pendingName,
+        status: row.status,
+        ownerUserId: row.ownerUserId,
+        ownerEmailDomain: /@([a-z0-9.-]+)$/i.exec(row.owner?.email ?? '')?.[1].toLowerCase() ?? null,
+        ownerName: row.owner?.name ?? null,
+        createdAt: row.createdAt,
+        updatedAt: row.updatedAt,
+        expectedVersion: brainV2OrganizationVersion(row),
       })), input),
     };
   }, { timeout: 15_000 });

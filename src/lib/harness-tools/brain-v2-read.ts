@@ -1,6 +1,7 @@
 import type { Prisma } from '@prisma/client';
 import { z } from 'zod';
 import { formatOrderPaymentMethod, isPostDeliveryPaymentMethod, normalizeOrderPaymentMethod } from '@/data/payment-methods';
+import { loadAvailableSupplierBrandKeys } from '@/lib/admin-suppliers';
 import { listLetterContacts, type LetterContact } from '@/lib/business-letter-contacts';
 import { brandMatchKey, formatBrandDiscountKey } from '@/lib/discount-brand-catalog';
 import { orderItemView } from '@/lib/commerce-records';
@@ -217,6 +218,92 @@ export function brainV2ContactVersion(contact?: Pick<LetterContact, 'id' | 'revi
   return pricingContentHash({ subject: 'supplier_contact', id: contact?.id ?? null, revision: contact?.revision ?? 0 });
 }
 
+export function brainV2SupplierProfileVersion(
+  supplier: {
+    id: string; name: string; code: string | null; supplierType: string; status: string;
+    region: string | null; websiteUrl: string | null; paymentTerms: string | null; notes: string | null; updatedAt: Date;
+  } | null,
+  agreements: ReadonlyArray<{
+    id: string; brandKey: string; isPrimary: boolean; priorityOrder: number; status: string;
+    supplyScope: string; scopeNote: string | null; regularCostDiscountRate: number | null;
+    costTaxBasis: string; costVatRate: number | null; catalogVersion: string | null; catalogUrl: string | null;
+    validFrom: Date | null; validUntil: Date | null; leadTimeNote: string | null; paymentTerms: string | null;
+    notes: string | null; updatedAt: Date;
+  }> = [],
+  contacts: ReadonlyArray<Pick<LetterContact, 'id' | 'revision'>> = [],
+) {
+  if (!supplier) return pricingContentHash({ subject: 'supplier_profile', id: null });
+  return pricingContentHash({
+    subject: 'supplier_profile',
+    id: supplier.id,
+    name: supplier.name,
+    code: supplier.code,
+    supplierType: supplier.supplierType,
+    status: supplier.status,
+    region: supplier.region,
+    websiteUrl: supplier.websiteUrl,
+    paymentTerms: supplier.paymentTerms,
+    notes: supplier.notes,
+    updatedAt: supplier.updatedAt.toISOString(),
+    agreements: [...agreements]
+      .sort((a, b) => a.brandKey.localeCompare(b.brandKey, 'en') || a.id.localeCompare(b.id))
+      .map(a => ({
+        id: a.id, brandKey: a.brandKey, isPrimary: a.isPrimary, priorityOrder: a.priorityOrder, status: a.status,
+        supplyScope: a.supplyScope, scopeNote: a.scopeNote, regularCostDiscountRate: a.regularCostDiscountRate,
+        costTaxBasis: a.costTaxBasis, costVatRate: a.costVatRate, catalogVersion: a.catalogVersion, catalogUrl: a.catalogUrl,
+        validFrom: a.validFrom?.toISOString() ?? null, validUntil: a.validUntil?.toISOString() ?? null,
+        leadTimeNote: a.leadTimeNote, paymentTerms: a.paymentTerms, notes: a.notes, updatedAt: a.updatedAt.toISOString(),
+      })),
+    contacts: [...contacts]
+      .sort((a, b) => a.id.localeCompare(b.id))
+      .map(c => ({ id: c.id, revision: c.revision })),
+  });
+}
+
+export function brainV2OrderInvoiceVersion(order: {
+  id: string; status: string; archivedAt: Date | null; paymentMethod: string | null;
+  invoiceTitle: string | null; invoiceTaxId: string | null;
+}) {
+  return pricingContentHash({
+    subject: 'order_invoice',
+    id: order.id,
+    status: order.status,
+    archivedAt: order.archivedAt?.toISOString() ?? null,
+    paymentMethod: order.paymentMethod,
+    invoiceTitle: order.invoiceTitle,
+    invoiceTaxId: order.invoiceTaxId,
+  });
+}
+
+export function brainV2OrganizationVersion(org: {
+  id: string; name: string; pendingName: string | null; status: string; ownerUserId: string; updatedAt: Date;
+}) {
+  return pricingContentHash({
+    subject: 'organization',
+    id: org.id,
+    name: org.name,
+    pendingName: org.pendingName,
+    status: org.status,
+    ownerUserId: org.ownerUserId,
+    updatedAt: org.updatedAt.toISOString(),
+  });
+}
+
+export function brainV2ResearchGroupVersion(
+  group: { id: string; name: string; status: string; locked: boolean; updatedAt: Date } | null,
+  fallbackId?: string,
+) {
+  if (!group) return pricingContentHash({ subject: 'research_group', id: fallbackId ?? null, status: 'discarded' });
+  return pricingContentHash({
+    subject: 'research_group',
+    id: group.id,
+    name: group.name,
+    status: group.status,
+    locked: group.locked,
+    updatedAt: group.updatedAt.toISOString(),
+  });
+}
+
 function contactResult(contact: LetterContact, supplyMeta?: BrainV2SupplyMeta) {
   return {
     ...contact,
@@ -349,12 +436,102 @@ async function brandsByFilter(tx: Db, filter: { brandId?: string; brand?: string
 export function readBrainV2Suppliers(input: z.infer<typeof brainV2SuppliersQuery>) {
   return prisma.$transaction(async tx => {
     const brandIds = await brandsByFilter(tx, input);
-    const { contacts, hasMore } = await listLetterContacts(input.q, { page: input.page, limit: input.limit, brandIds, company: input.company }, tx);
-    const enriched = await attachSupplyMetaAndSort(tx, contacts, input.brand ?? null);
+    const qTerm = input.q?.trim() ?? '';
+    const companyTerm = input.company?.trim() ?? '';
+    const brandTerm = input.brand?.trim() ?? '';
+    let brandIdNames: string[] = [];
+    if (input.brandId) {
+      const targetBrand = await tx.brand.findUnique({ where: { id: input.brandId }, select: { name: true } });
+      brandIdNames = targetBrand ? [targetBrand.name] : ['__no_such_brand__'];
+    }
+    const supplierAnd: Prisma.SupplierWhereInput[] = [];
+    if (qTerm) {
+      supplierAnd.push({
+        OR: [
+          { name: { contains: qTerm } },
+          { code: { contains: qTerm } },
+          { region: { contains: qTerm } },
+        ],
+      });
+    }
+    if (companyTerm) {
+      supplierAnd.push({ name: { contains: companyTerm } });
+    }
+    if (brandTerm) {
+      supplierAnd.push({ brandAgreements: { some: { brandKey: { contains: brandTerm } } } });
+    }
+    if (brandIdNames.length > 0) {
+      supplierAnd.push({
+        brandAgreements: {
+          some: {
+            OR: brandIdNames.flatMap(name => [
+              { brandKey: name },
+              { brandKey: { startsWith: `${name} > ` } },
+            ]),
+          },
+        },
+      });
+    }
+    const supplierWhere: Prisma.SupplierWhereInput = supplierAnd.length > 0 ? { AND: supplierAnd } : {};
+    const [contactPage, supplierRows, brandCatalog] = await Promise.all([
+      listLetterContacts(input.q, { page: input.page, limit: input.limit, brandIds, company: input.company }, tx),
+      tx.supplier.findMany({
+        where: supplierWhere,
+        skip: (input.page - 1) * input.limit,
+        take: input.limit + 1,
+        orderBy: [{ name: 'asc' }, { id: 'asc' }],
+        include: { brandAgreements: { orderBy: [{ priorityOrder: 'asc' }, { brandKey: 'asc' }] } },
+      }),
+      loadAvailableSupplierBrandKeys(tx),
+    ]);
+    const hasMoreSuppliers = supplierRows.length > input.limit;
+    const pagedSuppliers = supplierRows.slice(0, input.limit);
+    const linkedContactsBySupplier = new Map<string, LetterContact[]>();
+    if (pagedSuppliers.length > 0) {
+      await Promise.all(pagedSuppliers.map(async s => {
+        const res = await listLetterContacts('', { supplierId: s.id, limit: 50 }, tx);
+        linkedContactsBySupplier.set(s.id, res.contacts);
+      }));
+    }
+    const enriched = await attachSupplyMetaAndSort(tx, contactPage.contacts, input.brand ?? null);
+    // Do NOT emit paymentTerms, regularCostDiscountRate, costTaxBasis, costVatRate, scopeNote, or notes
+    // in Harness read responses: they are RBAC-gated and deterministically trip Privacy Gateway requiresOffline().
+    const serializedSuppliers = pagedSuppliers.map(s => {
+      const contacts = linkedContactsBySupplier.get(s.id) ?? [];
+      return {
+        id: s.id,
+        name: s.name,
+        code: s.code,
+        supplierType: s.supplierType,
+        status: s.status,
+        region: s.region,
+        websiteUrl: s.websiteUrl,
+        createdAt: s.createdAt.toISOString(),
+        updatedAt: s.updatedAt.toISOString(),
+        agreements: s.brandAgreements.map(a => ({
+          id: a.id,
+          brandKey: a.brandKey,
+          isPrimary: a.isPrimary,
+          priorityOrder: a.priorityOrder,
+          status: a.status,
+          supplyScope: a.supplyScope,
+          catalogVersion: a.catalogVersion,
+          catalogUrl: a.catalogUrl,
+          validFrom: a.validFrom?.toISOString() ?? null,
+          validUntil: a.validUntil?.toISOString() ?? null,
+          leadTimeNote: a.leadTimeNote,
+        })),
+        contacts: contacts.map(c => contactResult(c)),
+        expectedVersion: brainV2SupplierProfileVersion(s, s.brandAgreements, contacts),
+      };
+    });
     return {
       ...brainV2Privacy('business_sensitive', 'supplier_contact'),
       createExpectedVersion: brainV2ContactVersion(),
-      contacts: { page: input.page, limit: input.limit, rows: enriched, hasMore },
+      createSupplierExpectedVersion: brainV2SupplierProfileVersion(null),
+      availableBrandKeys: brandCatalog.brandKeys,
+      contacts: { page: input.page, limit: input.limit, rows: enriched, hasMore: contactPage.hasMore },
+      suppliers: { page: input.page, limit: input.limit, rows: serializedSuppliers, hasMore: hasMoreSuppliers },
     };
   });
 }
@@ -520,7 +697,10 @@ export function readBrainV2Inquiry(id: string, page: Page) {
       pricing: { subtotal: preview.data.pricedSubtotal, missingReasons: resultPage(preview.data.missingInfo, page, false),
         lineReview: { errors: resultPage(preview.data.lineReview.errors, page, false), warnings: resultPage(preview.data.lineReview.warnings, page, false) },
         catalogRepricingDraft: preview.data.catalogRepricingDraft },
-      availableActions: [{ action: 'inquiry.publish_quote', enabled: preview.data.readyToDraft && !preview.data.lineReview.warnings.length, expectedVersion }],
+      availableActions: [
+        { action: 'inquiry.publish_quote', enabled: preview.data.readyToDraft && !preview.data.lineReview.warnings.length, expectedVersion },
+        { action: 'inquiry.record_supplier_quote', enabled: !inquiry.archivedAt && inquiry.status !== 'declined' && supplierReview.some(entry => !entry.error), expectedVersion },
+      ],
     };
   }, { timeout: 15_000 });
 }
@@ -993,10 +1173,12 @@ export function readBrainV2Order(id: string, page: Page) {
       && !order.archivedAt
       && ['confirmed', 'partially_shipped'].includes(order.status)
       && purchase.lines.some(line => line.canCreatePurchaseWithAdminApproval);
+    const invoiceExpectedVersion = brainV2OrderInvoiceVersion(order);
     return {
       ...brainV2Privacy('business_sensitive', 'customer_contact', 'customer_institution', 'commercial_pricing', 'inventory',
         'order_payment', 'procurement', 'supplier_contact', 'supplier_quote', 'fulfillment', 'finance', 'after_sales'),
       order: base, recipient, expectedVersion: acceptance.expectedVersion,
+      invoiceExpectedVersion,
       fulfillmentWarehouseVersion,
       financeExpectedVersion,
       lines: resultPage(purchase.lines, page, false),
@@ -1123,6 +1305,13 @@ export function readBrainV2Order(id: string, page: Page) {
           enabled: !order.archivedAt && order.status === 'pending',
           expectedVersion: acceptance.expectedVersion,
         },
+        {
+          action: 'order.update_invoice_profile',
+          enabled: !order.archivedAt
+            && !['completed', 'cancelled', 'closed'].includes(order.status)
+            && normalizeOrderPaymentMethod(order.paymentMethod) === 'bank_transfer',
+          expectedVersion: invoiceExpectedVersion,
+        },
       ],
     };
   }, { timeout: 15_000 });
@@ -1138,6 +1327,7 @@ export const brainV2UserSelect = {
   institution: true, department: true, institutionType: true, institutionName: true,
   institutionUnit: true, institutionFacility: true, school: true, college: true,
   major: true, building: true, piLab: true, affiliatedLab: true,
+  advisorName: true, advisorPhone: true,
   approvalStatus: true, isNewUser: true, isFrozen: true, isBlacklisted: true,
   registrationStage: true, profileCompletedAt: true,
   deactivatedAt: true, deactivatedReason: true,
@@ -1158,6 +1348,8 @@ type BrainUserRow = Prisma.UserGetPayload<{ select: typeof brainV2UserSelect }>;
 export function brainV2UserVersion(user: Pick<
   BrainUserRow,
   'id' | 'role' | 'email' | 'approvalStatus' | 'registrationStage' | 'isFrozen' | 'isBlacklisted' | 'deactivatedAt' | 'updatedAt'
+    | 'name' | 'phone' | 'identity' | 'institution' | 'department' | 'institutionType' | 'institutionName'
+    | 'institutionUnit' | 'institutionFacility' | 'piLab' | 'affiliatedLab' | 'advisorName' | 'advisorPhone'
 >) {
   return pricingContentHash({
     subject: 'user',
@@ -1170,6 +1362,19 @@ export function brainV2UserVersion(user: Pick<
     isBlacklisted: user.isBlacklisted,
     deactivatedAt: user.deactivatedAt?.toISOString() ?? null,
     updatedAt: user.updatedAt.toISOString(),
+    name: user.name,
+    phone: user.phone,
+    identity: user.identity,
+    institution: user.institution,
+    department: user.department,
+    institutionType: user.institutionType,
+    institutionName: user.institutionName,
+    institutionUnit: user.institutionUnit,
+    institutionFacility: user.institutionFacility,
+    piLab: user.piLab,
+    affiliatedLab: user.affiliatedLab,
+    advisorName: user.advisorName,
+    advisorPhone: user.advisorPhone,
   });
 }
 
@@ -1199,6 +1404,7 @@ function userReviewState(user: Pick<
       { action: 'user.approve', enabled: canApprove, expectedVersion, blockers: user.registrationStage === 'email_verified' ? ['PROFILE_INCOMPLETE_APPROVAL_BLOCKED'] : blockers },
       { action: 'user.reject', enabled: canReject, expectedVersion, blockers: isEditableCustomer && !user.deactivatedAt ? [] : blockers },
       { action: 'user.set_freeze', enabled: canFreeze, expectedVersion, targetFrozen: !user.isFrozen, blockers: isEditableCustomer && !user.deactivatedAt ? [] : blockers },
+      { action: 'user.update_profile', enabled: isEditableCustomer && !user.deactivatedAt, expectedVersion, blockers: isEditableCustomer && !user.deactivatedAt ? [] : blockers },
     ],
   };
 }
@@ -1315,7 +1521,7 @@ export function readBrainV2UserDetail(id: string, page: Page) {
       tx.inquiry.count({ where: { userId: id } }),
       tx.order.count({ where: { customerId: id } }),
       tx.inquiry.findMany({ ...take(page), where: { userId: id }, orderBy: [...recent], select: { id: true, status: true, createdAt: true } }),
-      tx.order.findMany({ ...take(page), where: { customerId: id }, orderBy: [...recent], select: { id: true, status: true, total: true, createdAt: true, paidAt: true } }),
+      tx.order.findMany({ ...take(page), where: { customerId: id }, orderBy: [...recent], select: { id: true, status: true, total: true, invoiceTitle: true, invoiceTaxId: true, createdAt: true, paidAt: true } }),
       tx.accountReceivable.findMany({
         ...take(page),
         where: { userId: id, status: { in: ['open', 'overdue'] } },

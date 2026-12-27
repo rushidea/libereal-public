@@ -2,10 +2,13 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { requireAdmin } from '@/lib/session';
 import { writeAuditLog } from '@/lib/audit';
-import { prepareSupplierQuoteReview, recordSupplierQuoteReply, supplierQuoteErrorMessage, supplierQuoteReviewView } from '@/lib/supplier-quote-review';
-import type { Prisma } from '@prisma/client';
-import { prepareInitialSupplierQuoteDraft, repriceQuotesAfterCatalogChange } from '@/lib/quote-catalog-repricing';
-import { pricingContentHash } from '@/lib/pricing-adjustment-approval';
+import {
+  continueOriginalQuoteForSupplierReview,
+  prepareSupplierQuoteReview,
+  recordSupplierQuoteReply,
+  supplierQuoteErrorMessage,
+  supplierQuoteReviewView,
+} from '@/lib/supplier-quote-review';
 import { jsonObject } from '@/lib/order-catalog-repricing';
 import { supplierMailHeadersForReview } from '@/lib/supplier-mail-headers';
 
@@ -15,27 +18,7 @@ async function entriesForInquiry(inquiryId: string) {
     ? { ...entry, ...await supplierMailHeadersForReview(inquiryId, entry.reviewId, entry.requestHash) } : entry));
 }
 
-async function continueOriginalQuote(tx: Prisma.TransactionClient, inquiryId: string, reviewId: string, actor: { id: string; email: string }) {
-  const task = await tx.backgroundTask.findUniqueOrThrow({ where: { id: reviewId } });
-  const request = jsonObject(task.payload);
-  const scope = request.scope as { inquiryItemId: string; quantity: number; productId: string; variantId?: string | null; catalogNumber: string; brand: string };
-  const latest = await tx.quote.findFirst({ where: { inquiryId }, orderBy: { version: 'desc' } });
-  if (!latest && task.status === 'succeeded') {
-    const draft = await prepareInitialSupplierQuoteDraft(tx, { inquiryId, supplierReviewId: reviewId,
-      approvalHash: request.requestHash as string, actor });
-    return draft && 'status' in draft ? draft : draft ? [draft] : null;
-  }
-  if (!latest || !['draft', 'sent', 'accepted', 'expired'].includes(latest.status)) return null;
-  const orders = await tx.order.findMany({ where: { inquiryId, archivedAt: null, status: { in: ['pending', 'unpaid'] } }, select: { id: true } });
-  return repriceQuotesAfterCatalogChange(tx, {
-    impact: { quoteIds: [latest.id], pendingOrderIds: orders.map(order => order.id), contents: [] },
-    changes: [{ productId: scope.productId, variantId: scope.variantId, catalogNumber: scope.catalogNumber, brand: scope.brand }],
-    // This is a source-bound quote review, not a new foundation-data approval.
-    approvalHash: request.requestHash as string, supplierReviewId: reviewId,
-    ...(request.quantityChange ? { quantityChange: { inquiryItemId: scope.inquiryItemId, quantity: scope.quantity } } : {}),
-    operationKey: pricingContentHash({ kind: 'supplier_quote_review', reviewId, status: task.status, previousQuoteId: latest.id }), actor,
-  });
-}
+const continueOriginalQuote = continueOriginalQuoteForSupplierReview;
 
 export async function GET(_request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const actor = await requireAdmin('inquiries.write');
