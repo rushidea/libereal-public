@@ -9,6 +9,7 @@ import { useCart } from '@/context/CartContext';
 import { useToast } from '@/context/ToastContext';
 import type { SceneCampaignBanner } from '@/data/scene-campaign-banners';
 import { uiSurfaces } from '@/lib/ui-surfaces';
+import { getProductDetailHref } from '@/lib/product-href';
 import type { Product, ProductVariant } from '@/types/Product';
 
 type SceneCoreMerchandisingProps = {
@@ -401,7 +402,7 @@ export default function SceneCoreMerchandising({
                           ) : null}
                         </p>
                         <Link
-                          href={`/products/${encodeURIComponent(product.id)}`}
+                          href={product.catalogNumber && product.brand ? getProductDetailHref(product.catalogNumber, product.brand) : `/products/${encodeURIComponent(product.id)}`}
                           className={`line-clamp-2 text-[length:var(--type-card-title-compact)] font-medium leading-[var(--type-leading-card-title)] transition-colors hover:text-[var(--brand-color-text-interactive)] ${uiSurfaces.titleText} ${uiSurfaces.focusRing}`}
                         >
                           {product.name}
@@ -411,7 +412,7 @@ export default function SceneCoreMerchandising({
                         </p>
                       </div>
                       <Link
-                        href={`/products/${encodeURIComponent(product.id)}`}
+                        href={product.catalogNumber && product.brand ? getProductDetailHref(product.catalogNumber, product.brand) : `/products/${encodeURIComponent(product.id)}`}
                         aria-label={product.name}
                         className={`flex min-w-0 items-center ${uiSurfaces.focusRing}`}
                       >

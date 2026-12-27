@@ -202,4 +202,96 @@ describe('CartPlanC zero-latency local evaluation UI', () => {
     await waitFor(() => expect(within(orderPanel).getByText('¥350.00')).toBeInTheDocument());
     expect(getCartItemKey(mainItem)).toContain('planc:pc-main');
   });
+
+  it('uses canonical catalog+brand links for prod: IDs and warns + blocks checkout when qty exceeds live stockQuantity', async () => {
+    const colonItem: ProductCartItem = {
+      product: {
+        id: 'prod:a9c08c7b7b7fb076f145',
+        catalogNumber: '900-K213K',
+        brand: 'Thermo Fisher',
+        name: 'Human CTACK ELISA Kit',
+        inStock: true,
+        displayPrice: { salePrice: 4269.95, hasPrice: true, isPromo: false, showGuestDiscount: false },
+      },
+      quantity: 1,
+    };
+    const lowStockItem: ProductCartItem = {
+      product: {
+        id: 'cmr3iyvyj05a1jteqgmjkci63',
+        catalogNumber: 'BL547B',
+        brand: 'Biosharp',
+        name: '2xTaq Master Mix',
+        inStock: true,
+        displayPrice: { salePrice: 23.4, hasPrice: true, isPromo: false, showGuestDiscount: false },
+      },
+      quantity: 5,
+    };
+    localStorage.setItem('libereal_guest_cart_v2', JSON.stringify([colonItem, lowStockItem]));
+
+    const fetchMock = vi.fn(async (url: RequestInfo | URL, init?: RequestInit) => {
+      if (String(url) !== '/api/promotions/cart-rules') {
+        throw new Error(`Unexpected fetch to ${String(url)}`);
+      }
+      const body = JSON.parse(String(init?.body ?? '{}')) as { items: Array<{ productId?: string }> };
+      const pack: CartRulePack = {
+        fetchedAt: new Date().toISOString(),
+        skus: body.items.map((entry, inputIndex) => {
+          if (entry.productId === colonItem.product.id) {
+            return {
+              inputIndex,
+              skuKey: JSON.stringify([colonItem.product.id, null]),
+              productId: colonItem.product.id,
+              variantId: null,
+              catalogNumber: '900-K213K',
+              brand: 'Thermo Fisher',
+              pricingStatus: 'priced' as const,
+              publicUnitPriceCents: 426995,
+              catalogReferenceCents: 540500,
+              inStock: true,
+              stockQuantity: -1,
+            };
+          }
+          return {
+            inputIndex,
+            skuKey: JSON.stringify([lowStockItem.product.id, null]),
+            productId: lowStockItem.product.id,
+            variantId: null,
+            catalogNumber: 'BL547B',
+            brand: 'Biosharp',
+            pricingStatus: 'priced' as const,
+            publicUnitPriceCents: 2340,
+            catalogReferenceCents: 4500,
+            inStock: true,
+            stockQuantity: 4,
+          };
+        }),
+        campaigns: [],
+      };
+      return new Response(JSON.stringify(pack), { status: 200 });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    render(<CartProvider><CartPage /></CartProvider>);
+
+    const kitLink = await screen.findByRole('link', { name: 'Human CTACK ELISA Kit' });
+    expect(kitLink).toHaveAttribute('href', '/products/900-K213K?brand=Thermo%20Fisher');
+
+    await waitFor(() => {
+      expect(screen.getByText('库存仅剩 4（已选 5）')).toBeInTheDocument();
+    });
+    const orderPanel = screen.getByRole('region', { name: '订单操作' });
+    expect(within(orderPanel).getByRole('alert')).toHaveTextContent('BL547B（库存仅剩 4，当前已选 5）');
+    expect(within(orderPanel).getByRole('button', { name: '去结算' })).toBeDisabled();
+
+    // Decrement BL547B from 5 -> 4: warning clears and 去结算 re-enables immediately with 0 extra fetches.
+    const decButtons = screen.getAllByRole('button', { name: '减少数量' });
+    expect(decButtons[1]).toBeEnabled();
+    fireEvent.click(decButtons[1]);
+
+    await waitFor(() => {
+      expect(screen.queryByText(/库存仅剩 4/)).not.toBeInTheDocument();
+      expect(within(orderPanel).getByRole('button', { name: '去结算' })).toBeEnabled();
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
 });

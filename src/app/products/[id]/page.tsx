@@ -20,6 +20,7 @@ import { mergeProductReferenceImages } from '@/lib/product-reference-images';
 import JsonLd from '@/components/JsonLd';
 import { buildBreadcrumbListJsonLd, buildProductJsonLd } from '@/lib/seo/json-ld';
 import { productCanonicalPath } from '@/lib/seo/public-urls';
+import { decodeProductRouteParam } from '@/lib/product-href';
 import { getProductDiscontinuedInfo, type ProductDiscontinuedNotice } from '@/lib/product-discontinued';
 import { noindexFollowRobots, noindexRobots } from '@/lib/seo/robots';
 import { canonicalSiteUrl, toAbsoluteCanonicalUrl } from '@/lib/site-url';
@@ -108,10 +109,11 @@ const productDetailSelect = {
 type ProductDetailRecord = Prisma.ProductGetPayload<{ select: typeof productDetailSelect }>;
 type ProductChoice = Pick<ProductDetailRecord, 'id' | 'brand' | 'catalogNumber' | 'name'>;
 
-async function findProductForDetail(id: string, brand?: string, canViewLoginOnly = false): Promise<{
+async function findProductForDetail(rawId: string, brand?: string, canViewLoginOnly = false): Promise<{
   product: ProductDetailRecord | null;
   choices: ProductChoice[];
 }> {
+  const id = decodeProductRouteParam(rawId);
   const productById = await prisma.product.findUnique({
     where: { id },
     select: productDetailSelect,
@@ -153,14 +155,15 @@ async function findProductForDetail(id: string, brand?: string, canViewLoginOnly
 
 export async function generateMetadata({ params, searchParams }: PageProps): Promise<Metadata> {
   const { id } = await params;
+  const decodedId = decodeProductRouteParam(id);
   const { brand } = await searchParams;
   const canViewLoginOnly = await resolveIsFormalMember();
-  const { product, choices } = await findProductForDetail(id, brand, canViewLoginOnly);
+  const { product, choices } = await findProductForDetail(decodedId, brand, canViewLoginOnly);
 
   if (choices.length > 0) {
     return {
-      title: { absolute: `${id} | 选择品牌` },
-      description: `货号 ${id} 对应多个品牌，请选择品牌后查看产品详情。`,
+      title: { absolute: `${decodedId} | 选择品牌` },
+      description: `货号 ${decodedId} 对应多个品牌，请选择品牌后查看产品详情。`,
       robots: noindexFollowRobots,
     };
   }
@@ -217,22 +220,23 @@ export async function generateMetadata({ params, searchParams }: PageProps): Pro
 
 export default async function ProductDetailPage({ params, searchParams }: PageProps) {
   const { id } = await params;
+  const decodedId = decodeProductRouteParam(id);
   const { brand, app } = await searchParams;
   const canViewLoginOnly = await resolveIsFormalMember();
 
-  const { product, choices } = await findProductForDetail(id, brand, canViewLoginOnly);
+  const { product, choices } = await findProductForDetail(decodedId, brand, canViewLoginOnly);
 
   if (choices.length > 0) {
     return (
       <div className="min-h-screen libereal-service-page flex flex-col">
         <AdaptiveHeader showNav />
         <div className="mx-auto w-full max-w-7xl px-4">
-          <Breadcrumb items={buildProductChoiceBreadcrumbItems(id)} />
+          <Breadcrumb items={buildProductChoiceBreadcrumbItems(decodedId)} />
         </div>
         <div className="flex-1 flex flex-col items-center justify-center px-4">
           <div className={`w-full max-w-md rounded-brand-lg p-6 ${uiSurfaces.panelStrong}`}>
             <h2 className={`mb-2 text-[length:var(--type-section)] font-medium ${uiSurfaces.titleText}`}>请选择品牌</h2>
-            <p className={`mb-5 text-[length:var(--type-body)] ${uiSurfaces.mutedText}`}>货号 {id} 对应多个品牌。</p>
+            <p className={`mb-5 text-[length:var(--type-body)] ${uiSurfaces.mutedText}`}>货号 {decodedId} 对应多个品牌。</p>
             <div className="space-y-2">
               {choices.map((choice) => (
                 <Link

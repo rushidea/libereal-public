@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
+import { decodeProductRouteParam } from '@/lib/product-href';
 import { canReadProductCostPrice } from '@/lib/admin-permissions';
 import { redactProductCostPrice } from '@/lib/product-cost-price';
 import { advanceSearchIndexVersion } from '@/lib/product-search-index-version';
@@ -15,7 +16,8 @@ export async function GET(_request: Request, { params }: RouteContext) {
   if (admin instanceof NextResponse) return admin;
 
   try {
-    const { id } = await params;
+    const { id: rawId } = await params;
+    const id = decodeProductRouteParam(rawId);
     const includeCostPrice = canReadProductCostPrice(await getAdminPermissions(admin));
     const record = await prisma.product.findUnique({
       where: { id },
@@ -56,7 +58,8 @@ async function updateTrash(request: Request, { params }: RouteContext, action: '
     const stepUp = catalogStepUp(request, body);
     const admin = await requireAdmin('products.write', stepUp);
     if (admin instanceof NextResponse) return admin;
-    const { id } = await params;
+    const { id: rawId } = await params;
+    const id = decodeProductRouteParam(rawId);
     const { catalogNumber } = action === 'restore' ? parseCatalogInput(restoreProductInput, body) : {};
     const stepUpFailure = await consumeProductStepUp(admin, stepUp);
     if (stepUpFailure) return stepUpFailure;

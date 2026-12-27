@@ -18,6 +18,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import type { Product } from '@/types/Product';
+import { getProductDetailHref } from '@/lib/product-href';
 import {
   PREP_CATEGORY_LABELS,
   SCENE_PREP_CONFIG_SLUGS,
@@ -526,7 +527,7 @@ export default function ScenePrepListBuilder({ sceneSlug, ui }: ScenePrepListBui
 
                         <div className="min-w-0 flex-1">
                           <Link
-                            href={`/products/${encodeURIComponent(matchedProduct.id)}`}
+                            href={matchedProduct.catalogNumber && matchedProduct.brand ? getProductDetailHref(matchedProduct.catalogNumber, matchedProduct.brand) : `/products/${encodeURIComponent(matchedProduct.id)}`}
                             className={`inline-flex max-w-full flex-wrap items-center gap-x-1.5 text-[length:var(--type-card-meta)] font-medium text-[var(--brand-color-text-interactive)] hover:underline ${sceneSurfaceClasses.focusRing}`}
                           >
                             <span>{matchedProduct.brand}</span>

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { auth } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
+import { decodeProductRouteParam } from '@/lib/product-href';
 
 export async function DELETE(_req: NextRequest, { params }: { params: Promise<{ productId: string }> }) {
   const session = await auth();
@@ -9,7 +10,8 @@ export async function DELETE(_req: NextRequest, { params }: { params: Promise<{ 
   }
 
   try {
-    const { productId } = await params;
+    const { productId: rawProductId } = await params;
+    const productId = decodeProductRouteParam(rawProductId);
     const userId = session.user.id as string;
 
     const result = await prisma.wishlist.deleteMany({

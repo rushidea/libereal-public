@@ -199,6 +199,7 @@ function buildEmptyPreview(retry: () => void, overrides: Partial<LocalCartPrevie
     referenceDiscountCents: 0,
     referenceTotalCents: 0,
     unavailableItems: [],
+    stockIssues: [],
     viewKey: '',
     retry,
     ...overrides,

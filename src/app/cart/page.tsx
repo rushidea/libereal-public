@@ -28,6 +28,13 @@ import { PriceTraceCode } from '@/components/price-trace/PriceTraceCode';
 import { PriceTraceSurface } from '@/components/price-trace/PriceTraceSurface';
 import { formatPoints } from '@/lib/points';
 import { calculateEstimatedRebatePoints } from '@/lib/points-tier-engine';
+import { getProductDetailHref } from '@/lib/product-href';
+
+function cartProductHref(product: ProductCartItem['product']): string {
+  return product.catalogNumber
+    ? getProductDetailHref(product.catalogNumber, product.brand)
+    : `/products/${encodeURIComponent(product.id)}`;
+}
 
 type ClearCartIntent = Pick<ReturnType<typeof useCart>, 'items' | 'promotionViewerKey' | 'promotionQuoteGeneration'>;
 
@@ -195,7 +202,16 @@ export default function CartPage() {
         || CART_ADDON_RULES.some((rule) => rule.id === view.ruleId
           && (rule.sharedQuotaMode === 'selection' || Boolean(rule.addonOptions?.length))))))));
   const hasMisbrandedMain = !promotion.qualifications && hasMisbrandedEligibleAddonMain(toCartLines(pricedItems), promotion.evals);
-  const checkoutDisabled = pricingUnavailable || hasInvalidPromotionQualification || hasMisbrandedMain || unknownItems.length > 0 || approvalPending;
+  const stockIssues = promotion.stockIssues ?? [];
+  const stockIssueByIndex = new Map(stockIssues.map((issue) => [issue.index, issue]));
+  const uniqueStockIssues = [...new Map(
+    stockIssues.map((issue) => [
+      issue.item.product.catalogNumber || issue.item.product.id,
+      issue,
+    ]),
+  ).values()];
+  const hasStockIssues = !pricingUnavailable && uniqueStockIssues.length > 0;
+  const checkoutDisabled = pricingUnavailable || hasInvalidPromotionQualification || hasMisbrandedMain || unknownItems.length > 0 || approvalPending || hasStockIssues;
   const estimatedTotal = displayQuote?.total ?? 0;
   const hasStickyCheckoutBar = pricedItems.length > 0;
   useEffect(() => {
@@ -497,6 +513,9 @@ export default function CartPage() {
                         const { lineDiscount, bands: serverBands, salePrice, lineTotal } = row;
                         const otherQualifications = row.promotions.filter((line) => line.role === 'qualifier' && line.id !== group.id);
                         const estLinePoints = estimateLineGreenPoints(item, lineTotal);
+                        const skuStatus = !pricingUnavailable ? promotion.skuStatuses[sourceIndex] : undefined;
+                        const stockIssue = !pricingUnavailable ? stockIssueByIndex.get(sourceIndex) : undefined;
+                        const liveInStock = skuStatus ? skuStatus.inStock : item.product.inStock;
                         return (
                           <div
                             key={getCartItemKey(item)}
@@ -514,7 +533,7 @@ export default function CartPage() {
 
                             <div className="min-w-0 flex-1 basis-44 space-y-1">
                               <Link
-                                href={`/products/${item.product.id}`}
+                                href={cartProductHref(item.product)}
                                 className={`block break-words text-[length:var(--type-body)] font-medium leading-[var(--type-leading-card-title)] ${uiSurfaces.textInteractiveHover} ${uiSurfaces.titleText}`}
                               >
                                 {item.product.name}
@@ -524,13 +543,24 @@ export default function CartPage() {
                                   {item.product.catalogNumber}{item.product.spec ? ` · ${item.product.spec}` : ''}
                                   <PriceTraceCode itemKey={`cart:${item.product.catalogNumber || item.product.id}`} separator=" ·" />
                                 </span>
-                                <span className={`inline-flex items-center gap-1.5 text-[length:var(--type-card-meta)] ${item.product.inStock === false ? 'text-[var(--brand-color-warning-text)]' : uiSurfaces.textSecondary}`}>
-                                  <span
-                                    aria-hidden="true"
-                                    className={`h-1.5 w-1.5 rounded-full ${item.product.inStock === false ? 'bg-[var(--brand-color-warning-text)]' : 'bg-[var(--brand-color-primary)]'}`}
-                                  />
-                                  <span>{item.product.inStock === false ? '需确认交期' : '现货'}</span>
-                                </span>
+                                {stockIssue ? (
+                                  <span className="inline-flex items-center gap-1.5 text-[length:var(--type-card-meta)] font-medium text-[var(--brand-color-error-text)]">
+                                    <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-[var(--brand-color-error)]" />
+                                    <span>
+                                      {stockIssue.kind === 'out_of_stock'
+                                        ? '当前缺货'
+                                        : `库存仅剩 ${stockIssue.stockQuantity}（已选 ${stockIssue.requestedQuantity}）`}
+                                    </span>
+                                  </span>
+                                ) : (
+                                  <span className={`inline-flex items-center gap-1.5 text-[length:var(--type-card-meta)] ${liveInStock === false ? 'text-[var(--brand-color-warning-text)]' : uiSurfaces.textSecondary}`}>
+                                    <span
+                                      aria-hidden="true"
+                                      className={`h-1.5 w-1.5 rounded-full ${liveInStock === false ? 'bg-[var(--brand-color-warning-text)]' : 'bg-[var(--brand-color-primary)]'}`}
+                                    />
+                                    <span>{liveInStock === false ? '需确认交期' : '现货'}</span>
+                                  </span>
+                                )}
                               </div>
                               {item.product.pointsBadge?.greenTierLabel && estLinePoints > 0 && (
                                 <div className="flex flex-wrap gap-1.5 pt-0.5">
@@ -664,7 +694,7 @@ export default function CartPage() {
                           </div>
 
                           <div className="min-w-0 flex-1 basis-44 space-y-1">
-                            <Link href={`/products/${item.product.id}`} className="group block">
+                            <Link href={cartProductHref(item.product)} className="group block">
                               <h3 className={`break-words text-[length:var(--type-body)] font-medium leading-[var(--type-leading-card-title)] ${uiSurfaces.titleText} group-hover:text-[var(--brand-color-text-interactive-hover)]`}>
                                 {item.product.name}
                               </h3>
@@ -833,6 +863,22 @@ export default function CartPage() {
                       </div>
                     )}
                   </div>
+
+                  {hasStockIssues && (
+                    <div
+                      role="alert"
+                      className="rounded-[var(--brand-border-radius)] border border-[var(--brand-color-error-border)] bg-[var(--brand-color-error-bg)] p-3 text-[length:var(--type-meta)] leading-relaxed text-[var(--brand-color-error-text)]"
+                    >
+                      <p className="font-medium">以下商品库存不足或已缺货，请先调整数量或移除后再去结算：</p>
+                      <ul className="mt-1 list-disc space-y-0.5 pl-4">
+                        {uniqueStockIssues.map((issue) => (
+                          <li key={issue.item.product.catalogNumber || issue.item.product.id}>
+                            {issue.item.product.catalogNumber}（{issue.message}）
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
 
                   {approvalPending && (
                     <div role="status" className="rounded-[var(--brand-border-radius)] border border-[var(--brand-color-warning-border)] bg-[var(--brand-color-warning-bg)] p-3 text-[length:var(--type-meta)] leading-relaxed text-[var(--brand-color-text)]">
