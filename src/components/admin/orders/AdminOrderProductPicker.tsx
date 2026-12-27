@@ -159,7 +159,7 @@ export function AdminOrderProductPicker({
     <div className={`space-y-2.5 rounded-[var(--brand-border-radius-lg)] border border-[var(--border-subtle)] bg-[var(--surface-panel)] p-3 ${compact ? '' : ''}`}>
       <div className="flex items-center gap-2">
         <div className="relative min-w-0 flex-1">
-          <Search size={16} aria-hidden="true" className={`pointer-events-none absolute start-3 top-1/2/2 ${uiSurfaces.textSecondary}`} />
+          <Search size={16} aria-hidden="true" className={`pointer-events-none absolute start-3 top-1/2 -translate-y-1/2 ${uiSurfaces.textSecondary}`} />
           <input
             type="search"
             value={query}

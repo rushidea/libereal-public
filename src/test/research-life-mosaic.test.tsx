@@ -45,3 +45,28 @@ it('rotates eight slides through seven unique positions and wraps around', () =>
   fireEvent.click(screen.getByRole('button', { name: '切换到SYNTH-CAMPAIGN-8' }));
   expect(screen.getByRole('button', { name: 'SYNTH-CAMPAIGN-8' })).toHaveAttribute('aria-current', 'true');
 });
+
+it('keeps centering and responsive visibility utilities intact on hero cards and arrows', () => {
+  vi.stubGlobal('matchMedia', () => ({
+    matches: true,
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn(),
+  }));
+  const { container } = render(<ResearchLifeMosaic />);
+
+  const imageButtons = [...container.querySelectorAll<HTMLButtonElement>('button[style*="--slot-desktop-left"]')];
+  expect(imageButtons).toHaveLength(7);
+  for (const button of imageButtons) {
+    expect(button.classList.contains('-translate-x-1/2')).toBe(true);
+    expect(button.classList.contains('-translate-y-1/2')).toBe(true);
+    expect(button.className).not.toContain('/2/2');
+  }
+
+  for (const label of ['上一张照片', '下一张照片']) {
+    const arrow = screen.getByRole('button', { name: label });
+    expect(arrow.classList.contains('hidden')).toBe(true);
+    expect(arrow.classList.contains('sm:inline-flex')).toBe(true);
+    expect(arrow.classList.contains('-translate-y-1/2')).toBe(true);
+    expect(arrow.className).not.toContain('hidden/2');
+  }
+});

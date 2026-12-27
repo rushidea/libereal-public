@@ -423,7 +423,7 @@ function RegisterForm() {
               姓名 <span className="text-[var(--brand-color-error-text)]">*</span>
             </label>
             <div className="relative">
-              <User className={`absolute left-3 top-1/2/2 w-4 h-4 ${uiSurfaces.mutedText}`} />
+              <User className={`absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 ${uiSurfaces.mutedText}`} />
               <input
                 id="register-name"
                 type="text"
@@ -450,7 +450,7 @@ function RegisterForm() {
               )}
             </div>
             <div className="relative">
-              <Mail className={`absolute left-3 top-1/2/2 w-4 h-4 ${uiSurfaces.mutedText}`} />
+              <Mail className={`absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 ${uiSurfaces.mutedText}`} />
               <input
                 id="register-email"
                 type="email"

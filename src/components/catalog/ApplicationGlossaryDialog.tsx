@@ -140,7 +140,7 @@ export default function ApplicationGlossaryDialog({
             <Search
               size={14}
               aria-hidden="true"
-              className={`pointer-events-none absolute left-2.5 top-1/2/2 ${uiSurfaces.mutedText}`}
+              className={`pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 ${uiSurfaces.mutedText}`}
             />
             <input
               ref={searchInputRef}

@@ -266,7 +266,7 @@ export default function PromotionCatalogClient({
           <label className="block">
             <span className={`mb-1.5 block text-[length:var(--type-meta)] font-medium ${uiSurfaces.textSecondary}`}>关键词</span>
             <span className="relative block">
-              <Search className={`pointer-events-none absolute left-3 top-1/2/2 ${uiSurfaces.textSecondary}`} size={16} aria-hidden="true" />
+              <Search className={`pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 ${uiSurfaces.textSecondary}`} size={16} aria-hidden="true" />
               <input
                 value={filters.keyword}
                 onChange={(event) => updateFilter('keyword', event.target.value)}

@@ -498,7 +498,7 @@ function ProtocolsContent() {
                   <Search
                     size={17}
                     aria-hidden="true"
-                    className={`pointer-events-none absolute left-3.5 top-1/2/2 ${uiSurfaces.textInteractive}`}
+                    className={`pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 ${uiSurfaces.textInteractive}`}
                   />
                   <input
                     type="text"
@@ -521,7 +521,7 @@ function ProtocolsContent() {
                       type="button"
                       onClick={handleClearSearch}
                       aria-label="清空搜索内容"
-                      className={`absolute right-1 top-1/2 inline-flex h-10 w-10/2 items-center justify-center rounded-[var(--brand-border-radius-sm)] ${uiSurfaces.textSecondary} ${uiSurfaces.textInteractiveHover} ${uiSurfaces.focusRing}`}
+                      className={`absolute right-1 top-1/2 inline-flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-[var(--brand-border-radius-sm)] ${uiSurfaces.textSecondary} ${uiSurfaces.textInteractiveHover} ${uiSurfaces.focusRing}`}
                     >
                       <X size={16} aria-hidden="true" />
                     </button>
