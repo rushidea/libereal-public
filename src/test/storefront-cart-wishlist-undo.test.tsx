@@ -59,8 +59,9 @@ vi.mock('@/components/SiteFooter', () => ({ default: () => null }));
 vi.mock('@/components/WhyChooseUs', () => ({ default: () => null }));
 vi.mock('@/components/mobile/MobileBottomNav', () => ({ default: () => null }));
 vi.mock('@/components/promotions/CartPromotionPanel', () => ({ default: () => null }));
-vi.mock('@/components/promotions/usePromotionPreview', () => ({
-  usePromotionPreview: () => ({
+vi.mock('@/components/promotions/useLocalCartPromotion', () => ({
+  useLocalCartPromotion: () => ({
+    isReferenceEstimate: true,
     loading: false,
     viewKey: 'synthetic-quote',
     lineDiscounts: {},
@@ -68,6 +69,17 @@ vi.mock('@/components/promotions/usePromotionPreview', () => ({
     discountTotal: 0,
     evals: [],
     issues: [],
+    adjustments: [],
+    statuses: [],
+    appliedGroups: [],
+    linePromotions: [],
+    progressHints: [],
+    skuStatuses: [],
+    unavailableItems: [],
+    referenceSubtotalCents: 0,
+    referenceDiscountCents: 0,
+    referenceTotalCents: 0,
+    retry: vi.fn(),
     qualifications: previewFixture.addonOption ? [{
       ruleId: 'synthetic-addon',
       lifecycle: 'active',

@@ -12,7 +12,7 @@ import { formatBadgeCount } from '@/lib/design-vocabulary';
 import { getEffectiveProductPrice, isPricedProduct } from '@/lib/product-pricing';
 import { CART_ADDON_RULES } from '@/lib/cart-promotions/rules';
 import { canIncreasePromotionItem } from '@/lib/cart-promotions/detect';
-import { usePromotionPreview } from '@/components/promotions/usePromotionPreview';
+import { useLocalCartPromotion } from '@/components/promotions/useLocalCartPromotion';
 import { PriceTraceCode } from '@/components/price-trace/PriceTraceCode';
 import { PriceTraceSurface } from '@/components/price-trace/PriceTraceSurface';
 
@@ -97,13 +97,17 @@ export function useCartItemRemoval(cart: CartState, showInDrawer?: (options: Und
 
 export default function CartPopover() {
   const cart = useCart();
-  const { items, totalItems, updateQuantity, promotionPreference, promotionViewerKey, promotionIdentityReady, promotionIdentityError, promotionQuoteGeneration } = cart;
+  const { items, totalItems, updateQuantity, promotionIdentityReady, promotionIdentityError, cartHydrating } = cart;
   const { removeWithUndo, decrementWithUndo } = useCartItemRemoval(cart);
   const productItems = items.filter((item) => !item.isQuickOrder) as ProductCartItem[];
   const [open, setOpen] = useState(false);
   const panelMotion = useExitPresence(open);
-  const promotion = usePromotionPreview(productItems, promotionViewerKey, { enabled: open, promotionPreference,
-    viewerReady: promotionIdentityReady, identityError: promotionIdentityError, quoteGeneration: promotionQuoteGeneration });
+  const promotion = useLocalCartPromotion(productItems, {
+    enabled: open,
+    viewerReady: promotionIdentityReady,
+    identityError: promotionIdentityError,
+    cartHydrating,
+  });
   const pricedItems = productItems.filter((item, index) => promotion.serverLineTotals
     ? promotion.serverLineTotals[index] !== null : isPricedProduct(item.product));
   const selectedQualification = (item: ProductCartItem) => promotion.qualifications?.find((view) => view.ruleId === item.addon?.ruleId);
@@ -246,8 +250,9 @@ export default function CartPopover() {
                   } else {
                     const i = item;
                     // 方案③：展示价由服务端预计算（displayPrice），前端只渲染
-                    const salePrice = getEffectiveProductPrice(i.product);
                     const index = promotion.serverLineTotals ? productItems.indexOf(i) : pricedItems.indexOf(i);
+                    const ordinaryTotal = promotion.serverOrdinaryLineTotals?.[index];
+                    const salePrice = ordinaryTotal != null && i.quantity > 0 ? ordinaryTotal / i.quantity : getEffectiveProductPrice(i.product);
                     const lineTotal = promotion.serverLineTotals?.[index] ?? (salePrice * i.quantity - (promotion.lineDiscounts[String(index)] ?? 0));
                     const unpriced = promotion.serverLineTotals ? promotion.serverLineTotals[index] === null : salePrice <= 0;
                     return (
@@ -262,13 +267,13 @@ export default function CartPopover() {
                             <span className={`relative isolate -mx-1 inline-block overflow-hidden rounded px-1 text-[length:var(--type-body)] font-medium tabular-nums ${uiSurfaces.textInteractive}`}>
                               <PriceTraceSurface itemKey={`popover:${i.product.catalogNumber || i.product.id}`} />
                               <span className="relative z-10">
-                                {promotion.loading ? '正在核价' : promotion.issues.length ? '价格待确认' : unpriced ? '待报价' : formatPrice(lineTotal)}
+                                {promotion.loading ? '读取中' : promotion.issues.length ? '价格待确认' : unpriced ? '待报价' : formatPrice(lineTotal)}
                               </span>
                             </span>
                             <div className="flex items-center gap-1">
                               <button type="button" aria-label="减少数量" onClick={() => decrementWithUndo(i, optionStep(i))} className={quantityButtonClass}><Minus size={12} /></button>
                               <span className="text-[length:var(--type-card-meta)] font-medium tabular-nums w-5 text-center">{i.quantity}</span>
-                              <button disabled={promotion.loading || promotion.issues.length > 0 || (promotion.serverLineTotals ? Boolean(i.addon && !selectedQualification(i)?.canChooseAddon) : promotion.statuses === undefined && !canIncreasePromotionItem(i, promotion.evals))} type="button" aria-label="增加数量" onClick={() => updateQuantity(getCartItemKey(i), i.quantity + optionStep(i), Boolean(promotion.serverLineTotals && selectedQualification(i)?.canChooseAddon))} className={quantityButtonClass}><Plus size={12} /></button>
+                              <button disabled={Boolean(i.addon) && (promotion.loading || promotion.issues.length > 0 || (promotion.serverLineTotals ? !selectedQualification(i)?.canChooseAddon : promotion.statuses === undefined && !canIncreasePromotionItem(i, promotion.evals)))} type="button" aria-label="增加数量" onClick={() => updateQuantity(getCartItemKey(i), i.quantity + optionStep(i), Boolean(promotion.serverLineTotals && selectedQualification(i)?.canChooseAddon))} className={quantityButtonClass}><Plus size={12} /></button>
                               <button type="button" aria-label="移除商品" onClick={() => removeWithUndo(i)} className={`${removeButtonClass} ml-1`}><Trash2 size={12} /></button>
                             </div>
                           </div>

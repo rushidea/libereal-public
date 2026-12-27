@@ -25,7 +25,7 @@ import OrganizationContextSelect from '@/components/account/OrganizationContextS
 import { KeyValueList, LoadingButton, Modal, StepIndicator } from '@/components/ui';
 import { uiSurfaces } from '@/lib/ui-surfaces';
 import { clearCheckoutAttempt, getOrCreateCheckoutAttempt } from '@/lib/checkout-attempt';
-import { usePromotionPreview } from '@/components/promotions/usePromotionPreview';
+import type { CartPromotionPlan } from '@/lib/cart-promotions/cart-pricing-view';
 import { PriceTraceCode } from '@/components/price-trace/PriceTraceCode';
 import { PriceTraceSurface } from '@/components/price-trace/PriceTraceSurface';
 import type { CheckoutDualWalletBalance } from '@/components/checkout/CheckoutPaymentFields';
@@ -126,6 +126,9 @@ interface PricingPreview {
     payableAfterPoints: number;
   } | null;
   dualWallet?: CustomerSafeDualWalletSummary | null;
+  spotIndices?: number[];
+  inquiryIndices?: number[];
+  alternativePlans?: CartPromotionPlan[];
   items: PricingPreviewItem[];
 }
 
@@ -152,7 +155,7 @@ const PAYMENT_METHODS: PaymentMethod[] = ORDER_PAYMENT_METHODS.map((method) => (
 
 export default function OrderCheckoutPage() {
   const { items, removeItem, syncFromDb, syncToDb, promotionPreference, setPromotionPreference,
-    promotionViewerKey, promotionIdentityReady, promotionIdentityError, promotionQuoteGeneration } = useCart();
+    promotionViewerKey, promotionIdentityReady, promotionIdentityError } = useCart();
   const { data: session } = useSession();
   const [approvalPending, setApprovalPending] = useState(false);
   useEffect(() => {
@@ -169,12 +172,13 @@ export default function OrderCheckoutPage() {
     return () => controller.abort();
   }, [session?.user]);
   const productItems = items.filter((item): item is ProductCartItem => !item.isQuickOrder);
-  const cartPricing = usePromotionPreview(productItems, promotionViewerKey, { promotionPreference,
-    viewerReady: promotionIdentityReady, identityError: promotionIdentityError, quoteGeneration: promotionQuoteGeneration });
-  const cartPricingKey = JSON.stringify(cartPricing.serverLineTotals ?? null);
-  const cartPricingUnavailable = cartPricing.loading || cartPricing.issues.some((issue) => issue.ruleId === 'load' || issue.ruleId === 'invalid');
-  const classificationKey = JSON.stringify([productItems.map((item) => [getCartItemKey(item), item.quantity, item.addon?.addonPrice ?? null]),
-    cartPricingKey, cartPricingUnavailable, cartPricing.viewKey ?? null, promotionViewerKey, promotionPreference]);
+  const quickOrderItems = items.filter((item): item is QuickOrderItem => Boolean(item.isQuickOrder));
+  const cartIdentityUnavailable = promotionIdentityReady === false || Boolean(promotionIdentityError);
+  const classificationKey = JSON.stringify([
+    productItems.map((item) => [getCartItemKey(item), item.quantity, item.addon?.addonPrice ?? null]),
+    promotionViewerKey,
+    promotionPreference,
+  ]);
   const router = useRouter();
   const [cartReady, setCartReady] = useState(false);
   const [addresses, setAddresses] = useState<Address[]>([]);
@@ -244,26 +248,52 @@ export default function OrderCheckoutPage() {
   const parsedRebatePoints = isDualWalletMode && useRebatePoints
     ? Math.max(0, Math.floor(Number(rebatePointsInput) || 0))
     : 0;
+  // Debounce typed coupon/points inputs by 300ms so rapid typing does not flood pricing-preview.
+  const [debouncedCouponCode, setDebouncedCouponCode] = useState('');
+  const [debouncedCashWalletCents, setDebouncedCashWalletCents] = useState(0);
+  const [debouncedRebatePoints, setDebouncedRebatePoints] = useState(0);
+  const [debouncedPersonalPoints, setDebouncedPersonalPoints] = useState(0);
+  const [debouncedGroupPoints, setDebouncedGroupPoints] = useState(0);
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setDebouncedCouponCode(couponCode.trim());
+    }, 300);
+    return () => window.clearTimeout(timer);
+  }, [couponCode]);
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setDebouncedCashWalletCents(parsedCashWalletCents);
+      setDebouncedRebatePoints(parsedRebatePoints);
+      setDebouncedPersonalPoints(personalPointsInput);
+      setDebouncedGroupPoints(groupPointsInput);
+    }, 300);
+    return () => window.clearTimeout(timer);
+  }, [parsedCashWalletCents, parsedRebatePoints, personalPointsInput, groupPointsInput]);
+  const liveInputsSettled =
+    couponCode.trim() === debouncedCouponCode
+    && (isDualWalletMode
+      ? parsedCashWalletCents === debouncedCashWalletCents && parsedRebatePoints === debouncedRebatePoints
+      : personalPointsInput === debouncedPersonalPoints && groupPointsInput === debouncedGroupPoints);
   const pricingRequestKey = JSON.stringify([
     classificationKey,
     promotionPreference,
     paymentMethod,
     isDualWalletMode ? 'dual_wallet' : 'legacy',
-    isDualWalletMode ? parsedCashWalletCents : personalPointsInput,
-    isDualWalletMode ? parsedRebatePoints : groupPointsInput,
+    isDualWalletMode ? debouncedCashWalletCents : debouncedPersonalPoints,
+    isDualWalletMode ? debouncedRebatePoints : debouncedGroupPoints,
     walletSource,
     pointsBalance?.group?.id ?? null,
     pointsBalance?.group?.usable ?? false,
     pointsBalance?.dualWallet?.group?.id ?? null,
     pointsBalance?.dualWallet?.group?.usable ?? false,
-    couponCode,
+    debouncedCouponCode,
     organizationId,
     activeAddressId,
     activeAddressText,
     pricingRefreshNonce,
   ]);
   // Never expose or submit a quote made for another cart, identity, option or checkout input.
-  const pricingPreview = pricingResultKey === pricingRequestKey && classifiedKey === classificationKey && !cartPricingUnavailable
+  const pricingPreview = pricingResultKey === pricingRequestKey && !cartIdentityUnavailable && liveInputsSettled
     ? pricingResult : null;
   const pricingError = pricingErrorKey === pricingRequestKey ? pricingErrorState : '';
 
@@ -283,37 +313,10 @@ export default function OrderCheckoutPage() {
   }, []);
 
   useEffect(() => {
-    const allProductItems = items.filter((i): i is ProductCartItem => !i.isQuickOrder);
-    const allQuickOrderItems = items.filter(i => i.isQuickOrder) as QuickOrderItem[];
-    if (cartPricingUnavailable) { setSpotItems([]); setInquiryItems([]); setClassifiedKey(classificationKey); return; }
-    const totals = cartPricing.serverLineTotals;
-    const isSpot = (item: ProductCartItem, index: number) => totals ? totals[index] !== null : isPricedProduct(item.product);
-    const spot = allProductItems.filter(isSpot);
-    const inquiry: InquiryProduct[] = [
-      ...allProductItems.filter((item, index) => !isSpot(item, index)).map(i => ({
-        name: i.product.name,
-        brand: i.product.brand,
-        catalogNumber: i.product.catalogNumber,
-        price: getEffectiveProductPrice(i.product) || null,
-        quantity: i.quantity,
-        isQuickOrder: false,
-      })),
-      ...allQuickOrderItems.map(q => ({
-        name: q.name,
-        brand: q.brand,
-        catalogNumber: q.catalogNumber,
-        price: null as number | null,
-        quantity: q.quantity,
-        isQuickOrder: true,
-      })),
-    ];
-    setSpotItems(spot);
-    setInquiryItems(inquiry);
-    setClassifiedKey(classificationKey);
-  }, [items, classificationKey, cartPricingKey, cartPricingUnavailable]);
-
-  useEffect(() => {
-    if (!cartReady || classifiedKey !== classificationKey || cartPricingUnavailable || promotionIdentityReady === false || spotItems.length === 0) {
+    if (!cartReady || cartIdentityUnavailable || productItems.length === 0) {
+      setSpotItems([]);
+      setInquiryItems([]);
+      setClassifiedKey('');
       setPricingPreview(null);
       setPricingResultKey('');
       setPricingRevision('');
@@ -331,8 +334,8 @@ export default function OrderCheckoutPage() {
     setPointsError('');
     setCouponError('');
 
-    const previewItems = spotItems.map((item) => {
-      const product = (item as { product: import('@/types/Product').Product }).product;
+    const previewItems = productItems.map((item) => {
+      const product = item.product;
       return {
         productId: product.id,
         variantId: product.variantId || null,
@@ -349,30 +352,32 @@ export default function OrderCheckoutPage() {
     const previewBody = isDualWalletMode
       ? {
           items: previewItems,
+          classifyMixedCart: true,
           promotionPreference: promotionPreference ?? undefined,
           paymentMethod: paymentMethod || undefined,
           addressId: activeAddressId || undefined,
           addressText: activeAddressText || undefined,
           pointsMode: 'dual_wallet' as const,
-          requestedCashWalletCents: parsedCashWalletCents,
-          requestedRebatePoints: parsedRebatePoints,
+          requestedCashWalletCents: debouncedCashWalletCents,
+          requestedRebatePoints: debouncedRebatePoints,
           walletSource,
           useGroupWallets: walletSource === 'group',
           groupId: pointsBalance?.dualWallet?.group?.usable && walletSource === 'group' ? pointsBalance.dualWallet.group.id : undefined,
           organizationId: organizationId || undefined,
-          couponCode: couponCode.trim() || undefined,
+          couponCode: debouncedCouponCode || undefined,
         }
       : {
           items: previewItems,
+          classifyMixedCart: true,
           promotionPreference: promotionPreference ?? undefined,
           paymentMethod: paymentMethod || undefined,
           addressId: activeAddressId || undefined,
           addressText: activeAddressText || undefined,
-          personalPoints: personalPointsInput,
-          groupPoints: groupPointsInput,
+          personalPoints: debouncedPersonalPoints,
+          groupPoints: debouncedGroupPoints,
           groupId: pointsBalance?.group?.usable ? pointsBalance.group.id : undefined,
           organizationId: organizationId || undefined,
-          couponCode: couponCode.trim() || undefined,
+          couponCode: debouncedCouponCode || undefined,
         };
 
     fetch('/api/orders/pricing-preview', {
@@ -386,27 +391,62 @@ export default function OrderCheckoutPage() {
         if (controller.signal.aborted) return;
         if (!response.ok) {
           if (
-            (isDualWalletMode && (parsedCashWalletCents > 0 || parsedRebatePoints > 0))
-            || (!isDualWalletMode && (personalPointsInput > 0 || groupPointsInput > 0))
+            (isDualWalletMode && (debouncedCashWalletCents > 0 || debouncedRebatePoints > 0))
+            || (!isDualWalletMode && (debouncedPersonalPoints > 0 || debouncedGroupPoints > 0))
           ) {
             setPointsError(data.error || '积分抵扣无效');
           }
-          if (couponCode.trim()) {
+          if (debouncedCouponCode) {
             setCouponError(data.error || '优惠券不可用');
           }
           throw new Error(data.error || '价格计算失败');
         }
         if (controller.signal.aborted) return;
+        const preview = data as PricingPreview;
+        const spotIndexList = Array.isArray(preview.spotIndices)
+          ? preview.spotIndices
+          : productItems.flatMap((item, idx) => (isPricedProduct(item.product) ? [idx] : []));
+        const inquiryIndexList = Array.isArray(preview.inquiryIndices)
+          ? preview.inquiryIndices
+          : productItems.flatMap((item, idx) => (isPricedProduct(item.product) ? [] : [idx]));
+        const nextSpot = spotIndexList.flatMap((idx) => (productItems[idx] ? [productItems[idx]] : []));
+        const nextInquiry: InquiryProduct[] = [
+          ...inquiryIndexList.flatMap((idx) => {
+            const i = productItems[idx];
+            return i ? [{
+              name: i.product.name,
+              brand: i.product.brand,
+              catalogNumber: i.product.catalogNumber,
+              price: getEffectiveProductPrice(i.product) || null,
+              quantity: i.quantity,
+              isQuickOrder: false,
+            }] : [];
+          }),
+          ...quickOrderItems.map((q) => ({
+            name: q.name,
+            brand: q.brand,
+            catalogNumber: q.catalogNumber,
+            price: null as number | null,
+            quantity: q.quantity,
+            isQuickOrder: true,
+          })),
+        ];
+        setSpotItems(nextSpot);
+        setInquiryItems(nextInquiry);
+        setClassifiedKey(classificationKey);
         setPointsError('');
-        setCouponError(data.couponError || '');
-        setPricingPreview(data as PricingPreview);
+        setCouponError(preview.couponError || '');
+        setPricingPreview(preview);
         setPricingResultKey(pricingRequestKey);
-        setPricingRevision(typeof data.checkoutRevision === 'string'
-          ? data.checkoutRevision
-          : typeof data.pricingRevision === 'string' ? data.pricingRevision : '');
+        setPricingRevision(typeof preview.checkoutRevision === 'string'
+          ? preview.checkoutRevision
+          : typeof preview.pricingRevision === 'string' ? preview.pricingRevision : '');
       })
       .catch((previewError: unknown) => {
         if (controller.signal.aborted) return;
+        setSpotItems([]);
+        setInquiryItems([]);
+        setClassifiedKey('');
         setPricingPreview(null);
         setPricingResultKey('');
         setPricingRevision('');
@@ -418,10 +458,10 @@ export default function OrderCheckoutPage() {
       });
 
     return () => controller.abort();
-  }, [spotItems, cartReady, classifiedKey, classificationKey, cartPricingUnavailable, promotionIdentityReady, pricingRequestKey,
-    paymentMethod, isDualWalletMode, parsedCashWalletCents, parsedRebatePoints, walletSource, personalPointsInput, groupPointsInput,
+  }, [cartReady, cartIdentityUnavailable, classificationKey, pricingRequestKey,
+    paymentMethod, isDualWalletMode, debouncedCashWalletCents, debouncedRebatePoints, walletSource, debouncedPersonalPoints, debouncedGroupPoints,
     pointsBalance?.group?.id, pointsBalance?.group?.usable, pointsBalance?.dualWallet?.group?.id, pointsBalance?.dualWallet?.group?.usable,
-    couponCode, organizationId, activeAddressId, activeAddressText, pricingRefreshNonce, promotionPreference]);
+    debouncedCouponCode, organizationId, activeAddressId, activeAddressText, pricingRefreshNonce, promotionPreference]);
 
   useEffect(() => {
     let cancelled = false;
@@ -465,7 +505,7 @@ export default function OrderCheckoutPage() {
     };
   }, [router]);
 
-  const pricingConfirmed = blueInput !== null && classifiedKey === classificationKey && !cartPricingUnavailable && !pricingLoading && !pricingError
+  const pricingConfirmed = blueInput !== null && classifiedKey === classificationKey && !cartIdentityUnavailable && liveInputsSettled && !pricingLoading && !pricingError
     && (spotItems.length === 0 || pricingPreview !== null);
   const spotSubtotal = pricingPreview?.subtotal ?? 0;
 
@@ -1287,29 +1327,18 @@ export default function OrderCheckoutPage() {
                 })}
               </div>
 
-              {(cartPricing.loading || cartPricing.issues.length > 0 || pricingLoading || pricingError || spotItems.length === 0) && (
+              {(promotionIdentityError || pricingLoading || pricingError || (!pricingLoading && !pricingError && spotItems.length === 0 && pricingPreview !== null)) && (
                 <div className="space-y-2 border-t border-[var(--brand-color-hairline)] px-5 py-3.5">
-                  {spotItems.length === 0 && !cartPricing.loading && (
+                  {promotionIdentityError && (
+                    <p role="alert" className="text-[length:var(--type-card-body)] text-[var(--brand-color-error-text)]">
+                      无法确认登录身份，请重新登录后重试
+                    </p>
+                  )}
+                  {spotItems.length === 0 && !pricingLoading && !pricingError && pricingPreview !== null && (
                     <p className="text-[length:var(--type-card-body)] text-[var(--brand-color-text-secondary)]">无现货产品</p>
                   )}
-                  {cartPricing.loading && (
-                    <p className="text-[length:var(--type-card-body)] text-[var(--brand-color-text-secondary)]">正在确认购物车商品价格...</p>
-                  )}
-                  {cartPricing.issues.filter((issue) => issue.ruleId === 'load' || issue.ruleId === 'invalid').map((issue) => (
-                    <p key={issue.ruleId} role="alert" className="text-[length:var(--type-card-body)] text-[var(--brand-color-error-text)]">
-                      {issue.message}
-                    </p>
-                  ))}
-                  {cartPricing.issues.length > 0 && (
-                    <div className="flex flex-wrap gap-3">
-                      <button type="button" onClick={cartPricing.retry} className={uiSurfaces.linkButton}>重新加载</button>
-                      {promotionPreference && (
-                        <button type="button" onClick={() => setPromotionPreference(null)} className={uiSurfaces.linkButton}>恢复默认方案</button>
-                      )}
-                    </div>
-                  )}
                   {pricingLoading && (
-                    <p className="text-[length:var(--type-card-body)] text-[var(--brand-color-text-secondary)]">正在计算会员、品牌和活动价格...</p>
+                    <p className="text-[length:var(--type-card-body)] text-[var(--brand-color-text-secondary)]">正在核对会员、品牌和活动价格...</p>
                   )}
                   {pricingError && (
                     <p role="alert" className="text-[length:var(--type-card-body)] text-[var(--brand-color-error-text)]">
@@ -1323,6 +1352,48 @@ export default function OrderCheckoutPage() {
                         <button type="button" onClick={() => setPromotionPreference(null)} className={uiSurfaces.linkButton}>恢复默认方案</button>
                       )}
                     </div>
+                  )}
+                </div>
+              )}
+
+              {(Boolean(pricingPreview?.alternativePlans?.length) || Boolean(promotionPreference)) && (
+                <div className="space-y-2 border-t border-[var(--brand-color-hairline)] px-5 py-3.5">
+                  {Boolean(pricingPreview?.alternativePlans?.length) && (
+                    <label className="flex flex-wrap items-center gap-2.5 text-[length:var(--type-body)] text-[var(--brand-color-text)]">
+                      <span>切换其他方案</span>
+                      <select
+                        aria-label="切换其他方案"
+                        disabled={pricingLoading}
+                        value="current"
+                        onChange={(event) => {
+                          if (event.target.value === 'current') return;
+                          const ids = JSON.parse(event.target.value) as string[];
+                          setPromotionPreference(ids.length ? { excludedPromotionIds: ids } : null);
+                        }}
+                        className={`min-h-[44px] max-w-full rounded-[var(--brand-border-radius)] border px-3 py-0 leading-none tabular-nums ${uiSurfaces.input} ${uiSurfaces.border}`}
+                      >
+                        <option value="current">当前方案</option>
+                        {pricingPreview?.alternativePlans?.map((plan) => {
+                          const names = plan.promotionNames.join('、');
+                          const label = plan.excludedPromotionIds.length ? names || plan.label : [plan.label, names].filter(Boolean).join(' · ');
+                          return (
+                            <option key={plan.id} value={JSON.stringify(plan.excludedPromotionIds)}>
+                              {label} · 应付 ¥{(plan.totalCents / 100).toFixed(2)} · {plan.savedCents >= 0 ? `省 ¥${(plan.savedCents / 100).toFixed(2)}` : `增加 ¥${(-plan.savedCents / 100).toFixed(2)}`}
+                            </option>
+                          );
+                        })}
+                      </select>
+                    </label>
+                  )}
+                  {promotionPreference && (
+                    <button
+                      type="button"
+                      disabled={pricingLoading}
+                      onClick={() => setPromotionPreference(null)}
+                      className={`${uiSurfaces.linkButton} text-[length:var(--type-body)]`}
+                    >
+                      恢复默认方案
+                    </button>
                   )}
                 </div>
               )}
