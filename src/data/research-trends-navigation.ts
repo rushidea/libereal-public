@@ -45,7 +45,7 @@ export const researchTrendNavigation: ResearchTrendNavGroup[] = [
         label: '结构与蛋白工程',
         topics: [
           topic('H014', '冷冻电镜、原位结构与动态构象', 'cryo-em-in-situ-structural-dynamics', 'published'),
-          topic('H015', '从头蛋白设计与工程化生物分子', 'de-novo-protein-biomolecule-design', 'published'),
+          topic('H015', '蛋白质从头设计与工程化生物分子', 'de-novo-protein-biomolecule-design', 'published'),
         ],
       },
     ],
@@ -109,7 +109,7 @@ export const researchTrendNavigation: ResearchTrendNavGroup[] = [
         id: 'F03-02',
         label: '规模化制造',
         topics: [
-          topic('H021', '类器官与干细胞规模化制造', 'scalable-organoid-stem-cell-manufacturing', 'published'),
+          topic('H021', '类器官与干细胞规模化制备工艺', 'scalable-organoid-stem-cell-manufacturing', 'published'),
         ],
       },
     ],
@@ -156,9 +156,9 @@ export const researchTrendNavigation: ResearchTrendNavGroup[] = [
         id: 'F05-02',
         label: '感染、疫苗与耐药',
         topics: [
-          topic('H031', '病原体基因组与基因组监测', 'pathogen-genomics-surveillance', 'published'),
-          topic('H032', '新型疫苗平台与免疫保护相关物', 'vaccine-platforms-correlates-of-protection', 'published'),
-          topic('H033', '抗微生物耐药与新型抗感染策略', 'antimicrobial-resistance-anti-infective-strategies', 'published'),
+          topic('H031', '病原体基因组学与基因组监测', 'pathogen-genomics-surveillance', 'published'),
+          topic('H032', '新型疫苗平台与免疫保护相关指标', 'vaccine-platforms-correlates-of-protection', 'published'),
+          topic('H033', '抗微生物药物耐药性与新型抗感染策略', 'antimicrobial-resistance-anti-infective-strategies', 'published'),
         ],
       },
       {
@@ -191,7 +191,7 @@ export const researchTrendNavigation: ResearchTrendNavGroup[] = [
         topics: [
           topic('H043', '去中心化临床研究与数字终点', 'decentralized-clinical-trials-digital-endpoints', 'published'),
           topic('H044', '真实世界证据与目标试验模拟', 'real-world-evidence-target-trial-emulation', 'published'),
-          topic('H045', '联邦临床数据、精准队列与实施科学', 'federated-clinical-data-precision-cohorts', 'published'),
+          topic('H045', '多中心临床数据协同、精准队列与实施科学', 'multicenter-clinical-data-precision-cohorts', 'published'),
         ],
       },
     ],

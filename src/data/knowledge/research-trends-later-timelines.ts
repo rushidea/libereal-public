@@ -65,7 +65,7 @@ export const laterTopicTimelines: Record<string, ResearchProgressTimelineItem[]>
     { display_order: 3, year: 2021, discovery: 'Biolink Model、KGX 和临床数据模型促进了知识图谱实体、关系和交换格式的统一表示。', application: '统一模式有助于减少跨资源整合成本，自动映射及图谱边仍须与原始来源和定义核对。', source_ids: ['H012S004', 'H012S005', 'H012S006', 'H012S007'] },
     { display_order: 4, year: 2024, discovery: '组学分析逐步采用容器化工作流、RO-Crate 与来源记录，以核对输入、参数、软件环境及输出。', application: '发布分析结果时应提供代码、环境说明、参数和可公开的示例数据。敏感数据受控访问时，完整复现可能须在指定环境中完成。', source_ids: ['H012S012', 'H012S014', 'H012S015', 'H012S016'] },
     { display_order: 5, year: 2025, discovery: '知识图谱质量研究将版本、许可、来源追溯和验证报告纳入公开图谱的可复用性评价。', application: '复用前应核查构建日期、输入来源及图谱边的证据等级。推理所得候选关系须经独立研究验证临床或生物学意义。', source_ids: ['H012S010', 'H012S011', 'H012S013'] },
-    { display_order: 6, year: 2026, discovery: '基础模型研究讨论透明基准和复现原则，联邦多模态综述提出急诊数据的跨机构整合架构。', application: '可据此界定基准、来源及语义映射要求。架构与模型的研究用途仍须经实际实施评估。', source_ids: ['H012S023', 'H012S024'] },
+    { display_order: 6, year: 2026, discovery: '基础模型研究讨论透明基准与复现原则，分布式多模态综述提出了急诊数据的跨机构协同整合架构。', application: '可据此界定基准、来源及语义映射要求。架构与模型的研究用途仍须经实际实施评估。', source_ids: ['H012S023', 'H012S024'] },
   ],
   H025: [
     { display_order: 1, year: 2022, discovery: '跨癌种单细胞研究显示，部分恶性细胞状态反复与特定免疫或基质成分共现。胰腺癌空间分析进一步定位了肿瘤邻近区域中的这些成分。', application: '除肿瘤细胞比例外，还应联合记录恶性细胞状态、免疫和成纤维细胞及血管成分。细胞比例阈值用于其他癌种前须验证。', source_ids: ['H025S001', 'H025S004', 'H025S006'] },
@@ -97,7 +97,7 @@ export const laterTopicTimelines: Record<string, ResearchProgressTimelineItem[]>
   ],
   H028: [
     { display_order: 1, year: 2019, discovery: '人类与小鼠皮层比较发现，部分细胞类型可跨物种对应，其转录特征和组织分布仍存在差异。', application: '跨物种映射须记录物种、脑区和注释版本。对应细胞类型在人体中的功能仍须独立验证。', source_ids: ['H028S007'] },
-    { display_order: 2, year: 2021, discovery: '运动皮层多模态普查与 MERFISH 图谱在共同空间参考坐标下整合转录、形态、电生理及定位信息。', application: '明确比较的是细胞身份、空间层位或功能状态，并以配对数据或独立验证支持各测量层之间的对应关系。', source_ids: ['H028S004', 'H028S005'] },
+    { display_order: 2, year: 2021, discovery: '运动皮层多模态图谱构建与 MERFISH 图谱在共同空间参考坐标下整合转录、形态、电生理及定位信息。', application: '明确比较的是细胞身份、空间层位或功能状态，并以配对数据或独立验证支持各测量层之间的对应关系。', source_ids: ['H028S004', 'H028S005'] },
     { display_order: 3, year: 2023, discovery: '人体成人全脑细胞图谱和小鼠全脑空间图谱扩大了参考覆盖范围，推动了数据资源与跨物种映射工具的发展。', application: '可依据参考映射识别新队列中的候选细胞群，并报告参考版本、批次校正及未匹配细胞。', source_ids: ['H028S001', 'H028S002', 'H028S008', 'H028S009'] },
     { display_order: 4, year: 2025, discovery: '全脑单细胞空间转录组与图谱配准工具促进了跨切片和跨脑区比较。解释仍受空间分辨率、配准误差及取样覆盖范围限制。', application: '保留切片资料、空间参考坐标、配准质量和组织处理条件。参考图谱用于比较及提出假设，诊断须独立验证。', source_ids: ['H028S003', 'H028S014'] },
     { display_order: 5, year: 2026, discovery: '同一前额叶脑区取得全生命期参照与八类脑疾病的细胞图谱，可比较年龄程序和疾病相关差异。', application: '核对脑区、年龄、供体及细胞注释，解释范围限于图谱所覆盖组织。', source_ids: ['H028S021', 'H028S022'] },
@@ -162,16 +162,16 @@ export const laterTopicTimelines: Record<string, ResearchProgressTimelineItem[]>
   ],
   H044: [
     { display_order: 1, year: 2016, discovery: '目标试验框架要求在分析观察性数据前预定纳入标准、干预分组、时零、随访与结局，以识别常见时间偏倚。', application: '分析前固定方案，并对齐入组、暴露和随访起点。时零错位须在设计阶段纠正。', source_ids: ['H044S001', 'H044S003', 'H044S005'] },
-    { display_order: 2, year: 2021, discovery: 'RCT-DUPLICATE 等研究比较了非随机数据库分析与已完成随机试验，检验两者在哪些研究问题与数据条件下可获得相近估计。', application: '明确拟模拟试验与可比结局。估计一致仅支持特定设计的可用性，其他数据库与原试验的可比性须独立评价。', source_ids: ['H044S002', 'H044S006'] },
+    { display_order: 2, year: 2021, discovery: 'RCT-DUPLICATE 等研究比较了观察性数据库分析与已完成随机试验，检验两者在哪些研究问题与数据条件下可获得相近估计。', application: '明确拟模拟试验与可比结局。估计一致仅支持特定设计的可用性，其他数据库与原试验的可比性须独立评价。', source_ids: ['H044S002', 'H044S006'] },
     { display_order: 3, year: 2022, discovery: '炎症性肠病与疫苗有效性研究表明，目标试验模拟可用于特定人群和预定义结局的比较效果分析，仍受未测量混杂限制。', application: '报告变量定义、混杂控制、敏感性分析及数据缺失。效应估计限于相应人群、时段及治疗策略对照。', source_ids: ['H044S008', 'H044S009', 'H044S013', 'H044S014'] },
     { display_order: 4, year: 2025, discovery: 'TARGET 声明与透明报告研究要求公开目标试验模拟的方案及分析决策，使结果可被复核和复现。', application: '公开协议、代码和变量定义，说明无法测量的混杂因素。透明报告有助于核查，观察性证据仍按其设计条件解释。', source_ids: ['H044S010', 'H044S011', 'H044S012', 'H044S016'] },
     { display_order: 5, year: 2026, discovery: '肾结局研究以多系统数据开展分层目标试验模拟，方法评论讨论 AI 辅助环节的可信度。', application: '审查时间起点、治疗策略、结局与校验方式，注明观察性估计与模型辅助的限制。', source_ids: ['H044S021', 'H044S022'] },
   ],
   H045: [
-    { display_order: 1, year: 2009, discovery: '实施科学框架开始分别评价干预效果、组织准备度、实施过程及能否持续采纳。', application: '除算法或队列结果外，还须预定工作流、组织条件和实施结局。实践效果应独立于预测性能验证。', source_ids: ['H045S013', 'H045S019'] },
-    { display_order: 2, year: 2013, discovery: 'eMERGE 与 PCORnet 等网络为跨机构临床与基因组研究，以及以患者为中心的研究建立了协作基础。', application: '多中心研究须统一变量定义、质量要求和治理规则。机构联网后，数据合并仍须核查可比性与授权条件。', source_ids: ['H045S007', 'H045S011'] },
-    { display_order: 3, year: 2020, discovery: '医学联邦学习研究在患者原始数据留存本地的条件下设计跨机构模型训练，统筹隐私保护与协作。', application: '分别评价本地数据偏倚、模型性能、隐私威胁及站点差异。数据在本地保留时仍须检查再识别和公平性风险。', source_ids: ['H045S001', 'H045S004'] },
-    { display_order: 4, year: 2021, discovery: 'Swarm Learning、COVID-19 预测及 N3C 实践表明，分布式或标准化队列可加快协作。模型及结论仍受队列构成和治理规则限制。', application: '报告各站点的人群构成、数据缺失模式、模型更新及验证方法。除跨站点平均性能外，还应核查特定人群的误差。', source_ids: ['H045S002', 'H045S003', 'H045S012'] },
+    { display_order: 1, year: 2009, discovery: '实施科学框架开始分别评价临床干预效果、机构实施准备度、实施过程及长期可持续性。', application: '除算法或队列结果外，还须预先界定工作流、机构条件和实施过程结局。实践效果应独立于预测性能验证。', source_ids: ['H045S013', 'H045S019'] },
+    { display_order: 2, year: 2013, discovery: 'eMERGE 与 PCORnet 等国际网络为跨机构临床与基因组研究，以及以患者为中心的研究建立了协作基础。', application: '多中心研究须统一变量定义、质量要求和治理规则。机构联网后，数据合并仍须核查可比性与授权条件。', source_ids: ['H045S007', 'H045S011'] },
+    { display_order: 3, year: 2020, discovery: '医学联邦学习（原始病历不出院的参数协同训练）研究探讨了在患者数据留存本地条件下开展跨机构建模的隐私保护路径。', application: '分别评价本地数据偏倚、模型性能、隐私泄露风险及中心间差异。数据在本地保留时仍须检查再识别和公平性风险。', source_ids: ['H045S001', 'H045S004'] },
+    { display_order: 4, year: 2021, discovery: 'Swarm Learning、新冠预后预测及 N3C 等国际实践表明，分布式或标准化队列有助于加快多中心协作。模型及结论仍受队列构成和治理规则限制。', application: '报告各中心的人群构成、数据缺失模式、模型更新及验证方法。除跨中心平均性能外，还应核查特定亚群的误差。', source_ids: ['H045S002', 'H045S003', 'H045S012'] },
     { display_order: 5, year: 2026, discovery: '常规肿瘤数据研究开展跨队列预测评价；AtherOMICS 报告配对斑块、血样及影像的试点。', application: '分别报告跨中心外部验证、数据配对可行性及前瞻实施的证据。', source_ids: ['H045S021', 'H045S022'] },
   ],
 };

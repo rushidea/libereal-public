@@ -162,9 +162,6 @@ export default function DiscoveriesClient({ initialJournal }: { initialJournal?:
                   <h2 className={`mt-4 libereal-heading-balance text-[length:var(--type-card-title)] font-medium leading-7 sm:text-[length:var(--type-section-mobile)] sm:leading-8 ${uiSurfaces.titleText}`}>
                     {item.title}
                   </h2>
-                  {item.titleEn ? (
-                    <p className={`mt-1.5 line-clamp-2 text-[length:var(--type-body)] leading-6 ${uiSurfaces.mutedText}`}>{item.titleEn}</p>
-                  ) : null}
                   {item.summary ? (
                     <p className={`mt-3 line-clamp-3 max-w-3xl text-pretty text-[length:var(--type-body)] leading-6 ${uiSurfaces.mutedText}`}>{item.summary}</p>
                   ) : null}

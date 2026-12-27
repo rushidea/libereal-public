@@ -41,6 +41,11 @@ const nextConfig: NextConfig = {
         destination: 'https://libereal.cn/:path*',
         permanent: true,
       },
+      {
+        source: '/research/trends/federated-clinical-data-precision-cohorts',
+        destination: '/research/trends/multicenter-clinical-data-precision-cohorts',
+        statusCode: 301,
+      },
     ];
   },
   // 关闭 dev 浮层 (右下角 ⚡ 图标) — 已知在 Mac WebKit/Edge + Turbopack 模式下会拦截 input keydown

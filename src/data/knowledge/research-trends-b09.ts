@@ -22,9 +22,9 @@ export const b09Snapshot = {
 };
 
 export const b09TopicRoutes = [
-  { topicId: 'H031', slug: 'pathogen-genomics-surveillance', shortLabel: '病原体基因组与基因组监测' },
-  { topicId: 'H032', slug: 'vaccine-platforms-correlates-of-protection', shortLabel: '新型疫苗平台与免疫保护相关物' },
-  { topicId: 'H033', slug: 'antimicrobial-resistance-anti-infective-strategies', shortLabel: '抗微生物耐药与新型抗感染策略' },
+  { topicId: 'H031', slug: 'pathogen-genomics-surveillance', shortLabel: '病原体基因组学与基因组监测' },
+  { topicId: 'H032', slug: 'vaccine-platforms-correlates-of-protection', shortLabel: '新型疫苗平台与免疫保护相关指标' },
+  { topicId: 'H033', slug: 'antimicrobial-resistance-anti-infective-strategies', shortLabel: '抗微生物药物耐药性与新型抗感染策略' },
   { topicId: 'H041', slug: 'rna-lipid-nanoparticle-targeted-delivery', shortLabel: 'RNA、脂质纳米颗粒与靶向递送' },
 ] as const;
 
