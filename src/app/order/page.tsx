@@ -1348,6 +1348,7 @@ export default function OrderCheckoutPage() {
                   {pricingError && (
                     <div className="flex flex-wrap gap-3">
                       <button type="button" onClick={() => setPricingRefreshNonce((value) => value + 1)} className={uiSurfaces.linkButton}>重新加载价格</button>
+                      <Link href="/cart" className={uiSurfaces.linkButton}>返回购物车调整</Link>
                       {promotionPreference && (
                         <button type="button" onClick={() => setPromotionPreference(null)} className={uiSurfaces.linkButton}>恢复默认方案</button>
                       )}

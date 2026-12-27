@@ -311,4 +311,57 @@ describe('evaluateLocalCartPromotions', () => {
     expect(result.progressHints.some((h) => h.id === 'db-addon' && h.message.includes('还需'))).toBe(true);
     expect(result.progressHints.some((h) => h.id === 'legacy-cart:static-addon' && h.message.includes('还差 1 件'))).toBe(true);
   });
+
+  it('flags aggregate insufficient stock and out-of-stock priced SKUs without dropping them into unavailableItems', () => {
+    const skuLow: CartRulePack['skus'][number] = {
+      ...makeSku(0, 'p-bl547b', 'BL547B', 'Biosharp', 2340),
+      inStock: true,
+      stockQuantity: 4,
+    };
+    const skuOos: CartRulePack['skus'][number] = {
+      ...makeSku(2, 'p-oos', 'OOS-1', 'Biosharp', 5000),
+      inStock: false,
+      stockQuantity: 0,
+    };
+    const items: ProductCartItem[] = [
+      makeItem('p-bl547b', 'BL547B', 'Biosharp', 2, 23.4),
+      { ...makeItem('p-bl547b', 'BL547B', 'Biosharp', 8, 23.4), addon: { ruleId: 'some-addon', addonPrice: 1 } },
+      makeItem('p-oos', 'OOS-1', 'Biosharp', 1, 50),
+    ];
+    const pack: CartRulePack = {
+      fetchedAt: NOW.toISOString(),
+      skus: [skuLow, skuOos],
+      campaigns: [],
+    };
+
+    const over = evaluateLocalCartPromotions(items, pack, { now: NOW });
+    expect(over.unavailableItems).toHaveLength(0);
+    expect(over.stockIssues).toHaveLength(3);
+    expect(over.stockIssues[0]).toMatchObject({
+      index: 0,
+      kind: 'insufficient_stock',
+      stockQuantity: 4,
+      requestedQuantity: 10,
+      message: '库存仅剩 4，当前已选 10',
+    });
+    expect(over.stockIssues[1]).toMatchObject({
+      index: 1,
+      kind: 'insufficient_stock',
+      stockQuantity: 4,
+      requestedQuantity: 10,
+    });
+    expect(over.stockIssues[2]).toMatchObject({
+      index: 2,
+      kind: 'out_of_stock',
+      stockQuantity: 0,
+      requestedQuantity: 1,
+    });
+
+    const ok = evaluateLocalCartPromotions(
+      [makeItem('p-bl547b', 'BL547B', 'Biosharp', 4, 23.4)],
+      { fetchedAt: NOW.toISOString(), skus: [skuLow], campaigns: [] },
+      { now: NOW },
+    );
+    expect(ok.stockIssues).toHaveLength(0);
+  });
 });

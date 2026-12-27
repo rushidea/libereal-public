@@ -26,6 +26,15 @@ export type LocalPromotionProgressHint = {
   source: 'campaign' | 'static-rule';
 };
 
+export type LocalCartStockIssue = {
+  index: number;
+  item: ProductCartItem;
+  kind: 'out_of_stock' | 'insufficient_stock';
+  stockQuantity: number | null;
+  requestedQuantity: number;
+  message: string;
+};
+
 export type LocalCartPreview = PromoComputation & {
   isReferenceEstimate: true;
   loading: boolean;
@@ -44,6 +53,7 @@ export type LocalCartPreview = PromoComputation & {
   referenceDiscountCents: number;
   referenceTotalCents: number;
   unavailableItems: Array<{ index: number; item: ProductCartItem; reason: string }>;
+  stockIssues: LocalCartStockIssue[];
   viewKey: string;
   retry: () => void;
 };
@@ -115,6 +125,7 @@ export function evaluateLocalCartPromotions(
 
   const pricedIndices: number[] = [];
   const catalogEligibleIndices: Array<{ index: number; sku: CartRuleSkuMeta }> = [];
+  const stockQtyBySku = new Map<string, number>();
 
   items.forEach((item, index) => {
     const sku = matchSkuMeta(item, skuMap);
@@ -140,6 +151,7 @@ export function evaluateLocalCartPromotions(
     if (resolved.pricingStatus !== 'priced' || !resolved.productId) return;
 
     pricedIndices.push(index);
+    stockQtyBySku.set(resolved.skuKey, (stockQtyBySku.get(resolved.skuKey) ?? 0) + item.quantity);
     if (resolved.publicUnitPriceCents !== null && resolved.publicUnitPriceCents > 0) {
       ordinaryUnitCents[index] = resolved.publicUnitPriceCents;
       lineTotalsCents[index] = resolved.publicUnitPriceCents * item.quantity;
@@ -147,6 +159,31 @@ export function evaluateLocalCartPromotions(
       catalogEligibleIndices.push({ index, sku: resolved });
     }
   });
+
+  const stockIssues: LocalCartStockIssue[] = [];
+  for (const index of pricedIndices) {
+    const resolved = skuStatuses[index];
+    const requestedQuantity = stockQtyBySku.get(resolved.skuKey) ?? items[index].quantity;
+    if (!resolved.inStock) {
+      stockIssues.push({
+        index,
+        item: items[index],
+        kind: 'out_of_stock',
+        stockQuantity: resolved.stockQuantity,
+        requestedQuantity,
+        message: '当前缺货，请移除后再结算',
+      });
+    } else if (resolved.stockQuantity !== null && resolved.stockQuantity >= 0 && requestedQuantity > resolved.stockQuantity) {
+      stockIssues.push({
+        index,
+        item: items[index],
+        kind: 'insufficient_stock',
+        stockQuantity: resolved.stockQuantity,
+        requestedQuantity,
+        message: `库存仅剩 ${resolved.stockQuantity}，当前已选 ${requestedQuantity}`,
+      });
+    }
+  }
 
   // Separate catalog-basis campaigns from standard-basis campaigns because
   // catalog percentage rules compute from originalPrice rather than sale price.
@@ -420,6 +457,7 @@ export function evaluateLocalCartPromotions(
     referenceDiscountCents,
     referenceTotalCents,
     unavailableItems,
+    stockIssues,
     viewKey: options.viewKey ?? rulePack.fetchedAt,
     retry,
   };

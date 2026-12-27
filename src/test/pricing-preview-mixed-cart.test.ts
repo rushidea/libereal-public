@@ -222,4 +222,63 @@ describe('POST /api/orders/pricing-preview with classifyMixedCart: true', () => 
     expect(data.total).toBe(0);
     expect(data.alternativePlans).toEqual([]);
   });
+
+  it('names the offending SKU and remaining stock in HTTP 409 when aggregate quantity exceeds stockQuantity', async () => {
+    const db = createMixedDb();
+    db.product.findMany = vi.fn(async () => [{
+      id: 'p-bl547b',
+      catalogNumber: 'BL547B',
+      name: '2xTaq Master Mix',
+      brand: 'StdBrand',
+      brandRecordId: 'brand-std',
+      subBrand: null,
+      category: '分子生物学',
+      subcategory: 'PCR',
+      spec: '1ml×5支',
+      deletedAt: null,
+      pricingMode: 'fixed',
+      inStock: true,
+      stockQuantity: 4,
+      leadTime: '现货',
+      hazardous: false,
+      price: 23.4,
+      originalPrice: 45,
+      promotionalPrice: null,
+      minimumSalePrice: null,
+      variants: [],
+      promotionLinks: [],
+    }]) as never;
+    db.promotion.findMany = vi.fn(async () => []) as never;
+    db.$queryRaw = vi.fn(async () => []) as never;
+
+    const req = new NextRequest('https://example.test/api/orders/pricing-preview', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        classifyMixedCart: true,
+        paymentMethod: 'bank_transfer',
+        items: [
+          { productId: 'p-bl547b', catalogNumber: 'BL547B', brand: 'StdBrand', quantity: 10 },
+        ],
+      }),
+    });
+
+    const res = await pricingPreviewPost.forTest(req, {
+      client: db as never,
+      createSnapshot: createUnifiedPricingSnapshot,
+      resolveIdentities: resolveUnifiedPricingIdentities,
+    });
+
+    expect(res.status).toBe(409);
+    const data = await res.json();
+    expect(data).toMatchObject({
+      code: 'INSUFFICIENT_STOCK',
+      catalogNumber: 'BL547B',
+      stockQuantity: 4,
+      requestedQuantity: 10,
+    });
+    expect(data.error).toContain('BL547B');
+    expect(data.error).toContain('当前库存 4');
+    expect(data.error).toContain('已选 10');
+  });
 });

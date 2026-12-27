@@ -46,6 +46,30 @@ type UnifiedPreviewDependencies = {
   resolveIdentities: typeof resolveUnifiedPricingIdentities;
 };
 
+class PricingInventoryError extends Error {
+  readonly code: 'UNIFIED_PRODUCT_OUT_OF_STOCK' | 'UNIFIED_INSUFFICIENT_STOCK';
+  readonly catalogNumber: string;
+  readonly productName: string;
+  readonly stockQuantity: number | null;
+  readonly requestedQuantity: number;
+
+  constructor(params: {
+    code: 'UNIFIED_PRODUCT_OUT_OF_STOCK' | 'UNIFIED_INSUFFICIENT_STOCK';
+    catalogNumber: string;
+    productName: string;
+    stockQuantity: number | null;
+    requestedQuantity: number;
+  }) {
+    super(params.code);
+    this.name = 'PricingInventoryError';
+    this.code = params.code;
+    this.catalogNumber = params.catalogNumber;
+    this.productName = params.productName;
+    this.stockQuantity = params.stockQuantity;
+    this.requestedQuantity = params.requestedQuantity;
+  }
+}
+
 function unifiedCampaignOverlapsLegacyDiscounts(items: VerifiedItem[], discounts: Record<string, number>): boolean {
   return items.some((item, index) => Boolean((item as VerifiedItem & { unifiedOccupiedPromotionId?: string | null }).unifiedOccupiedPromotionId
     ?? item.selectedPromotionId) && (discounts[String(index)] ?? 0) > 0);
@@ -215,17 +239,45 @@ async function unifiedVerifiedItems(
       });
 
     const checkAggregateStock = (indices: number[]) => {
-      const grouped = new Map<string, { quantity: number; available: boolean; stockQuantity: number | null }>();
+      const grouped = new Map<string, {
+        quantity: number;
+        available: boolean;
+        stockQuantity: number | null;
+        catalogNumber: string;
+        productName: string;
+      }>();
       for (const sourceIdx of indices) {
         const identity = identities[sourceIdx];
-        const entry = grouped.get(identity.id) ?? { quantity: 0, available: identity.available, stockQuantity: identity.stockQuantity };
+        const entry = grouped.get(identity.id) ?? {
+          quantity: 0,
+          available: identity.available,
+          stockQuantity: identity.stockQuantity,
+          catalogNumber: identity.catalogNumber,
+          productName: identity.name,
+        };
         entry.quantity += identity.quantity;
         if (!Number.isSafeInteger(entry.quantity)) throw new Error('INVALID_QUANTITY');
         grouped.set(identity.id, entry);
       }
       for (const group of grouped.values()) {
-        if (!group.available) throw new Error('UNIFIED_PRODUCT_OUT_OF_STOCK');
-        if (group.stockQuantity != null && group.stockQuantity >= 0 && group.stockQuantity < group.quantity) throw new Error('UNIFIED_INSUFFICIENT_STOCK');
+        if (!group.available) {
+          throw new PricingInventoryError({
+            code: 'UNIFIED_PRODUCT_OUT_OF_STOCK',
+            catalogNumber: group.catalogNumber,
+            productName: group.productName,
+            stockQuantity: group.stockQuantity,
+            requestedQuantity: group.quantity,
+          });
+        }
+        if (group.stockQuantity != null && group.stockQuantity >= 0 && group.stockQuantity < group.quantity) {
+          throw new PricingInventoryError({
+            code: 'UNIFIED_INSUFFICIENT_STOCK',
+            catalogNumber: group.catalogNumber,
+            productName: group.productName,
+            stockQuantity: group.stockQuantity,
+            requestedQuantity: group.quantity,
+          });
+        }
       }
     };
     if (!classifyMixedCart) checkAggregateStock(spotIndices);
@@ -458,10 +510,16 @@ async function post(req: NextRequest, dependencies: UnifiedPreviewDependencies) 
     const unavailableItem = priced.verifiedItems.find((item) => getVerifiedInventoryError(item));
     if (unavailableItem) {
       const inventoryError = getVerifiedInventoryError(unavailableItem);
+      const label = unavailableItem.catalogNumber
+        ? `${unavailableItem.catalogNumber}${unavailableItem.name ? `（${unavailableItem.name}）` : ''}`
+        : unavailableItem.name || '所选商品';
       return NextResponse.json({
-        error: inventoryError === 'INSUFFICIENT_STOCK' ? '库存不足，请刷新购物车后重试' : '商品当前缺货，请刷新购物车后重试',
+        error: inventoryError === 'INSUFFICIENT_STOCK'
+          ? `${label}库存不足${unavailableItem.stockQuantity != null && unavailableItem.stockQuantity >= 0 ? `：当前库存 ${unavailableItem.stockQuantity}，已选 ${unavailableItem.quantity}` : ''}，请返回购物车调整数量后重试`
+          : `${label}当前缺货，请返回购物车移除后重试`,
         code: inventoryError,
         catalogNumber: unavailableItem.catalogNumber,
+        ...(inventoryError === 'INSUFFICIENT_STOCK' ? { stockQuantity: unavailableItem.stockQuantity, requestedQuantity: unavailableItem.quantity } : {}),
       }, { status: 409 });
     }
 
@@ -756,6 +814,25 @@ async function post(req: NextRequest, dependencies: UnifiedPreviewDependencies) 
       return NextResponse.json({ error: '当前促销组合需要重新确认', code: message }, { status: 409 });
     }
     if (message === 'PROMOTION_PRICE_COVERAGE_REQUIRED') return NextResponse.json({ error: '部分商品没有可用价格，请询价或重新确认促销', code: message }, { status: 409 });
+    if (error instanceof PricingInventoryError) {
+      const label = error.catalogNumber
+        ? `${error.catalogNumber}${error.productName ? `（${error.productName}）` : ''}`
+        : error.productName || '所选商品';
+      if (error.code === 'UNIFIED_INSUFFICIENT_STOCK') {
+        return NextResponse.json({
+          error: `${label}库存不足：当前库存 ${error.stockQuantity}，已选 ${error.requestedQuantity}，请返回购物车调整数量后重试`,
+          code: 'INSUFFICIENT_STOCK',
+          catalogNumber: error.catalogNumber,
+          stockQuantity: error.stockQuantity,
+          requestedQuantity: error.requestedQuantity,
+        }, { status: 409 });
+      }
+      return NextResponse.json({
+        error: `${label}当前缺货，请返回购物车移除后重试`,
+        code: 'PRODUCT_OUT_OF_STOCK',
+        catalogNumber: error.catalogNumber,
+      }, { status: 409 });
+    }
     if (message === 'UNIFIED_INSUFFICIENT_STOCK') return NextResponse.json({ error: '库存不足，请刷新购物车后重试', code: 'INSUFFICIENT_STOCK' }, { status: 409 });
     if (message === 'UNIFIED_PRODUCT_OUT_OF_STOCK') return NextResponse.json({ error: '商品当前缺货，请刷新购物车后重试', code: 'PRODUCT_OUT_OF_STOCK' }, { status: 409 });
     if (message === 'PRODUCT_REQUIRES_INQUIRY' || message === 'INVALID_FALLBACK_PRICE' || message === 'CLIENT_FALLBACK_FORBIDDEN' || message === 'INVALID_QUANTITY' || message === 'INVALID_ITEM_QUANTITY' || message === 'PRODUCT_VARIANT_NOT_FOUND' || message === 'PRODUCT_VARIANT_MISMATCH' || message === 'PRODUCT_CATALOG_MISMATCH' || message === 'PRODUCT_BRAND_MISMATCH' || message === AMBIGUOUS_PRODUCT_CATALOG_NUMBER) {

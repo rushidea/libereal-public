@@ -29,6 +29,7 @@ import { useCustomerNotifications, useMarkNotificationModuleRead } from '@/conte
 import { dashboardTabNotificationModule } from '@/lib/customer-notification-modules';
 import { uiSurfaces } from '@/lib/ui-surfaces';
 import { InquiryIdText } from '@/components/InquiryIdDisplay';
+import { getProductDetailHref } from '@/lib/product-href';
 
 interface Order {
   id: string;
@@ -782,13 +783,13 @@ function WishlistPanel({ viewerId, wishlist, updateWishlist }: {
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
           {wishlist.map(item => (
             <div key={item.id} className={`overflow-hidden rounded-brand-lg transition-colors hover:border-[var(--brand-color-primary-border)] ${uiSurfaces.panel}`}>
-              <Link href={`/products/${item.id}`} className="block min-h-[44px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-color-focus-ring-readable)]">
+              <Link href={item.catalogNumber ? getProductDetailHref(item.catalogNumber, item.brand) : `/products/${encodeURIComponent(item.id)}`} className="block min-h-[44px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-color-focus-ring-readable)]">
                 <div className="flex h-32 items-center justify-center border-b border-[var(--brand-color-hairline)] bg-[var(--brand-color-bg-subtle)]">
                   <Package size={36} className="text-[var(--brand-color-text)]" />
                 </div>
               </Link>
               <div className="p-4">
-                <Link href={`/products/${item.id}`} className="block min-h-[44px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-color-focus-ring-readable)]">
+                <Link href={item.catalogNumber ? getProductDetailHref(item.catalogNumber, item.brand) : `/products/${encodeURIComponent(item.id)}`} className="block min-h-[44px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-color-focus-ring-readable)]">
                   <p className="mb-1 line-clamp-2 text-[length:var(--type-body)] font-medium text-[var(--brand-color-text)] hover:text-[var(--brand-color-text-interactive-hover)] text-[var(--brand-color-text)]">{item.name}</p>
                   <p className="text-[length:var(--type-meta)] text-[var(--brand-color-text-secondary)] mb-2">{item.brand} · {item.catalogNumber}</p>
                 </Link>
