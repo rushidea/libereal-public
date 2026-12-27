@@ -280,7 +280,7 @@ function RegisterCompleteForm() {
               手机号 <span className="text-[var(--brand-color-error-text)]">*</span>
             </label>
             <div className="relative">
-              <Phone className={`absolute left-3 top-1/2/2 w-4 h-4 ${uiSurfaces.mutedText}`} />
+              <Phone className={`absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 ${uiSurfaces.mutedText}`} />
               <input
                 id="register-phone"
                 type="tel"

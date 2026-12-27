@@ -280,7 +280,7 @@ export default function AdaptiveHeader({
             <div
               className={
                 mobileSearchExpanded && isMobileWidth
-                  ? 'absolute inset-x-0 top-1/2 z-[80] flex/2 items-center gap-2 bg-[var(--brand-color-bg-container)] py-1 dark:bg-[var(--brand-color-bg-elevated)]'
+                  ? 'absolute inset-x-0 top-1/2 z-[80] flex -translate-y-1/2 items-center gap-2 bg-[var(--brand-color-bg-container)] py-1 dark:bg-[var(--brand-color-bg-elevated)]'
                   : 'min-w-0 flex-1 flex items-center justify-end gap-0 sm:gap-2 lg:hidden'
               }
             >

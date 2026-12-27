@@ -173,7 +173,7 @@ export function RuleAdjustmentPanel({ meta, canEditCostPrice, disabled, onPrevie
           <div className="space-y-2 lg:col-span-2">
             <label htmlFor="pricing-brand-search" className={`block text-sm font-medium ${uiSurfaces.titleText}`}>搜索品牌</label>
             <div className="relative">
-              <Search size={16} aria-hidden="true" className={`pointer-events-none absolute left-3 top-1/2/2 ${uiSurfaces.textQuaternary}`} />
+              <Search size={16} aria-hidden="true" className={`pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 ${uiSurfaces.textQuaternary}`} />
               <input
                 id="pricing-brand-search"
                 type="search"
