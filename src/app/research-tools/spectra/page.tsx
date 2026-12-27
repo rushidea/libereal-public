@@ -34,9 +34,6 @@ export default function ResearchToolsSpectraPage() {
           >
             荧光光谱查看器
           </h1>
-          <p className={`mt-1.5 text-[length:var(--type-body)] ${uiSurfaces.textSecondary}`}>
-            比对常用荧光染料激发发射光谱与激光滤光片通道组合。
-          </p>
         </header>
 
         <ResearchToolsNav active="spectra" />

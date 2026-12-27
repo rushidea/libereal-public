@@ -20,7 +20,6 @@ export default function OrganizationsPage() {
             <div className="min-w-0 flex-1">
               <header className="mb-5 border-b border-[var(--brand-color-border)] pb-4 pt-1">
                 <h1 className={`libereal-heading-balance text-[length:var(--type-display)] font-medium leading-[1.15] tracking-[-0.03em] ${uiSurfaces.titleText}`}>组织管理</h1>
-                <p className={`mt-1 text-[length:var(--type-meta)] ${uiSurfaces.mutedText}`}>组织通过平台审核后，管理成员、角色和组织业务。</p>
               </header>
               <OrganizationsPanel />
             </div>

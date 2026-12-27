@@ -60,9 +60,6 @@ export default function FaqClient({ categories }: { categories: ExperimentFaqCat
             <h1 className="libereal-heading-balance text-[length:var(--type-display-mobile)] font-medium leading-[1.15] tracking-[-0.03em] text-[var(--brand-color-text)] sm:text-[length:var(--type-display)]">
               常见实验问题与解决方案
             </h1>
-            <p className={`mt-1 text-[length:var(--type-meta)] ${uiSurfaces.mutedText}`}>
-              覆盖细胞培养、Western Blot、ELISA、流式、IHC、免疫沉淀等常用实验场景
-            </p>
           </header>
 
           <div className="grid grid-cols-1 gap-6 lg:grid-cols-[220px_minmax(0,1fr)] lg:items-start">

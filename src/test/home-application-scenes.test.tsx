@@ -124,9 +124,9 @@ describe('homepage application scenes', () => {
       expect(featured).toHaveAttribute('href', `/scenes/${slug}`);
       const card = within(featured);
       expect(card.getByRole('heading', { name: title })).toBeInTheDocument();
-      expect(card.getByText(eyebrow, { selector: 'p' })).toBeInTheDocument();
+      expect(card.queryByText(eyebrow, { selector: 'p' })).toBeNull();
       expect(card.getByText(summary, { selector: 'p' })).toBeInTheDocument();
-      tags.forEach((tag) => expect(card.getByText(tag, { selector: 'span' })).toBeInTheDocument());
+      tags.forEach((tag) => expect(card.queryByText(tag, { selector: 'span' })).toBeNull());
       expect(grid.textContent).not.toMatch(/[A-Za-z]/);
       fireEvent.click(nextScene);
     });

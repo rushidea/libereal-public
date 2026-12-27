@@ -5,7 +5,6 @@ import Link from 'next/link';
 import {
   ArrowRight,
   BookOpen,
-  Compass,
   FlaskConical,
   Library,
   PackageCheck,
@@ -76,18 +75,14 @@ function SceneCard({ scene }: { scene: SceneDirectoryItem }) {
       <div className="flex flex-1 flex-col justify-between p-4 sm:p-5">
         <div>
           <div className="flex items-start justify-between gap-3">
-            <span className={`inline-flex items-center rounded-brand-sm border border-[var(--brand-color-border)] bg-[var(--brand-color-bg-subtle)] px-2.5 py-1 text-[length:var(--type-card-meta)] font-medium ${uiSurfaces.textInteractive}`}>
-              {scene.eyebrow}
-            </span>
+            <h3 className={`text-[length:var(--type-card-title)] font-medium leading-[var(--type-leading-card-title)] tracking-[var(--type-tracking-card-title)] libereal-heading-balance ${uiSurfaces.titleText}`}>
+              {scene.title}
+            </h3>
             <ArrowRight
-              className="mt-1 h-4 w-4 shrink-0 text-[var(--brand-color-text-secondary)] motion-safe:transition-transform motion-safe:group-hover:translate-x-0.5 group-hover:text-[var(--brand-color-text-interactive)]"
+              className="mt-0.5 h-4 w-4 shrink-0 text-[var(--brand-color-text-secondary)] motion-safe:transition-transform motion-safe:group-hover:translate-x-0.5 group-hover:text-[var(--brand-color-text-interactive)]"
               aria-hidden="true"
             />
           </div>
-
-          <h3 className={`mt-3 text-[length:var(--type-card-title)] font-medium leading-[var(--type-leading-card-title)] tracking-[var(--type-tracking-card-title)] libereal-heading-balance ${uiSurfaces.titleText}`}>
-            {scene.title}
-          </h3>
           <p className={`mt-1.5 line-clamp-2 text-[length:var(--type-card-body)] leading-[1.55] ${uiSurfaces.textSecondary}`}>
             {scene.summary}
           </p>
@@ -138,14 +133,10 @@ export default function ScenesDirectoryExplorer({
     <>
       <section className="mb-8 grid gap-4 lg:grid-cols-[1.08fr_0.92fr]">
         <div className={`rounded-brand-lg p-5 sm:p-6 ${uiSurfaces.panelStrong}`}>
-          <div className="mb-3 inline-flex items-center gap-2 text-[length:var(--type-meta)] font-medium text-[var(--brand-color-text-interactive)]">
-            <Compass className="h-4 w-4 shrink-0" aria-hidden="true" />
-            <span>应用与场景</span>
-          </div>
           <h1
             className={`max-w-2xl text-[length:var(--type-display-mobile)] font-medium leading-[var(--type-leading-display)] tracking-[var(--type-tracking-display)] sm:text-[length:var(--type-display)] ${uiSurfaces.headingBalance} ${uiSurfaces.titleText}`}
           >
-            按实验类型查找资料和工具
+            应用与场景
           </h1>
           <div className="mt-5 grid gap-2.5 sm:grid-cols-3">
             <a

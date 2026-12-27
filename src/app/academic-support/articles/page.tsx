@@ -31,17 +31,11 @@ export default function AcademicArticlesPage() {
         />
 
         <header className="mb-6 border-b border-[var(--brand-color-border)] pb-5">
-          <p className={`text-[length:var(--type-meta)] font-medium ${uiSurfaces.textInteractive}`}>
-            学术支持
-          </p>
           <h1
-            className={`mt-1 libereal-heading-balance text-[length:var(--type-display-mobile)] font-medium leading-[var(--type-leading-display)] tracking-[var(--type-tracking-display)] sm:text-[length:var(--type-display)] ${uiSurfaces.titleText}`}
+            className={`libereal-heading-balance text-[length:var(--type-display-mobile)] font-medium leading-[var(--type-leading-display)] tracking-[var(--type-tracking-display)] sm:text-[length:var(--type-display)] ${uiSurfaces.titleText}`}
           >
             服务号文章
           </h1>
-          <p className={`mt-2 max-w-2xl text-[length:var(--type-body)] leading-relaxed ${uiSurfaces.textSecondary}`}>
-            汇总实验室选型经验、常见故障排查与日常科研实践专栏文章。
-          </p>
         </header>
 
         <WechatArticleList articles={articles} />

@@ -98,8 +98,7 @@ export default async function TracEngineeringComponentsPage() {
 
             <section id="components" tabIndex={-1} className="scroll-mt-[52px] lg:scroll-mt-0 py-8 sm:py-10" aria-labelledby="components-heading">
               <div className="max-w-[68ch]">
-                <p className="font-mono text-[length:var(--type-meta)] uppercase tracking-[0.12em] text-[var(--brand-color-text-secondary)]">Component candidates</p>
-                <h2 id="components-heading" className="mt-3 font-medium libereal-heading-balance text-[length:var(--type-section-mobile)] tracking-[-0.025em] text-[var(--brand-color-text)] sm:text-[length:var(--type-section)]">
+                <h2 id="components-heading" className="font-medium libereal-heading-balance text-[length:var(--type-section-mobile)] tracking-[-0.025em] text-[var(--brand-color-text)] sm:text-[length:var(--type-section)]">
                   科研工作流组件
                 </h2>
                 <p className="mt-4 leading-[1.65] text-[var(--brand-color-text-secondary)]">
@@ -143,8 +142,7 @@ export default async function TracEngineeringComponentsPage() {
             </section>
 
             <section id="coverage" tabIndex={-1} className="scroll-mt-[52px] lg:scroll-mt-0 py-10 sm:py-12" aria-labelledby="coverage-heading">
-              <p className="font-mono text-[length:var(--type-meta)] uppercase tracking-[0.12em] text-[var(--brand-color-text-secondary)]">Coverage and gaps</p>
-              <h2 id="coverage-heading" className="mt-3 font-medium libereal-heading-balance text-[length:var(--type-section-mobile)] tracking-[-0.025em] text-[var(--brand-color-text)] sm:text-[length:var(--type-section)]">
+              <h2 id="coverage-heading" className="font-medium libereal-heading-balance text-[length:var(--type-section-mobile)] tracking-[-0.025em] text-[var(--brand-color-text)] sm:text-[length:var(--type-section)]">
                 需求覆盖与证据空缺
               </h2>
               <div className="mt-8 divide-y divide-[var(--brand-color-border)] border-y border-[var(--brand-color-border)]">
@@ -168,8 +166,7 @@ export default async function TracEngineeringComponentsPage() {
 
             <section id="seo-review" tabIndex={-1} className="scroll-mt-[52px] lg:scroll-mt-0 border-t border-[var(--brand-color-border)] py-10 sm:py-12" aria-labelledby="seo-review-heading">
               <div className="max-w-[68ch]">
-                <p className="font-mono text-[length:var(--type-meta)] uppercase tracking-[0.12em] text-[var(--brand-color-text-secondary)]">Internal content model</p>
-                <h2 id="seo-review-heading" className="mt-3 font-medium libereal-heading-balance text-[length:var(--type-section-mobile)] tracking-[-0.025em] text-[var(--brand-color-text)] sm:text-[length:var(--type-section)]">
+                <h2 id="seo-review-heading" className="font-medium libereal-heading-balance text-[length:var(--type-section-mobile)] tracking-[-0.025em] text-[var(--brand-color-text)] sm:text-[length:var(--type-section)]">
                   SEO 结构审阅
                 </h2>
                 <p className="mt-4 leading-[1.65] text-[var(--brand-color-text-secondary)]">
@@ -230,8 +227,7 @@ export default async function TracEngineeringComponentsPage() {
 
             <section id="faq-review" tabIndex={-1} className="scroll-mt-[52px] lg:scroll-mt-0 border-t border-[var(--brand-color-border)] py-10 sm:py-12" aria-labelledby="faq-review-heading">
               <div className="max-w-[68ch]">
-                <p className="font-mono text-[length:var(--type-meta)] uppercase tracking-[0.12em] text-[var(--brand-color-text-secondary)]">Answer boundary review</p>
-                <h2 id="faq-review-heading" className="mt-3 font-medium libereal-heading-balance text-[length:var(--type-section-mobile)] tracking-[-0.025em] text-[var(--brand-color-text)] sm:text-[length:var(--type-section)]">
+                <h2 id="faq-review-heading" className="font-medium libereal-heading-balance text-[length:var(--type-section-mobile)] tracking-[-0.025em] text-[var(--brand-color-text)] sm:text-[length:var(--type-section)]">
                   客服意图预览
                 </h2>
                 <p className="mt-4 leading-[1.65] text-[var(--brand-color-text-secondary)]">

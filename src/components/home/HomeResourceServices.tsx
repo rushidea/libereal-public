@@ -474,7 +474,7 @@ function PaginatedResourceCard({
 }: {
   cardRef: RefObject<HTMLDivElement | null>;
   title: string;
-  subtitle: string;
+  subtitle?: string;
   banner: { day: string; night: string; alt: string };
   categoryStrip?: ReactNode;
   contentKey?: string | number;
@@ -527,9 +527,11 @@ function PaginatedResourceCard({
         >
           {title}
         </h3>
-        <p className={`mt-1 text-[length:var(--type-card-body)] font-normal leading-[1.55] ${uiSurfaces.textSecondary}`}>
-          {subtitle}
-        </p>
+        {subtitle ? (
+          <p className={`mt-1 text-[length:var(--type-card-body)] font-normal leading-[1.55] ${uiSurfaces.textSecondary}`}>
+            {subtitle}
+          </p>
+        ) : null}
         {categoryStrip ? <div className="mt-2.5">{categoryStrip}</div> : null}
       </div>
       <div className="min-h-[16rem] flex-1">
@@ -790,7 +792,6 @@ export default function HomeResourceServices() {
         <Reveal>
           <HomeSectionHeader
             title="资源与服务"
-            subtitle="常用实验指南、开源分析工具与站内计算检索，一站直达。"
             className="mb-6 sm:mb-8"
           />
         </Reveal>
@@ -800,7 +801,6 @@ export default function HomeResourceServices() {
             <PaginatedResourceCard
               cardRef={protocolTimer.cardRef}
               title="实验方法"
-              subtitle="从基础入手，熟悉标准实验流程，助您轻松科研起步。"
               banner={BANNER_IMAGES.methods}
               categoryStrip={
                 <CompactCategoryStrip
@@ -842,7 +842,6 @@ export default function HomeResourceServices() {
             <PaginatedResourceCard
               cardRef={toolTimer.cardRef}
               title="公共分析工具"
-              subtitle="精选开源和免费科研分析工具，减少商业软件开支。"
               banner={BANNER_IMAGES.tools}
               categoryStrip={
                 <CompactCategoryStrip
@@ -899,9 +898,6 @@ export default function HomeResourceServices() {
                   >
                     技术支持
                   </h3>
-                  <p className={`mt-1 text-[length:var(--type-card-body)] font-normal leading-[1.55] ${uiSurfaces.textSecondary}`}>
-                    常用浓度换算、荧光光谱、缓冲液配方与 CD 分子查询，打开即用。
-                  </p>
                 </div>
                 <Link
                   href="/research-tools"

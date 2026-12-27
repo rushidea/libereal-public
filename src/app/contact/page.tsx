@@ -46,9 +46,6 @@ export default function ContactPage() {
           <h1 className="libereal-heading-balance text-[length:var(--type-display-mobile)] font-medium leading-[1.15] tracking-[-0.03em] text-[var(--brand-color-text)] sm:text-[length:var(--type-display)]">
             联系我们
           </h1>
-          <p className={`mt-1 text-[length:var(--type-meta)] ${uiSurfaces.mutedText}`}>
-            产品咨询、技术支持与商务合作
-          </p>
         </header>
 
         <section aria-label="联系渠道" className="mb-6 grid grid-cols-1 gap-4 md:grid-cols-3">
@@ -105,9 +102,6 @@ export default function ContactPage() {
               </div>
               <p className="text-[length:var(--type-body)] font-medium text-[var(--brand-color-text)]">搜索：天放生物试剂</p>
               <p className={`mt-1 text-[length:var(--type-card-meta)] ${uiSurfaces.mutedText}`}>实验技巧与产品使用分享</p>
-            </div>
-            <div className="mt-4 border-t border-[var(--brand-color-border)] pt-3">
-              <p className={`text-[length:var(--type-card-meta)] ${uiSurfaces.textSecondary}`}>持续更新一线实验操作经验</p>
             </div>
           </article>
         </section>

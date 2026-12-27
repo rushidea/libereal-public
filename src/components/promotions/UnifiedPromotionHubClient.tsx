@@ -183,9 +183,7 @@ function HubForViewer({ hub, ready, identityError }: { hub: HubConfig; ready: bo
     <header className={styles.hero}>
       <div>
         <h1>{hub.title}</h1>
-        <p className={styles.meta}>
-          {hub.description ?? `${hub.brands.map((b) => b.label ?? b.name).join(' / ')} 常买试剂与耗材直降加购，选中商品一键加车`}
-        </p>
+        {hub.description ? <p className={styles.meta}>{hub.description}</p> : null}
       </div>
       <div className={styles.filters}>
         <div className={styles.searchbar}>

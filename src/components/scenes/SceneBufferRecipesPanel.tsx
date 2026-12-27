@@ -74,22 +74,17 @@ export default function SceneBufferRecipesPanel({ buffers }: SceneBufferRecipesP
 
   return (
     <div className={`rounded-brand-lg p-4 sm:p-5 ${uiSurfaces.panel}`}>
-      <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
-        <div className="min-w-0">
-          <div className="flex items-center gap-2">
-            <FlaskConical
-              className="h-4 w-4 shrink-0 text-[var(--brand-color-text-interactive)]"
-              aria-hidden="true"
-            />
-            <h3
-              className={`text-[length:var(--type-card-title)] font-medium leading-[var(--type-leading-card-title)] tracking-[var(--type-tracking-card-title)] ${uiSurfaces.titleText}`}
-            >
-              常用缓冲液配方
-            </h3>
-          </div>
-          <p className={`mt-1 text-[length:var(--type-card-meta)] ${uiSurfaces.textSecondary}`}>
-            按目标配制体积动态换算用量，可直接跳转到试剂目录查货。
-          </p>
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex min-w-0 items-center gap-2">
+          <FlaskConical
+            className="h-4 w-4 shrink-0 text-[var(--brand-color-text-interactive)]"
+            aria-hidden="true"
+          />
+          <h3
+            className={`text-[length:var(--type-card-title)] font-medium leading-[var(--type-leading-card-title)] tracking-[var(--type-tracking-card-title)] ${uiSurfaces.titleText}`}
+          >
+            常用缓冲液配方
+          </h3>
         </div>
 
         <Link

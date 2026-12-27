@@ -137,14 +137,9 @@ function BrandsPageContent() {
               <div className={uiSurfaces.iconTile}>
                 <Tag aria-hidden="true" className="size-5" />
               </div>
-              <div>
-                <h1 className="text-[var(--brand-color-text)] text-[length:var(--type-display-mobile)] sm:text-[length:var(--type-display)] leading-[var(--type-leading-display)] tracking-[var(--type-tracking-display)] font-medium libereal-heading-balance">
-                  品牌中心
-                </h1>
-                <p className={`mt-0.5 text-[length:var(--type-meta)] ${uiSurfaces.textSecondary}`}>
-                  按厂家浏览目录、子品牌与官方促销活动
-                </p>
-              </div>
+              <h1 className="text-[var(--brand-color-text)] text-[length:var(--type-display-mobile)] sm:text-[length:var(--type-display)] leading-[var(--type-leading-display)] tracking-[var(--type-tracking-display)] font-medium libereal-heading-balance">
+                品牌中心
+              </h1>
             </div>
 
             <div className="relative w-full sm:w-72">
@@ -317,7 +312,7 @@ function BrandsPageContent() {
                 可咨询品牌
               </h2>
               <p className={`mt-1 text-[length:var(--type-meta)] ${uiSurfaces.textSecondary}`}>
-                品牌产品目录待完善，可联系确认具体产品与供货情况。
+                可按货号询价
               </p>
             </div>
             <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">

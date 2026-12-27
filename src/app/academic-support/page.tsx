@@ -70,9 +70,7 @@ export default function AcademicSupportPage() {
       <SiteOverviewPage
         navigationId="academic-support"
         title="学术支持"
-        subtitle="前沿研究热点综述、期刊论文速递、科普文章与实验技术答疑"
         heroMedia={{
-          eyebrow: 'LIBEREAL 学术支持',
           imageSrc: '/images/home/resource-methods.webp',
           imageAlt: '查阅科研文献与学术资料',
         }}

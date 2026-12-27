@@ -300,9 +300,6 @@ export default function SceneCoreMerchandising({
               >
                 本场景常用试剂与耗材
               </h2>
-              <p className={`mt-1 text-[length:var(--type-body)] leading-[var(--type-leading-body)] ${uiSurfaces.textSecondary}`}>
-                从在售现货与常备目录中动态轮换推荐，按实验关键环节快速挑选。
-              </p>
             </div>
             <div className="flex flex-wrap items-center gap-3">
               {!loading ? (

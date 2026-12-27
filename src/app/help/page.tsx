@@ -41,9 +41,6 @@ export default function HelpPage() {
           <h1 className="libereal-heading-balance text-[length:var(--type-display-mobile)] font-medium leading-[1.15] tracking-[-0.03em] text-[var(--brand-color-text)] sm:text-[length:var(--type-display)]">
             帮助与支持
           </h1>
-          <p className={`mt-1 text-[length:var(--type-meta)] ${uiSurfaces.mutedText}`}>
-            常见问题与解答，如仍有疑问欢迎联系我们
-          </p>
         </header>
 
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_300px] lg:items-start">

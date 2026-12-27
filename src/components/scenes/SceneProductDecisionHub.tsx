@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { ExternalLink, ShoppingBag, Target } from 'lucide-react';
+import { ExternalLink, ShoppingBag } from 'lucide-react';
 import type { SceneDecisionPoint } from '@/data/scenes';
 import SceneHashLink from '@/components/scenes/SceneHashLink';
 import { uiSurfaces } from '@/lib/ui-surfaces';
@@ -22,19 +22,12 @@ export default function SceneProductDecisionHub({
 }: SceneProductDecisionHubProps) {
   return (
     <section className={`mb-8 p-4 sm:p-5 ${sceneSurfaceClasses.section}`}>
-      <div className="mb-5">
-        <div className="mb-2 inline-flex items-center gap-1.5 rounded-full border border-[var(--brand-color-primary-border)] bg-[var(--surface-badge)] px-3 py-1 text-[length:var(--type-meta)] font-medium text-[var(--brand-color-text-interactive)]">
-          <Target className="h-3.5 w-3.5 shrink-0" aria-hidden />
-          {ui.sectionBadge}
-        </div>
+      <div className="mb-4">
         <h2
           className={`text-[length:var(--type-section-mobile)] font-medium leading-[var(--type-leading-section)] tracking-[var(--type-tracking-section)] sm:text-[length:var(--type-section)] ${uiSurfaces.headingBalance} ${sceneSurfaceClasses.text}`}
         >
           {ui.title}
         </h2>
-        <p className={`mt-1 text-[length:var(--type-body)] leading-[var(--type-leading-body)] ${sceneSurfaceClasses.mutedText}`}>
-          {ui.subtitle}
-        </p>
       </div>
 
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
@@ -76,7 +69,6 @@ export default function SceneProductDecisionHub({
       </div>
 
       <div className={`mt-4 flex flex-wrap items-center gap-3 rounded-brand border border-dashed px-4 py-3 ${sceneSurfaceClasses.card}`}>
-        <p className={`text-[length:var(--type-body)] ${sceneSurfaceClasses.mutedText}`}>已明确需求？</p>
         <Link
           href={ui.browseProductsHref}
           className={`inline-flex min-h-[44px] items-center gap-1.5 rounded-brand px-3 py-2 text-[length:var(--type-button)] font-medium text-[var(--brand-color-text-interactive)] transition hover:bg-[var(--surface-hover)] sm:min-h-[36px] ${sceneSurfaceClasses.subPanel} ${sceneSurfaceClasses.focusRing}`}

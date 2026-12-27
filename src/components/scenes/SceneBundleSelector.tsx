@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import Link from 'next/link';
-import { CheckCircle2, Copy, ExternalLink, ShoppingBag, Star } from 'lucide-react';
+import { CheckCircle2, Copy, ExternalLink, Star } from 'lucide-react';
 import type { SceneBundle, SceneIntent, SceneLevel } from '@/data/scenes';
 import { sceneIntentLabels, sceneLevelLabels } from '@/data/scenes';
 import { uiSurfaces } from '@/lib/ui-surfaces';
@@ -61,21 +61,12 @@ export default function SceneBundleSelector({ bundles, sceneTitle }: Props) {
 
   return (
     <section className={`mb-8 p-4 sm:p-5 ${sceneSurfaceClasses.section}`}>
-      <div className="mb-5 flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
-        <div>
-          <div className="mb-2 inline-flex items-center gap-1.5 rounded-full border border-[var(--brand-color-primary-border)] bg-[var(--surface-badge)] px-3 py-1 text-[length:var(--type-meta)] font-medium text-[var(--brand-color-text-interactive)]">
-            <ShoppingBag className="h-3.5 w-3.5 shrink-0" aria-hidden />
-            分级选购建议
-          </div>
-          <h2
-            className={`text-[length:var(--type-section-mobile)] font-medium leading-[var(--type-leading-section)] tracking-[var(--type-tracking-section)] sm:text-[length:var(--type-section)] ${uiSurfaces.headingBalance} ${sceneSurfaceClasses.text}`}
-          >
-            我该买什么？
-          </h2>
-          <p className={`mt-1 text-[length:var(--type-body)] leading-[var(--type-leading-body)] ${sceneSurfaceClasses.mutedText}`}>
-            选择您的经验阶段与采购目的，查看对应的必买清单与产品建议。
-          </p>
-        </div>
+      <div className="mb-4">
+        <h2
+          className={`text-[length:var(--type-section-mobile)] font-medium leading-[var(--type-leading-section)] tracking-[var(--type-tracking-section)] sm:text-[length:var(--type-section)] ${uiSurfaces.headingBalance} ${sceneSurfaceClasses.text}`}
+        >
+          选购建议
+        </h2>
       </div>
 
       <div className="mb-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:gap-4">
@@ -198,10 +189,6 @@ export default function SceneBundleSelector({ bundles, sceneTitle }: Props) {
           </div>
         )}
       </div>
-
-      <p className={`mt-3 text-[length:var(--type-meta)] ${sceneSurfaceClasses.mutedText}`}>
-        仅供参考，具体品牌与货号请至产品中心选型；不同实验室和样本情况可能有所不同。
-      </p>
     </section>
   );
 }

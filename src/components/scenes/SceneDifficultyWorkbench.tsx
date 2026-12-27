@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from 'react';
 import Link from 'next/link';
-import { CheckCircle2, ClipboardCheck, ExternalLink, Lightbulb, Wrench } from 'lucide-react';
+import { CheckCircle2, ClipboardCheck, ExternalLink, Lightbulb } from 'lucide-react';
 import type { SceneDifficulty } from '@/data/scenes';
 import { uiSurfaces } from '@/lib/ui-surfaces';
 import { sceneSurfaceClasses, type SceneTheme } from '@/lib/scene-theme';
@@ -28,21 +28,12 @@ export default function SceneDifficultyWorkbench({ difficulties, ui }: SceneDiff
 
   return (
     <section className={`mb-8 p-4 sm:p-5 ${sceneSurfaceClasses.section}`}>
-      <div className="mb-5 flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
-        <div>
-          <div className="mb-2 inline-flex items-center gap-1.5 rounded-full border border-[var(--brand-color-warning-border)] bg-[var(--brand-color-warning-bg)] px-3 py-1 text-[length:var(--type-meta)] font-medium text-[var(--brand-color-warning-text)]">
-            <Wrench className="h-3.5 w-3.5 shrink-0" aria-hidden />
-            {ui.sectionBadge}
-          </div>
-          <h2
-            className={`text-[length:var(--type-section-mobile)] font-medium leading-[var(--type-leading-section)] tracking-[var(--type-tracking-section)] sm:text-[length:var(--type-section)] ${uiSurfaces.headingBalance} ${sceneSurfaceClasses.text}`}
-          >
-            {ui.title}
-          </h2>
-          <p className={`mt-1 text-[length:var(--type-body)] leading-[var(--type-leading-body)] ${sceneSurfaceClasses.mutedText}`}>
-            {ui.subtitle}
-          </p>
-        </div>
+      <div className="mb-4 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+        <h2
+          className={`text-[length:var(--type-section-mobile)] font-medium leading-[var(--type-leading-section)] tracking-[var(--type-tracking-section)] sm:text-[length:var(--type-section)] ${uiSurfaces.headingBalance} ${sceneSurfaceClasses.text}`}
+        >
+          {ui.title}
+        </h2>
         <div
           className={`shrink-0 rounded-brand px-3 py-2 text-[length:var(--type-meta)] tabular-nums ${sceneSurfaceClasses.card} ${sceneSurfaceClasses.mutedText}`}
         >
@@ -161,9 +152,6 @@ export default function SceneDifficultyWorkbench({ difficulties, ui }: SceneDiff
                   {ui.adviceTitle}
                 </p>
               </div>
-              <p className={`mb-3 text-[length:var(--type-card-body)] leading-[var(--type-leading-body)] ${sceneSurfaceClasses.mutedText}`}>
-                {ui.adviceLead}
-              </p>
               <p className={`mb-3 text-[length:var(--type-card-body)] leading-[var(--type-leading-body)] ${sceneSurfaceClasses.mutedText}`}>
                 {activeDifficulty.bundleHint}
               </p>
