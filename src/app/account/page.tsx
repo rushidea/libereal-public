@@ -557,10 +557,7 @@ function NotificationsPanel() {
         <div className="flex items-center justify-between gap-4">
           <div className="flex items-center gap-3">
             <Bell className="text-[var(--brand-color-text-interactive)]" size={22} />
-            <div>
-              <h2 className={`text-[length:var(--type-card-title)] font-medium ${uiSurfaces.titleText} libereal-heading-balance`}>消息中心</h2>
-              <p className={`text-[length:var(--type-meta)] ${uiSurfaces.mutedText}`}>查看您的所有消息</p>
-            </div>
+            <h2 className={`text-[length:var(--type-card-title)] font-medium ${uiSurfaces.titleText} libereal-heading-balance`}>消息中心</h2>
           </div>
           {unreadCount > 0 && <button onClick={markAllAsRead} className="flex items-center gap-1 text-[length:var(--type-body)] text-[var(--brand-color-text-interactive)] hover:text-[var(--brand-color-text-interactive-hover)] dark:hover:text-brand-400 min-h-[44px] min-w-[44px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-color-focus-ring-readable)]"><CheckCheck className="w-4 h-4" />全部已读</button>}
         </div>

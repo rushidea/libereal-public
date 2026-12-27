@@ -31,15 +31,12 @@ export default function ResearchTrendsPage() {
             { label: '研究热点' },
           ]}
         />
-        <header className="grid gap-6 border-b border-[var(--brand-color-border)] pb-8 sm:pb-10 lg:grid-cols-[minmax(0,1fr)_20rem] lg:items-center lg:gap-10">
+        <header className="mb-8 grid gap-6 border-b border-[var(--brand-color-border)] pb-6 sm:pb-8 lg:grid-cols-[minmax(0,1fr)_20rem] lg:items-center lg:gap-10">
           <div className="max-w-4xl">
             <p className={`font-mono font-normal tabular-nums ${miniReviewStyles.meta}`}>{researchTrendsSnapshot.researchWindow}</p>
-            <h1 className={`mt-3 ${miniReviewStyles.displayTitle}`}>
+            <h1 className={`mt-2 ${miniReviewStyles.displayTitle}`}>
               生命科学与医学研究热点
             </h1>
-            <p className={`mt-4 max-w-3xl ${miniReviewStyles.body}`}>
-              按研究类别整理论文、实验方法和转化研究，呈现值得继续阅读的方向及其适用边界。
-            </p>
           </div>
           <dl className={`p-4 ${miniReviewStyles.card}`}>
             <div className="flex items-baseline justify-between gap-4">
@@ -49,22 +46,11 @@ export default function ResearchTrendsPage() {
           </dl>
         </header>
 
-        <section className="grid gap-4 py-8 md:grid-cols-2" aria-label="证据标准与适用边界">
-          <article className={`border-l-2 border-l-[var(--brand-color-primary)] p-4 ${miniReviewStyles.card}`}>
-            <h2 className={miniReviewStyles.cardTitle}>热点遴选与证据标准</h2>
-            <p className={`mt-2 ${miniReviewStyles.cardBody}`}>
-              页面收录的方向均有来自不同研究问题或方法的公开报道，并可追溯至原始来源。单篇论文适合作为线索，不能代表整个方向。
-            </p>
-          </article>
-          <article className={`border-l-2 border-l-[var(--brand-color-warning)] p-4 ${miniReviewStyles.card}`}>
-            <h2 className={miniReviewStyles.cardTitle}>适用范围与边界</h2>
-            <p className={`mt-2 ${miniReviewStyles.cardBody}`}>
-              本页用于了解研究方向和原始文献；临床判断、诊疗建议、实验方案和产品选择，仍须依据具体研究对象、实验条件及相关规范。
-            </p>
-          </article>
-        </section>
-
         <ResearchTrendsExplorer snapshot={researchTrendsSnapshot} metricsByTopicId={corpusMetrics.metricsByTopicId} />
+
+        <p className={`mt-10 border-t border-[var(--brand-color-border)] pt-5 text-[length:var(--type-meta)] ${uiSurfaces.textSecondary}`}>
+          本页内容整理自公开发表文献，仅供科研方向参考，不构成临床诊疗或实验方案建议。
+        </p>
       </main>
       <SiteFooter />
       <MobileBottomNav />

@@ -34,9 +34,6 @@ export default function ResearchToolsCdMarkersPage() {
           >
             CD 分子查询
           </h1>
-          <p className={`mt-1.5 text-[length:var(--type-body)] ${uiSurfaces.textSecondary}`}>
-            按 CD 编号、别名、细胞谱系及功能快速检索 HLDA 标志物信息。
-          </p>
         </header>
 
         <ResearchToolsNav active="cd-markers" />

@@ -40,10 +40,8 @@ export default function ProductCategoriesPage() {
             ]}
           />
         </div>
-        <header className="border-b border-[var(--brand-color-border)] pb-6">
-          <p className={`text-[length:var(--type-meta)] font-medium ${uiSurfaces.textInteractive}`}>产品分类</p>
-          <h1 className={`mt-2 libereal-heading-balance text-[length:var(--type-display-mobile)] font-medium leading-[var(--type-leading-display)] tracking-[var(--type-tracking-display)] sm:text-[length:var(--type-display)] ${uiSurfaces.titleText}`}>按实验需求浏览科研产品</h1>
-          <p className={`mt-3 max-w-3xl text-[length:var(--type-body)] leading-relaxed ${uiSurfaces.textSecondary}`}>从实验步骤和耗材用途进入产品目录。各分类页提供选型核对要点，并链接到可继续筛选的目录分类。</p>
+        <header className="border-b border-[var(--brand-color-border)] pb-5">
+          <h1 className={`libereal-heading-balance text-[length:var(--type-display-mobile)] font-medium leading-[var(--type-leading-display)] tracking-[var(--type-tracking-display)] sm:text-[length:var(--type-display)] ${uiSurfaces.titleText}`}>按实验需求浏览科研产品</h1>
         </header>
         <div className="mt-8 grid gap-4 sm:grid-cols-2">
           {productSeoCategories.map((category) => (
@@ -58,7 +56,6 @@ export default function ProductCategoriesPage() {
         </div>
         <section aria-labelledby="category-brands-heading" className="mt-12 border-t border-[var(--brand-color-border)] pt-10">
           <h2 id="category-brands-heading" className={`libereal-heading-balance text-[length:var(--type-section-mobile)] font-medium leading-[var(--type-leading-section)] tracking-[var(--type-tracking-section)] sm:text-[length:var(--type-section)] ${uiSurfaces.titleText}`}>品牌与采购</h2>
-          <p className={`mt-2 max-w-3xl text-[length:var(--type-body)] leading-relaxed ${uiSurfaces.textSecondary}`}>品牌页展示目录中可浏览的产品信息。对于当前目录未展示的具体型号，也可通过询价入口沟通需求；该入口不代表现货或库存承诺。</p>
           <div className="mt-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {categoryBrands.map((brand) => (
               <Link key={brand.name} href={brandPageHref(brand.dbName ?? brand.name)} className={`flex flex-col justify-between rounded-brand-lg p-5 transition-colors hover:border-[var(--brand-color-primary-border-hover)] ${uiSurfaces.panel} ${uiSurfaces.focusRing}`}>

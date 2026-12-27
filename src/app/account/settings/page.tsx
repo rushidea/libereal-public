@@ -551,10 +551,7 @@ function AccountSettings() {
             <div className="min-w-0 flex-1">
           {notice && <div className="mb-4">{notice}</div>}
           <header className="mb-4 flex flex-wrap items-end justify-between gap-2 border-b border-[var(--brand-color-border)] pb-4 pt-1">
-            <div>
-              <h1 className="libereal-heading-balance text-[length:var(--type-display)] font-medium leading-[1.15] tracking-[-0.03em] text-[var(--brand-color-text)]">账户设置</h1>
-              <p className="mt-1 text-[length:var(--type-meta)] text-[var(--brand-color-text-secondary)]">修改您的个人信息</p>
-            </div>
+            <h1 className="libereal-heading-balance text-[length:var(--type-display)] font-medium leading-[1.15] tracking-[-0.03em] text-[var(--brand-color-text)]">账户设置</h1>
             {profile.institutionName && (
               <p className="text-[length:var(--type-meta)] text-[var(--brand-color-text-secondary)]">{profile.institutionName}</p>
             )}
@@ -580,9 +577,8 @@ function AccountSettings() {
 
           <section id="settings-basic" className={`${uiSurfaces.panel} mb-6 scroll-mt-24 overflow-hidden rounded-brand-lg`}>
             <div className="p-5 sm:p-6">
-              <div className="mb-5 flex flex-wrap items-baseline justify-between gap-2 border-b border-[var(--brand-color-border)] pb-3">
+              <div className="mb-5 border-b border-[var(--brand-color-border)] pb-3">
                 <h2 className="text-[length:var(--type-section)] font-medium text-[var(--brand-color-text)] libereal-heading-balance">基本信息</h2>
-                <p className="text-[length:var(--type-card-meta)] text-[var(--brand-color-text-secondary)]">用于订单开票与科研采购联系人核验</p>
               </div>
               {googleLinkStatus === 'success' && (
                 <div className="mb-4 flex items-center gap-2 rounded-brand border border-[var(--brand-color-success-border)] bg-[var(--brand-color-success-bg)] px-4 py-3 text-[length:var(--type-body)] text-[var(--brand-color-success-text)]">

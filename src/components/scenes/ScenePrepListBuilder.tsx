@@ -9,7 +9,6 @@ import {
   Copy,
   Download,
   ExternalLink,
-  FlaskConical,
   Minus,
   Package,
   PackageCheck,
@@ -713,30 +712,18 @@ export default function ScenePrepListBuilder({ sceneSlug, ui }: ScenePrepListBui
 
   return (
     <section className={`mb-8 ${sceneSurfaceClasses.section} p-4 sm:p-5`}>
-      <div className="mb-5">
-        <div>
-          <div className="mb-2 inline-flex items-center gap-1.5 rounded-full border border-[var(--brand-color-primary-border)] bg-[var(--surface-badge)] px-3 py-1 text-[length:var(--type-meta)] font-medium text-[var(--brand-color-text-interactive)]">
-            <FlaskConical className="h-3.5 w-3.5 shrink-0" aria-hidden />
-            {ui.sectionBadge}
-          </div>
-          <h2
-            className={`text-[length:var(--type-section-mobile)] font-medium leading-[var(--type-leading-section)] tracking-[var(--type-tracking-section)] sm:text-[length:var(--type-section)] ${uiSurfaces.headingBalance} ${sceneSurfaceClasses.text}`}
-          >
-            {config.title}
-          </h2>
-          <p className={`mt-1 text-[length:var(--type-body)] leading-[var(--type-leading-body)] ${sceneSurfaceClasses.mutedText}`}>
-            {config.summary}
-          </p>
-        </div>
+      <div className="mb-4">
+        <h2
+          className={`text-[length:var(--type-section-mobile)] font-medium leading-[var(--type-leading-section)] tracking-[var(--type-tracking-section)] sm:text-[length:var(--type-section)] ${uiSurfaces.headingBalance} ${sceneSurfaceClasses.text}`}
+        >
+          {config.title}
+        </h2>
       </div>
 
       {sceneSlug === 'western-blot' ? (
         <div className="space-y-4">
           <div className={`${sceneSurfaceClasses.card} p-4`}>
-            <div className="mb-3">
-              <p className={`text-[length:var(--type-card-title-compact)] font-medium ${sceneSurfaceClasses.text}`}>{ui.conditionsTitle}</p>
-              <p className={`mt-0.5 text-[length:var(--type-card-meta)] ${sceneSurfaceClasses.mutedText}`}>{ui.conditionsHint}</p>
-            </div>
+            <p className={`mb-3 text-[length:var(--type-card-title-compact)] font-medium ${sceneSurfaceClasses.text}`}>{ui.conditionsTitle}</p>
             <div className="grid gap-4 sm:grid-cols-3">
               {configGroups.map((group) => (
                 <div key={group.id}>
@@ -776,7 +763,6 @@ export default function ScenePrepListBuilder({ sceneSlug, ui }: ScenePrepListBui
             <div className="mb-3 flex flex-wrap items-center gap-2">
               <Calculator className="h-4 w-4 shrink-0 text-[var(--brand-color-text-interactive)]" aria-hidden />
               <p className={`text-[length:var(--type-card-title-compact)] font-medium ${sceneSurfaceClasses.text}`}>{ui.paramsTitle}</p>
-              <p className={`ml-auto text-[length:var(--type-card-meta)] ${sceneSurfaceClasses.mutedText}`}>{ui.planHint}</p>
             </div>
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
               <label className={`text-[length:var(--type-card-body)] ${sceneSurfaceClasses.text}`}>
@@ -838,10 +824,7 @@ export default function ScenePrepListBuilder({ sceneSlug, ui }: ScenePrepListBui
       ) : isCompactStainingScene ? (
         <div className="space-y-4">
           <div className={`${sceneSurfaceClasses.card} p-4`}>
-            <div className="mb-3">
-              <p className={`text-[length:var(--type-card-title-compact)] font-medium ${sceneSurfaceClasses.text}`}>{ui.conditionsTitle}</p>
-              <p className={`mt-0.5 text-[length:var(--type-card-meta)] ${sceneSurfaceClasses.mutedText}`}>{ui.conditionsHint}</p>
-            </div>
+            <p className={`mb-3 text-[length:var(--type-card-title-compact)] font-medium ${sceneSurfaceClasses.text}`}>{ui.conditionsTitle}</p>
             <div className="grid gap-4 sm:grid-cols-3">
               {configGroups.map((group) => (
                 <div key={group.id}>
@@ -881,7 +864,6 @@ export default function ScenePrepListBuilder({ sceneSlug, ui }: ScenePrepListBui
             <div className="mb-3 flex flex-wrap items-center gap-2">
               <Calculator className="h-4 w-4 shrink-0 text-[var(--brand-color-text-interactive)]" aria-hidden />
               <p className={`text-[length:var(--type-card-title-compact)] font-medium ${sceneSurfaceClasses.text}`}>{ui.paramsTitle}</p>
-              <p className={`ml-auto text-[length:var(--type-card-meta)] ${sceneSurfaceClasses.mutedText}`}>{ui.planHint}</p>
             </div>
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
               <label className={`text-[length:var(--type-card-body)] ${sceneSurfaceClasses.text}`}>
@@ -934,12 +916,10 @@ export default function ScenePrepListBuilder({ sceneSlug, ui }: ScenePrepListBui
           <div className={`${sceneSurfaceClasses.subPanel} p-4`}>
             <div className="mb-4">
               <p className={`text-[length:var(--type-card-title)] font-medium ${uiSurfaces.headingBalance} ${sceneSurfaceClasses.text}`}>{ui.planTitle}</p>
-              <p className={`mt-1 text-[length:var(--type-card-body)] ${sceneSurfaceClasses.mutedText}`}>{ui.planHint}</p>
             </div>
 
             <div className={`${sceneSurfaceClasses.card} p-4`}>
-              <p className={`mb-1 text-[length:var(--type-card-title-compact)] font-medium ${sceneSurfaceClasses.text}`}>{ui.conditionsTitle}</p>
-              <p className={`mb-3 text-[length:var(--type-card-meta)] ${sceneSurfaceClasses.mutedText}`}>{ui.conditionsHint}</p>
+              <p className={`mb-3 text-[length:var(--type-card-title-compact)] font-medium ${sceneSurfaceClasses.text}`}>{ui.conditionsTitle}</p>
               <div className="space-y-4">
                 {configGroups.map((group) => (
                   <div key={group.id}>
@@ -1109,12 +1089,9 @@ export default function ScenePrepListBuilder({ sceneSlug, ui }: ScenePrepListBui
 
           <div className="space-y-4">
             <div className={`${sceneSurfaceClasses.card} p-4`}>
-              <div className="mb-4">
-                <div className="flex items-center gap-2">
-                  <PackageCheck className="h-5 w-5 shrink-0 text-[var(--brand-color-text-interactive)]" aria-hidden />
-                  <p className={`text-[length:var(--type-card-title)] font-medium ${uiSurfaces.headingBalance} ${sceneSurfaceClasses.text}`}>{ui.estimateTitle}</p>
-                </div>
-                <p className={`mt-1 text-[length:var(--type-card-body)] ${sceneSurfaceClasses.mutedText}`}>{ui.estimateHint}</p>
+              <div className="mb-4 flex items-center gap-2">
+                <PackageCheck className="h-5 w-5 shrink-0 text-[var(--brand-color-text-interactive)]" aria-hidden />
+                <p className={`text-[length:var(--type-card-title)] font-medium ${uiSurfaces.headingBalance} ${sceneSurfaceClasses.text}`}>{ui.estimateTitle}</p>
               </div>
               <div className="grid gap-2 sm:grid-cols-2">
                 {estimate.metrics.map((metric) => (

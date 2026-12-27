@@ -90,9 +90,11 @@ function HeroHighlightCard({
         <p className={`text-[length:var(--type-card-title-compact)] font-medium ${uiSurfaces.titleText}`}>
           {highlight.title}
         </p>
-        <p className={`mt-1 text-[length:var(--type-card-meta)] leading-relaxed ${uiSurfaces.textSecondary}`}>
-          {highlight.description}
-        </p>
+        {highlight.description ? (
+          <p className={`mt-1 text-[length:var(--type-card-meta)] leading-relaxed ${uiSurfaces.textSecondary}`}>
+            {highlight.description}
+          </p>
+        ) : null}
       </div>
     </>
   );
@@ -171,7 +173,6 @@ export default async function ScenePage({ params }: ScenePageProps) {
   const scene = getSceneBySlug(slug);
   if (!scene) notFound();
 
-  const Icon = scene.icon;
   const theme = getSceneTheme(scene.slug);
   const ui = getSceneUiCopy(scene.slug);
   const heroHeading = ui.heroTitle ?? scene.title;
@@ -315,12 +316,6 @@ export default async function ScenePage({ params }: ScenePageProps) {
                 />
                 <div className="relative z-10 flex min-h-[300px] flex-col justify-end p-4 sm:min-h-[360px] sm:p-5">
                   <div className={`max-w-md rounded-brand-lg border p-4 ${theme.heroGlassPanel}`}>
-                    <div
-                      className={`mb-2 inline-flex w-fit items-center gap-1.5 text-[length:var(--type-card-meta)] font-medium ${theme.heroGlassEyebrow}`}
-                    >
-                      <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                      <span>{scene.eyebrow}</span>
-                    </div>
                     <h1
                       className={`text-[length:var(--type-display-mobile)] font-medium leading-[var(--type-leading-display)] tracking-[var(--type-tracking-display)] sm:text-[length:var(--type-display)] ${uiSurfaces.headingBalance} ${theme.heroGlassTitle}`}
                     >
@@ -358,10 +353,6 @@ export default async function ScenePage({ params }: ScenePageProps) {
           ) : (
             <div className="relative z-10 grid gap-0 lg:grid-cols-[1.1fr_0.9fr]">
               <div className="p-5 sm:p-6">
-                <div className={`mb-3 inline-flex items-center gap-2 text-[length:var(--type-meta)] font-medium ${uiSurfaces.textInteractive}`}>
-                  <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
-                  <span>{scene.eyebrow}</span>
-                </div>
                 <h1
                   className={`text-[length:var(--type-display-mobile)] font-medium leading-[var(--type-leading-display)] tracking-[var(--type-tracking-display)] sm:text-[length:var(--type-display)] ${uiSurfaces.headingBalance} ${uiSurfaces.titleText}`}
                 >
@@ -408,23 +399,16 @@ export default async function ScenePage({ params }: ScenePageProps) {
                 <summary
                   className={`flex min-h-[44px] cursor-pointer list-none items-center justify-between gap-3 [&::-webkit-details-marker]:hidden ${uiSurfaces.focusRing}`}
                 >
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-2">
-                      <Compass
-                        className="h-4 w-4 shrink-0 text-[var(--brand-color-text-interactive)]"
-                        aria-hidden="true"
-                      />
-                      <h2
-                        className={`text-[length:var(--type-card-title)] font-medium leading-[var(--type-leading-card-title)] tracking-[var(--type-tracking-card-title)] ${uiSurfaces.titleText}`}
-                      >
-                        {schematic.title}
-                      </h2>
-                    </div>
-                    {schematic.subtitle ? (
-                      <p className={`mt-1 text-[length:var(--type-card-meta)] ${uiSurfaces.textSecondary}`}>
-                        {schematic.subtitle}
-                      </p>
-                    ) : null}
+                  <div className="flex min-w-0 items-center gap-2">
+                    <Compass
+                      className="h-4 w-4 shrink-0 text-[var(--brand-color-text-interactive)]"
+                      aria-hidden="true"
+                    />
+                    <h2
+                      className={`text-[length:var(--type-card-title)] font-medium leading-[var(--type-leading-card-title)] tracking-[var(--type-tracking-card-title)] ${uiSurfaces.titleText}`}
+                    >
+                      {schematic.title}
+                    </h2>
                   </div>
                   <span className={`inline-flex shrink-0 items-center gap-1 text-[length:var(--type-card-button)] font-medium ${uiSurfaces.textInteractive}`}>
                     <span className="group-open:hidden">展开示意</span>

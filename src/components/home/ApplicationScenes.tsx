@@ -69,10 +69,8 @@ function SceneCard({ scene, featured }: { scene: HomeSceneCard; featured: boolea
           className={`object-cover ${uiSurfaces.lightMedia} motion-safe:group-hover:scale-[1.02]`} />
       </div>
       <div className={`flex min-w-0 flex-1 flex-col p-4 sm:p-5 ${featured ? 'gap-2' : 'justify-center gap-1.5'}`}>
-        <p className={`text-[length:var(--type-meta)] font-medium ${uiSurfaces.textSecondary}`}>{scene.eyebrow}</p>
         <h3 className={`text-[length:var(--type-card-title)] font-medium ${uiSurfaces.titleText} ${uiSurfaces.headingBalance}`}>{scene.title}</h3>
         <p className={`text-[length:var(--type-card-body)] leading-[var(--type-leading-body)] ${featured ? '' : 'line-clamp-2'} ${uiSurfaces.textSecondary}`}>{scene.summary}</p>
-        {featured && <div className="mt-1 flex flex-wrap gap-x-3 gap-y-1">{scene.tags.map((tag) => <span key={tag} className={`text-[length:var(--type-card-meta)] ${uiSurfaces.textSecondary}`}>{tag}</span>)}</div>}
         <span className="mt-2 text-[length:var(--type-card-button)] font-medium text-[var(--brand-color-text-interactive)]">{featured ? '查看实验方案 →' : '查看 →'}</span>
       </div>
     </Link>

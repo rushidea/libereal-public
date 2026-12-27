@@ -58,7 +58,7 @@ test.describe('Molecular biology scene workbench', () => {
     await page.goto('/scenes/molecular-biology#difficulty', { waitUntil: 'domcontentloaded' });
     const section = page.locator('#difficulty');
     await expect(section).toBeInViewport({ ratio: 0.15 });
-    await expect(section.getByRole('heading', { name: /扩增或构建不顺利/ })).toBeVisible();
+    await expect(section.getByRole('heading', { name: '异常排查' })).toBeVisible();
   });
 
   test('shows public tools and RNA mechanism databases', async ({ page }) => {

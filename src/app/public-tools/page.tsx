@@ -29,20 +29,12 @@ export default function PublicToolsPage() {
           ]}
         />
 
-        <header className="mb-6 border-b border-[var(--brand-color-border)] pb-6">
-          <div className="min-w-0">
-            <p className={`text-[length:var(--type-meta)] font-medium ${uiSurfaces.textInteractive}`}>
-              研究工具导航
-            </p>
-            <h1
-              className={`mt-1.5 libereal-heading-balance text-[length:var(--type-display-mobile)] font-medium leading-[var(--type-leading-display)] tracking-[var(--type-tracking-display)] sm:text-[length:var(--type-display)] ${uiSurfaces.titleText}`}
-            >
-              公共工具与分析软件
-            </h1>
-            <p className={`mt-2.5 max-w-2xl text-[length:var(--type-body)] leading-relaxed ${uiSurfaces.textSecondary}`}>
-              覆盖抗体验证、分子与序列分析、生信数据库、实验图像量化与文献管理等常用免费或开源工具。
-            </p>
-          </div>
+        <header className="mb-6 border-b border-[var(--brand-color-border)] pb-5">
+          <h1
+            className={`libereal-heading-balance text-[length:var(--type-display-mobile)] font-medium leading-[var(--type-leading-display)] tracking-[var(--type-tracking-display)] sm:text-[length:var(--type-display)] ${uiSurfaces.titleText}`}
+          >
+            公共工具与分析软件
+          </h1>
         </header>
 
         <ResearchToolsNav active="public-tools" />

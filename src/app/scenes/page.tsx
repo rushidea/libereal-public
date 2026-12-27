@@ -56,33 +56,18 @@ function FeaturedSceneCard({ scene, priority = false }: { scene: SceneDirectoryI
       <div className="flex flex-1 flex-col justify-between p-5 sm:p-6">
         <div>
           <div className="flex items-start justify-between gap-3">
-            <span className={`inline-flex items-center rounded-brand-sm border border-[var(--brand-color-border)] bg-[var(--brand-color-bg-subtle)] px-2.5 py-1 text-[length:var(--type-card-meta)] font-medium ${uiSurfaces.textInteractive}`}>
-              {scene.eyebrow}
-            </span>
+            <h3 className={`text-[length:var(--type-section-mobile)] font-medium leading-[var(--type-leading-section)] tracking-[var(--type-tracking-section)] libereal-heading-balance sm:text-[length:var(--type-section)] ${uiSurfaces.titleText}`}>
+              {scene.title}
+            </h3>
             <ArrowRight
               className="mt-1 h-4 w-4 shrink-0 text-[var(--brand-color-text-secondary)] motion-safe:transition-transform motion-safe:group-hover:translate-x-0.5 group-hover:text-[var(--brand-color-text-interactive)]"
               aria-hidden="true"
             />
           </div>
-          <h3 className={`mt-3 text-[length:var(--type-section-mobile)] font-medium leading-[var(--type-leading-section)] tracking-[var(--type-tracking-section)] libereal-heading-balance sm:text-[length:var(--type-section)] ${uiSurfaces.titleText}`}>
-            {scene.title}
-          </h3>
           <p className={`mt-2 max-w-xl text-[length:var(--type-body)] leading-[var(--type-leading-body)] ${uiSurfaces.textSecondary}`}>
             {scene.summary}
           </p>
         </div>
-        {scene.workflowTitles.length > 0 ? (
-          <div className="mt-4 flex flex-wrap gap-2">
-            {scene.workflowTitles.slice(0, 3).map((stepTitle) => (
-              <span
-                key={stepTitle}
-                className={`rounded-brand-sm border border-[var(--brand-color-border)] bg-[var(--brand-color-bg-subtle)] px-2.5 py-1 text-[length:var(--type-card-meta)] font-medium ${uiSurfaces.textSecondary}`}
-              >
-                {stepTitle}
-              </span>
-            ))}
-          </div>
-        ) : null}
       </div>
     </Link>
   );
@@ -152,9 +137,6 @@ export default function ScenesIndexPage() {
             <h2 className={`text-[length:var(--type-card-title)] font-medium ${uiSurfaces.titleText}`}>
               公共工具与分析软件
             </h2>
-            <p className={`mt-1 text-[length:var(--type-body)] ${uiSurfaces.textSecondary}`}>
-              需要查找开源生信、图像处理或文献管理工具？前往独立工具导航页浏览。
-            </p>
           </div>
           <Link
             href="/public-tools"

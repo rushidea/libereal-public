@@ -61,14 +61,12 @@ export default async function ProductSeoCategoryPage({ params }: CategoryPagePro
         </div>
 
         <header className={`rounded-brand-lg p-6 sm:p-8 ${uiSurfaces.panelStrong}`}>
-          <p className={`text-[length:var(--type-meta)] font-medium ${uiSurfaces.textInteractive}`}>LIBEREAL 产品分类</p>
-          <h1 className={`mt-2 libereal-heading-balance text-[length:var(--type-display-mobile)] font-medium leading-[var(--type-leading-display)] tracking-[var(--type-tracking-display)] sm:text-[length:var(--type-display)] ${uiSurfaces.titleText}`}>{category.heading}</h1>
+          <h1 className={`libereal-heading-balance text-[length:var(--type-display-mobile)] font-medium leading-[var(--type-leading-display)] tracking-[var(--type-tracking-display)] sm:text-[length:var(--type-display)] ${uiSurfaces.titleText}`}>{category.heading}</h1>
           <p className={`mt-3 max-w-3xl text-[length:var(--type-body)] leading-relaxed ${uiSurfaces.textSecondary}`}>{category.intro}</p>
         </header>
 
         <section aria-labelledby="catalog-heading" className="mt-8">
           <h2 id="catalog-heading" className={`libereal-heading-balance text-[length:var(--type-section-mobile)] font-medium leading-[var(--type-leading-section)] tracking-[var(--type-tracking-section)] sm:text-[length:var(--type-section)] ${uiSurfaces.titleText}`}>浏览对应产品目录</h2>
-          <p className={`mt-2 text-[length:var(--type-body)] ${uiSurfaces.textSecondary}`}>选择分类后可在目录中继续筛选产品；具体产品信息请以各产品详情为准。</p>
           <div className="mt-4 flex flex-wrap gap-3">
             {category.catalogFilters.map((filter) => {
               const label = filter.productType ?? filter.subcategory ?? filter.category;

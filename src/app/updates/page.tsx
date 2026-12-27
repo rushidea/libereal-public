@@ -27,7 +27,6 @@ export default function UpdatesPage() {
         <Breadcrumb items={[{ label: '首页', href: '/' }, { label: '网站更新' }]} />
         <header className="mb-6 border-b border-[var(--brand-color-border)] pb-5 pt-1">
           <h1 className={`text-[length:var(--type-display-mobile)] sm:text-[length:var(--type-display)] font-medium leading-[var(--type-leading-display)] tracking-[var(--type-tracking-display)] ${uiSurfaces.titleText} libereal-heading-balance`}>LIBEREAL 更新日志</h1>
-          <p className={`mt-1.5 text-[length:var(--type-meta)] ${uiSurfaces.textSecondary}`}>生物试剂采购、实验方法与科研阅读，持续更新。</p>
         </header>
         <div className={`divide-y divide-[var(--brand-color-hairline)] rounded-brand-lg px-5 sm:px-7 ${uiSurfaces.panelStrong}`}>
           {siteUpdates.map((update) => (

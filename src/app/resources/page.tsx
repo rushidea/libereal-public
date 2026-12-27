@@ -143,9 +143,7 @@ export default function ResourcesPage() {
       <SiteOverviewPage
         navigationId="resources"
         title="资源中心"
-        subtitle="应用与场景工作流、标准实验方法与常用缓冲液配制指南"
         heroMedia={{
-          eyebrow: 'LIBEREAL 资源中心',
           imageSrc: '/images/home/resource-center-hero.webp',
           imageAlt: '实验应用场景与标准湿实验方法',
         }}

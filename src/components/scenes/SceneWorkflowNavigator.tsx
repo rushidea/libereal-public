@@ -1,7 +1,7 @@
 'use client';
 
 import { useMemo, useState } from 'react';
-import { ArrowRight, CheckCircle2, ExternalLink, GitBranch, ListChecks } from 'lucide-react';
+import { ArrowRight, CheckCircle2, ExternalLink, ListChecks } from 'lucide-react';
 import type { SceneWorkflowStep } from '@/data/scenes';
 import SceneHashLink from '@/components/scenes/SceneHashLink';
 import { uiSurfaces } from '@/lib/ui-surfaces';
@@ -22,21 +22,12 @@ export default function SceneWorkflowNavigator({ workflow, ui }: SceneWorkflowNa
 
   return (
     <section className={`mb-8 p-4 sm:p-5 ${sceneSurfaceClasses.section}`}>
-      <div className="mb-5 flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
-        <div>
-          <div className="mb-2 inline-flex items-center gap-1.5 rounded-full border border-[var(--brand-color-primary-border)] bg-[var(--surface-badge)] px-3 py-1 text-[length:var(--type-meta)] font-medium text-[var(--brand-color-text-interactive)]">
-            <GitBranch className="h-3.5 w-3.5 shrink-0" aria-hidden />
-            {ui.sectionBadge}
-          </div>
-          <h2
-            className={`text-[length:var(--type-section-mobile)] font-medium leading-[var(--type-leading-section)] tracking-[var(--type-tracking-section)] sm:text-[length:var(--type-section)] ${uiSurfaces.headingBalance} ${sceneSurfaceClasses.text}`}
-          >
-            {ui.title}
-          </h2>
-          <p className={`mt-1 text-[length:var(--type-body)] leading-[var(--type-leading-body)] ${sceneSurfaceClasses.mutedText}`}>
-            {ui.subtitle}
-          </p>
-        </div>
+      <div className="mb-4">
+        <h2
+          className={`text-[length:var(--type-section-mobile)] font-medium leading-[var(--type-leading-section)] tracking-[var(--type-tracking-section)] sm:text-[length:var(--type-section)] ${uiSurfaces.headingBalance} ${sceneSurfaceClasses.text}`}
+        >
+          {ui.title}
+        </h2>
       </div>
 
       <div className="mb-4 hidden sm:flex sm:items-center sm:gap-1">

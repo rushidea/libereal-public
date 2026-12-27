@@ -55,12 +55,9 @@ export default function OpenPlatformPage() {
               <div className="libereal-icon-tile w-12 h-12 shrink-0 flex items-center justify-center rounded-brand bg-[var(--brand-color-primary-bg)] text-[var(--brand-color-text-interactive)]">
                 <Truck size={22} />
               </div>
-              <div>
-                <h2 className={`text-[length:var(--type-section-mobile)] sm:text-[length:var(--type-section)] font-medium ${uiSurfaces.titleText} libereal-heading-balance`}>
-                  厂家与品牌直供采购
-                </h2>
-                <p className={`text-[length:var(--type-meta)] ${uiSurfaces.textSecondary}`}>自营直采，合规审核</p>
-              </div>
+              <h2 className={`text-[length:var(--type-section-mobile)] sm:text-[length:var(--type-section)] font-medium ${uiSurfaces.titleText} libereal-heading-balance`}>
+                厂家与品牌直供采购
+              </h2>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
@@ -88,12 +85,9 @@ export default function OpenPlatformPage() {
               <div className="libereal-icon-tile w-12 h-12 shrink-0 flex items-center justify-center rounded-brand bg-[var(--brand-color-primary-bg)] text-[var(--brand-color-text-interactive)]">
                 <Plug size={22} />
               </div>
-              <div>
-                <h2 className={`text-[length:var(--type-section-mobile)] sm:text-[length:var(--type-section)] font-medium ${uiSurfaces.titleText} libereal-heading-balance`}>
-                  供应链目录信息协同
-                </h2>
-                <p className={`text-[length:var(--type-meta)] ${uiSurfaces.textSecondary}`}>按书面采购协议开展商品参数维护与供货同步</p>
-              </div>
+              <h2 className={`text-[length:var(--type-section-mobile)] sm:text-[length:var(--type-section)] font-medium ${uiSurfaces.titleText} libereal-heading-balance`}>
+                供应链目录信息协同
+              </h2>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
@@ -120,12 +114,9 @@ export default function OpenPlatformPage() {
               <div className="libereal-icon-tile w-12 h-12 shrink-0 flex items-center justify-center rounded-brand bg-[var(--brand-color-primary-bg)] text-[var(--brand-color-text-interactive)]">
                 <ClipboardCheck size={22} />
               </div>
-              <div>
-                <h2 className={`text-[length:var(--type-section-mobile)] sm:text-[length:var(--type-section)] font-medium ${uiSurfaces.titleText} libereal-heading-balance`}>
-                  询价履约协同
-                </h2>
-                <p className={`text-[length:var(--type-meta)] ${uiSurfaces.textSecondary}`}>围绕报价、交期与售后质量跟踪形成稳定配合</p>
-              </div>
+              <h2 className={`text-[length:var(--type-section-mobile)] sm:text-[length:var(--type-section)] font-medium ${uiSurfaces.titleText} libereal-heading-balance`}>
+                询价履约协同
+              </h2>
             </div>
 
             <p className={`text-[length:var(--type-body)] ${uiSurfaces.textSecondary} leading-relaxed mb-4`}>

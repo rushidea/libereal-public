@@ -289,10 +289,7 @@ function AddressList({ viewerId }: { viewerId: string | null }) {
           <AccountSidebar activeKey="addresses" />
           <div className="min-w-0 flex-1">
         <header className="mb-5 flex flex-wrap items-end justify-between gap-3 border-b border-[var(--brand-color-border)] pb-4 pt-1">
-          <div>
-            <h1 className="libereal-heading-balance text-[length:var(--type-display)] font-medium leading-[1.15] tracking-[-0.03em] text-[var(--brand-color-text)]">收货地址</h1>
-            <p className="mt-1 text-[length:var(--type-meta)] text-[var(--brand-color-text-secondary)]">管理您的收货地址</p>
-          </div>
+          <h1 className="libereal-heading-balance text-[length:var(--type-display)] font-medium leading-[1.15] tracking-[-0.03em] text-[var(--brand-color-text)]">收货地址</h1>
           {!showForm && !loading && !loadError && (
             <button
               type="button"
