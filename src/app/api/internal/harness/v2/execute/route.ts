@@ -6,6 +6,6 @@ export const dynamic = 'force-dynamic';
 
 export function POST(request: NextRequest) {
   return brainV2Route(request, 'harness.brain.v2.execute', 'execute', async identity => {
-    return executeBrainV2(await brainV2Body(request), identity);
+    return executeBrainV2(await brainV2Body(request, 96_000), identity);
   });
 }

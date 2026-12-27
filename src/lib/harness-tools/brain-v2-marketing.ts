@@ -8,6 +8,13 @@ import { dayMilliseconds } from './brain-board-contract';
 import { cents, jsonField, ledgerPage, ledgerRecent, ledgerSalesWhere, ledgerTake, readLedgerWechat, rollingLedgerWindow } from './brain-v2-ledger-source';
 import { brainV2Privacy } from './brain-v2-redaction';
 import { brainV2Pagination } from './brain-v2-route';
+import {
+  brainV2CouponInstanceVersion,
+  brainV2CouponVersion,
+  brainV2PointsRedemptionVersion,
+  brainV2PromotionVersion,
+  isHighRiskCoupon,
+} from './brain-v2-wave3-helpers';
 
 const promotionStatus = z.enum(['active', 'scheduled', 'draft', 'paused', 'ended']);
 const couponType = z.enum(['threshold', 'unrestricted', 'percentage']);
@@ -33,16 +40,6 @@ export const brainV2MarketingQuery = z.strictObject({
   status: z.enum(['all', ...promotionStatus.options]).default('all'),
   q: z.string().trim().max(120).default(''),
 });
-
-function promotionFilters(now: Date): Record<z.infer<typeof promotionStatus>, Prisma.PromotionWhereInput> {
-  return {
-    active: { status: 'active', startsAt: { lte: now }, endsAt: { gt: now } },
-    scheduled: { OR: [{ status: 'scheduled' }, { status: 'active', startsAt: { gt: now } }] },
-    draft: { status: 'draft' },
-    paused: { status: 'paused' },
-    ended: { OR: [{ status: 'ended' }, { status: 'active', startsAt: { lte: now }, endsAt: { lte: now } }] },
-  };
-}
 
 async function catalogGaps(tx: Prisma.TransactionClient, since: Date, now: Date) {
   const brand = jsonField(Prisma.sql`item.metadata`, '$.brand');
@@ -105,11 +102,18 @@ async function marketingSales(tx: Prisma.TransactionClient, now: Date) {
 }
 
 export async function readBrainV2Marketing(input: z.infer<typeof brainV2MarketingQuery>, now = new Date()) {
-  const wechatArticles = await readLedgerWechat();
   return prisma.$transaction(async tx => {
+    const wechatArticles = await readLedgerWechat(tx);
     const page = ledgerTake(input);
-    const filters = promotionFilters(now);
-    const promotionsWhere = input.status === 'all' ? {} : filters[input.status];
+    const nowMs = now.getTime();
+    const classifyPromotion = (row: { status: string; startsAt: Date; endsAt: Date }): z.infer<typeof promotionStatus> => {
+      if (row.status === 'active') {
+        if (row.startsAt.getTime() > nowMs) return 'scheduled';
+        if (row.endsAt.getTime() <= nowMs) return 'ended';
+        return 'active';
+      }
+      return promotionStatus.safeParse(row.status).data ?? 'draft';
+    };
     const approved = { approvalStatus: { in: ['auto', 'approved'] } };
     const validCoupons = { ...approved, validFrom: { lte: now }, OR: [{ validUntil: null }, { validUntil: { gt: now } }] };
     const soon = new Date(now.getTime() + 7 * dayMilliseconds);
@@ -120,24 +124,23 @@ export async function readBrainV2Marketing(input: z.infer<typeof brainV2Marketin
         { OR: [{ expiresAt: { lte: soon } }, { coupon: { validUntil: { lte: soon } } }] },
       ],
     };
-    const [activePromotions, scheduledPromotions, draftPromotions, pausedPromotions, endedPromotions,
-      pendingCouponApprovals, activeCoupons, expiringCoupons7d, promotions, coupons, discountTemplateCount, brands,
-      batches, gaps, pendingPointsRedemptions, pendingResearchGroups, redemptions, sales] = await Promise.all([
-      tx.promotion.count({ where: filters.active }),
-      tx.promotion.count({ where: filters.scheduled }),
-      tx.promotion.count({ where: filters.draft }),
-      tx.promotion.count({ where: filters.paused }),
-      tx.promotion.count({ where: filters.ended }),
+    const [allPromoMeta,
+      pendingCouponApprovals, activeCoupons, expiringCoupons7d, coupons, discountTemplateCount, brands,
+      batches, gaps, pendingPointsRedemptions, pendingResearchGroups, redemptions, inProgressRedemptions, sales] = await Promise.all([
+      tx.promotion.findMany({
+        orderBy: [...ledgerRecent],
+        select: { id: true, name: true, code: true, status: true, startsAt: true, endsAt: true },
+      }),
       tx.coupon.count({ where: { approvalStatus: 'pending' } }),
       tx.coupon.count({ where: validCoupons }),
       tx.couponInstance.count({ where: expiring }),
-      tx.promotion.findMany({ ...page, where: { AND: [promotionsWhere,
-        ...(input.q ? [{ OR: [{ name: { contains: input.q } }, { code: { contains: input.q } }] }] : [])] },
-        orderBy: [...ledgerRecent], select: { id: true, name: true, code: true, type: true, value: true, status: true,
-          startsAt: true, endsAt: true, ruleDefinition: true, _count: { select: { products: true } } } }),
       tx.coupon.findMany({ ...page, where: input.q ? { name: { contains: input.q } } : {},
-        orderBy: [...ledgerRecent], select: { id: true, name: true, type: true, threshold: true, discount: true, approvalStatus: true,
-          scopeType: true, usedCount: true, maxUses: true, validFrom: true, validUntil: true, _count: { select: { instances: true } } } }),
+        orderBy: [...ledgerRecent], select: {
+          id: true, name: true, type: true, threshold: true, discount: true, stackable: true,
+          requiresApproval: true, approvalStatus: true, description: true,
+          scopeType: true, scopeTargets: true, usedCount: true, maxUses: true, validFrom: true, validUntil: true,
+          _count: { select: { instances: true } },
+        } }),
       tx.discountTemplate.count(),
       tx.brand.findMany({ where: { isActive: true }, orderBy: [{ name: 'asc' }, { id: 'asc' }],
         select: { id: true, name: true, defaultDiscountRate: true, supplierQuoteRequiredAbove: true } }),
@@ -147,34 +150,186 @@ export async function readBrainV2Marketing(input: z.infer<typeof brainV2Marketin
       tx.pointsRedemption.count({ where: { status: 'pending' } }),
       tx.researchGroup.count({ where: { status: 'pending' } }),
       tx.pointsRedemption.findMany({ where: { status: 'pending' }, orderBy: [...ledgerRecent], take: 25,
-        select: { id: true, productName: true, pointsCost: true, createdAt: true,
-          user: { select: { institutionName: true, institution: true } } } }),
+        select: {
+          id: true, userId: true, productId: true, productName: true, pointsCost: true,
+          status: true, pointsReturned: true, trackingNumber: true, adminNote: true, createdAt: true,
+          user: { select: { institutionName: true, institution: true } },
+        } }),
+      tx.pointsRedemption.findMany({ where: { status: { in: ['processing', 'shipped'] } }, orderBy: [...ledgerRecent], take: 25,
+        select: {
+          id: true, userId: true, productId: true, productName: true, pointsCost: true,
+          status: true, pointsReturned: true, trackingNumber: true, adminNote: true, createdAt: true,
+          user: { select: { institutionName: true, institution: true } },
+        } }),
       marketingSales(tx, now),
     ]);
-    const expiringByCoupon = new Map((await tx.couponInstance.groupBy({
-      by: ['couponId'], where: { AND: [expiring, { couponId: { in: coupons.map(row => row.id) } }] }, _count: { _all: true },
-    })).map(row => [row.couponId, row._count._all]));
+    let activePromotions = 0;
+    let scheduledPromotions = 0;
+    let draftPromotions = 0;
+    let pausedPromotions = 0;
+    let endedPromotions = 0;
+    const qLower = input.q.toLowerCase();
+    const matchedPromoIds: string[] = [];
+    for (const meta of allPromoMeta) {
+      const effective = classifyPromotion(meta);
+      if (effective === 'active') activePromotions++;
+      else if (effective === 'scheduled') scheduledPromotions++;
+      else if (effective === 'draft') draftPromotions++;
+      else if (effective === 'paused') pausedPromotions++;
+      else endedPromotions++;
+      if (input.status !== 'all' && effective !== input.status) continue;
+      if (qLower && !meta.name.toLowerCase().includes(qLower) && !(meta.code ?? '').toLowerCase().includes(qLower)) continue;
+      matchedPromoIds.push(meta.id);
+    }
+    const pagePromoIds = matchedPromoIds.slice(page.skip, page.skip + page.take);
+    const promotionRowsUnsorted = pagePromoIds.length
+      ? await tx.promotion.findMany({
+          where: { id: { in: pagePromoIds } },
+          select: {
+            id: true, name: true, code: true, type: true, value: true, status: true,
+            startsAt: true, endsAt: true, priority: true, exclusive: true, ruleVersion: true, ruleDefinition: true,
+            products: { select: { productId: true, variantId: true, groupKey: true }, orderBy: [{ productId: 'asc' }, { variantId: 'asc' }] },
+            _count: { select: { products: true } },
+          },
+        })
+      : [];
+    const promoRowById = new Map(promotionRowsUnsorted.map(r => [r.id, r]));
+    const promotions = pagePromoIds.flatMap(id => {
+      const row = promoRowById.get(id);
+      return row ? [row] : [];
+    });
+    const catalogPromoIds = promotions
+      .filter(p => typeof p.ruleDefinition === 'string' && p.ruleDefinition.includes('"catalog"'))
+      .map(p => p.id);
+    const catalogSelectionRows = catalogPromoIds.length
+      ? await tx.promotionCatalogSelection.findMany({
+          where: { promotionId: { in: catalogPromoIds } },
+          select: { promotionId: true, selectorsJson: true },
+        })
+      : [];
+    const selectionByPromo = new Map(catalogSelectionRows.map(r => [r.promotionId, r.selectorsJson]));
+    const couponIds = coupons.map(row => row.id);
+    const [expiringGroups, pendingCountGroups] = await Promise.all([
+      couponIds.length
+        ? tx.couponInstance.groupBy({
+            by: ['couponId'], where: { AND: [expiring, { couponId: { in: couponIds } }] }, _count: { _all: true },
+          })
+        : Promise.resolve([]),
+      couponIds.length
+        ? tx.couponInstance.groupBy({
+            by: ['couponId'], where: { couponId: { in: couponIds }, status: 'pending' }, _count: { _all: true },
+          })
+        : Promise.resolve([]),
+    ]);
+    const expiringByCoupon = new Map(expiringGroups.map(row => [row.couponId, row._count._all]));
+    const pendingCountByCoupon = new Map(pendingCountGroups.map(row => [row.couponId, row._count._all]));
+    const couponsWithPending = couponIds.filter(id => (pendingCountByCoupon.get(id) ?? 0) > 0);
+    const pendingInstanceBuckets = await Promise.all(
+      couponsWithPending.map(async couponId => {
+        const rows = await tx.couponInstance.findMany({
+          where: { couponId, status: 'pending' },
+          orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
+          take: 25,
+          select: {
+            id: true, couponId: true, code: true, userId: true, status: true, issueApprovalStatus: true, expiresAt: true,
+          },
+        });
+        return [couponId, rows.map(inst => ({
+          id: inst.id,
+          code: inst.code,
+          userId: inst.userId,
+          status: inst.status,
+          issueApprovalStatus: inst.issueApprovalStatus,
+          expiresAt: inst.expiresAt,
+          expectedVersion: brainV2CouponInstanceVersion(inst),
+        }))] as const;
+      }),
+    );
+    const pendingInstancesByCoupon = new Map(pendingInstanceBuckets);
+    const formatRedemption = ({ user, userId, ...row }: (typeof redemptions)[number]) => ({
+      ...row,
+      institutionName: user.institutionName || user.institution || '',
+      expectedVersion: brainV2PointsRedemptionVersion({ ...row, userId }),
+    });
     return {
       ...brainV2Privacy('business_sensitive', 'promotion', 'commercial_pricing'),
       summary: { activePromotions, scheduledPromotions, draftPromotions, pausedPromotions, endedPromotions,
         pendingCouponApprovals, activeCoupons, expiringCoupons7d, salesCents30d: sales.salesCents30d,
         promoOrderCount30d: sales.promoOrderCount30d, lowMarginOrderCount30d: sales.lowMarginOrderCount30d,
         pendingPointsRedemptions, pendingResearchGroups },
-      promotions: ledgerPage(promotions.map(({ _count, ruleDefinition, status, ...row }) => ({
-        ...row, template: safePromotionTemplate(ruleDefinition, row.type),
-        status: status === 'active'
-          ? row.startsAt > now ? 'scheduled' : row.endsAt <= now ? 'ended' : 'active'
-          : (promotionStatus.safeParse(status).data ?? 'draft'),
-        isOpenEnded: isOpenEndedPromotionEnd(row.endsAt), skuCount: _count.products,
-        ...(sales.byPromotion.get(row.id) ?? { orderCount30d: 0, salesCents30d: 0 }),
-      })), input),
-      coupons: ledgerPage(coupons.map(({ _count, type, threshold, discount, approvalStatus: approval, ...row }) => ({
-        ...row,
-        couponType: couponType.safeParse(type).data ?? (threshold > 0 ? 'threshold' : 'unrestricted'),
-        approvalStatus: approvalStatus.safeParse(approval).data ?? 'auto',
-        minSpendCents: cents(threshold), discountValueCents: cents(discount),
-        issuedCount: _count.instances, maxUses: row.maxUses || null, expiringInstances7d: expiringByCoupon.get(row.id) ?? 0,
-      })), input),
+      promotions: ledgerPage(promotions.map(({ _count, ruleDefinition, status, products, ...row }) => {
+        const expectedVersion = brainV2PromotionVersion({
+          ...row,
+          status,
+          ruleDefinition,
+          products: products.map(p => ({ productId: p.productId, variantId: p.variantId ?? null, groupKey: p.groupKey })),
+          catalogSelections: selectionByPromo.get(row.id) ?? null,
+        });
+        let parsedDef: Record<string, unknown> | null = null;
+        if (ruleDefinition) {
+          try {
+            const p = JSON.parse(ruleDefinition) as unknown;
+            if (p && typeof p === 'object' && !Array.isArray(p)) parsedDef = p as Record<string, unknown>;
+          } catch {
+            parsedDef = null;
+          }
+        }
+        return {
+          ...row,
+          rawStatus: status,
+          template: safePromotionTemplate(ruleDefinition, row.type),
+          ruleDefinition: parsedDef,
+          products: products.slice(0, 50).map(p => ({ productId: p.productId, variantId: p.variantId ?? null, groupKey: p.groupKey })),
+          productsHasMore: products.length > 50,
+          status: status === 'active'
+            ? row.startsAt > now ? 'scheduled' : row.endsAt <= now ? 'ended' : 'active'
+            : (promotionStatus.safeParse(status).data ?? 'draft'),
+          isOpenEnded: isOpenEndedPromotionEnd(row.endsAt),
+          skuCount: _count.products,
+          expectedVersion,
+          availableActions: [
+            { action: 'marketing.upsert_promotion_draft', enabled: status !== 'active' && status !== 'ended', expectedVersion },
+            { action: 'marketing.set_promotion_status', enabled: status !== 'ended', expectedVersion },
+          ],
+          ...(sales.byPromotion.get(row.id) ?? { orderCount30d: 0, salesCents30d: 0 }),
+        };
+      }), input),
+      coupons: ledgerPage(coupons.map(({ _count, type, threshold, discount, approvalStatus: approval, stackable, scopeTargets, ...row }) => {
+        const expectedVersion = brainV2CouponVersion({
+          ...row,
+          type,
+          threshold,
+          discount,
+          stackable,
+          approvalStatus: approval,
+          scopeTargets,
+        });
+        const pendingInstances = pendingInstancesByCoupon.get(row.id) ?? [];
+        const pendingInstanceCount = pendingCountByCoupon.get(row.id) ?? 0;
+        const highRisk = isHighRiskCoupon({ type, requiresApproval: row.requiresApproval, threshold, stackable });
+        return {
+          ...row,
+          couponType: couponType.safeParse(type).data ?? (threshold > 0 ? 'threshold' : 'unrestricted'),
+          approvalStatus: approvalStatus.safeParse(approval).data ?? 'auto',
+          minSpendCents: cents(threshold),
+          discountValueCents: cents(discount),
+          issuedCount: _count.instances,
+          maxUses: row.maxUses || null,
+          expiringInstances7d: expiringByCoupon.get(row.id) ?? 0,
+          pendingInstances,
+          pendingInstanceCount,
+          pendingInstancesHasMore: pendingInstanceCount > pendingInstances.length,
+          expectedVersion,
+          availableActions: [
+            {
+              action: highRisk ? 'marketing.approve_coupon' : 'marketing.review_standard_coupon',
+              enabled: approval === 'pending' || pendingInstanceCount > 0,
+              ...(highRisk ? { riskTier: 3 } : {}),
+              expectedVersion,
+            },
+          ],
+        };
+      }), input),
       pricingHealth: {
         discountTemplateCount,
         brandDefaults: brands.map(({ supplierQuoteRequiredAbove, ...row }) => ({
@@ -186,7 +341,8 @@ export async function readBrainV2Marketing(input: z.infer<typeof brainV2Marketin
         catalogGaps30d: gaps,
       },
       pointsAndWechat: {
-        pendingRedemptions: redemptions.map(({ user, ...row }) => ({ ...row, institutionName: user.institutionName || user.institution || '' })),
+        pendingRedemptions: redemptions.map(formatRedemption),
+        inProgressRedemptions: inProgressRedemptions.map(formatRedemption),
         wechatArticles,
       },
     };

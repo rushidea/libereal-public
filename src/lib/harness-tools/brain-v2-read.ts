@@ -12,6 +12,7 @@ import { type FinanceWorkspace, invoiceStatus } from '@/lib/finance-workspace';
 import { hasEncryptedInvoiceFile } from '@/lib/invoice-storage';
 import { ORDER_APPROVAL_INCLUDE, merchantOrderApprovalPreview } from '@/lib/order-approval';
 import { jsonObject } from '@/lib/order-catalog-repricing';
+import { receivableOccupiesCredit } from '@/lib/order-finance-access';
 import { resolveTaxInclusiveUnitCostCents } from '@/lib/points-tier-engine';
 import { pricingContentHash } from '@/lib/pricing-adjustment-approval';
 import { prisma } from '@/lib/prisma';
@@ -22,6 +23,7 @@ import { recordedSupplierOffers, supplierQuoteReviewView } from '@/lib/supplier-
 import { getFinanceSnapshotForBrainV2, readMonitorFinanceSummary } from './business-finance';
 import { previewMerchantApprovalForHarness } from './business-order-pricing';
 import { hashInventoryAccountSnapshot, hashProductSnapshot } from './brain-v2-catalog-helpers';
+import { brainV2OrderShippingVersion } from './brain-v2-wave3-helpers';
 import { previewInquiryQuoteForHarness } from './inquiry-tools-service';
 import { brainV2BrandId, brainV2Id, brainV2PageNumber, brainV2Pagination, brainV2QueryText, BrainV2Error } from './brain-v2-route';
 import { brainV2Privacy } from './brain-v2-redaction';
@@ -1073,7 +1075,7 @@ export function readBrainV2Order(id: string, page: Page) {
     if (!order) throw new BrainV2Error(404, 'ORDER_NOT_FOUND');
     await brainV2OrderBounds(tx, id);
     let financeExpectedVersion = '';
-    const [purchase, acceptance, credit, payments, creditEntries, adjustments, statusHistory, shipments, parcels, parcelLines, receipts,
+    const [purchase, acceptance, credit, payments, creditEntries, adjustments, statusHistory, shipments, allShipmentIdRows, parcels, parcelLines, receipts,
       allReceipts, allInboundLines, allParcelIds, orderTrackings, fulfillmentWarehouseVersion, afterSales, saleEvents, finance, financeSnapshot, financialEvents, cashPostings, invoicePlans, invoiceAllocations] = await Promise.all([
       brainV2PurchaseContext(tx, id),
       brainV2OrderAcceptance(tx, id),
@@ -1083,6 +1085,7 @@ export function readBrainV2Order(id: string, page: Page) {
       tx.orderAdjustment.findMany({ ...take(page), where: { orderId: id }, orderBy: [...recent] }),
       tx.orderStatusHistory.findMany({ ...take(page), where: { orderId: id }, orderBy: [...recent] }),
       tx.shipment.findMany({ ...take(page), where: { orderId: id }, orderBy: [...recent], include: { items: { orderBy: { id: 'asc' } } } }),
+      tx.shipment.findMany({ where: { orderId: id }, select: { id: true } }),
       tx.fulfillmentParcel.findMany({ ...take(page), where: { orderId: id }, orderBy: [...recent] }),
       tx.fulfillmentParcelLine.findMany({ ...take(page), where: { parcel: { orderId: id } }, orderBy: [{ parcel: { createdAt: 'desc' } }, { id: 'asc' }] }),
       tx.fulfillmentReceipt.findMany({
@@ -1106,7 +1109,7 @@ export function readBrainV2Order(id: string, page: Page) {
       tx.fulfillmentParcel.findMany({
         where: { orderId: id },
         orderBy: { id: 'asc' },
-        select: { id: true, status: true, shipmentId: true },
+        select: { id: true, route: true, status: true, shipmentId: true },
       }),
       tx.shipmentTracking.findMany({
         where: { orderId: id },
@@ -1304,11 +1307,17 @@ export function readBrainV2Order(id: string, page: Page) {
       && ['confirmed', 'partially_shipped'].includes(order.status)
       && purchase.lines.some(line => line.canCreatePurchaseWithAdminApproval);
     const invoiceExpectedVersion = brainV2OrderInvoiceVersion(order);
+    const dispatchedCustomerParcelIds = allParcelIds
+      .filter(p => p.route !== 'supplier_to_libereal' && p.status !== 'cancelled')
+      .map(p => p.id);
+    const allShipmentIds = allShipmentIdRows.map(s => s.id);
+    const shippingExpectedVersion = brainV2OrderShippingVersion(order, dispatchedCustomerParcelIds, allShipmentIds);
     return {
       ...brainV2Privacy('business_sensitive', 'customer_contact', 'customer_institution', 'commercial_pricing', 'inventory',
         'order_payment', 'procurement', 'supplier_contact', 'supplier_quote', 'fulfillment', 'finance', 'after_sales'),
       order: base, recipient, expectedVersion: acceptance.expectedVersion,
       invoiceExpectedVersion,
+      shippingExpectedVersion,
       fulfillmentWarehouseVersion,
       financeExpectedVersion,
       lines: resultPage(purchase.lines, page, false),
@@ -1441,6 +1450,26 @@ export function readBrainV2Order(id: string, page: Page) {
             && !['completed', 'cancelled', 'closed'].includes(order.status)
             && normalizeOrderPaymentMethod(order.paymentMethod) === 'bank_transfer',
           expectedVersion: invoiceExpectedVersion,
+        },
+        {
+          action: 'order.update_shipping_info',
+          enabled: !order.archivedAt
+            && !['partially_shipped', 'shipped', 'completed', 'cancelled', 'closed'].includes(order.status)
+            && dispatchedCustomerParcelIds.length === 0
+            && allShipmentIds.length === 0,
+          expectedVersion: shippingExpectedVersion,
+        },
+        {
+          action: 'order.archive_settled',
+          enabled: !order.archivedAt
+            && ['completed', 'cancelled', 'closed'].includes(order.status)
+            && !receivableOccupiesCredit(order.receivable?.status),
+          expectedVersion: acceptance.expectedVersion,
+        },
+        {
+          action: 'after_sale.create_case',
+          enabled: !order.archivedAt && purchase.lines.length > 0,
+          expectedVersion: acceptance.expectedVersion,
         },
       ],
     };

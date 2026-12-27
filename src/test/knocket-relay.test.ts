@@ -21,6 +21,7 @@ vi.mock('@/lib/prisma', () => ({
   prisma: {
     product: { findMany: vi.fn().mockResolvedValue([]) },
     brand: { findMany: vi.fn(async () => []) },
+    transientEntry: { findMany: vi.fn().mockResolvedValue([]) },
   },
 }));
 vi.mock('@/lib/auth', () => ({ auth: vi.fn() }));
@@ -373,7 +374,7 @@ describe('Harness public customer service routes', () => {
       }
     }
     vi.stubEnv('LIBEREAL_HARNESS_TOOLS_CONFIG', undefined);
-    expect(kb(harnessRequest('public-kb')).status).toBe(503);
+    expect((await kb(harnessRequest('public-kb'))).status).toBe(503);
     expect(ProductSearchService.search).not.toHaveBeenCalled();
   });
 
@@ -386,8 +387,8 @@ describe('Harness public customer service routes', () => {
     ] as const) {
       expect((await handle(harnessRequest(path))).status, path).toBe(400);
     }
-    expect(kb(harnessRequest('public-kb', { headers: { 'content-length': '1' } })).status).toBe(400);
-    expect(kb(harnessRequest('public-kb', { headers: { 'transfer-encoding': 'chunked' } })).status).toBe(400);
+    expect((await kb(harnessRequest('public-kb', { headers: { 'content-length': '1' } }))).status).toBe(400);
+    expect((await kb(harnessRequest('public-kb', { headers: { 'transfer-encoding': 'chunked' } }))).status).toBe(400);
     expect(ProductSearchService.search).not.toHaveBeenCalled();
   });
 
@@ -405,7 +406,7 @@ describe('Harness public customer service routes', () => {
   });
 
   it('filters and scores KB matches and keeps only published legal metadata', async () => {
-    const response = kb(harnessRequest('public-kb?q=PuBlIc+SUPPORT&category=SAMPLE+CATEGORY&limit=1'));
+    const response = await kb(harnessRequest('public-kb?q=PuBlIc+SUPPORT&category=SAMPLE+CATEGORY&limit=1'));
     expect(response.status).toBe(200);
     expect(await response.json()).toMatchObject({
       ok: true, observedAt: expect.any(String), total: 2,
