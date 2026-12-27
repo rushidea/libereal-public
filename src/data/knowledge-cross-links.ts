@@ -1,4 +1,7 @@
-import { PROTOCOL_TO_SCHEMATIC_ID } from '@/components/protocols/schematics/schematic-types';
+import {
+  PROTOCOL_TO_SCHEMATIC_ID,
+  type ProtocolSchematicId,
+} from '@/components/protocols/schematics/schematic-types';
 import { getBufferById } from './buffers-detail';
 import { getProtocolById, protocols } from './protocols-detail';
 import { RESEARCH_TREND_CROSS_LINKS } from './protocol-shards/legacy-enrichment';
@@ -54,6 +57,7 @@ export type SceneWorkbenchLinks = {
   protocols: CrossLinkedProtocol[];
   buffers: CrossLinkedBufferDetail[];
   trends: CrossLinkedTrend[];
+  schematicIds: ProtocolSchematicId[];
   schematicProtocolIds: string[];
   wechatArticleSlugs: string[];
   experimentFaqCategoryId: string | null;
@@ -68,6 +72,7 @@ type SceneWorkbenchConfig = {
   wechatArticleSlugs: readonly string[];
   experimentFaqCategoryId: string | null;
   embeddedTools: readonly SceneEmbeddedToolId[];
+  schematicIds: readonly ProtocolSchematicId[];
 };
 
 const SCENE_WORKBENCH_CONFIGS: readonly SceneWorkbenchConfig[] = [
@@ -113,6 +118,7 @@ const SCENE_WORKBENCH_CONFIGS: readonly SceneWorkbenchConfig[] = [
     wechatArticleSlugs: ['004-antibody-storage-myths'],
     experimentFaqCategoryId: 'western-blot',
     embeddedTools: ['buffer-calc', 'mw-calc', 'dilution-calc'],
+    schematicIds: ['wb-transfer-sandwich'],
   },
   {
     meta: {
@@ -143,6 +149,7 @@ const SCENE_WORKBENCH_CONFIGS: readonly SceneWorkbenchConfig[] = [
     ],
     experimentFaqCategoryId: 'elisa',
     embeddedTools: ['elisa', 'dilution-calc', 'buffer-calc'],
+    schematicIds: [],
   },
   {
     meta: {
@@ -174,6 +181,7 @@ const SCENE_WORKBENCH_CONFIGS: readonly SceneWorkbenchConfig[] = [
     ],
     experimentFaqCategoryId: 'elisa',
     embeddedTools: ['dilution-calc', 'buffer-calc', 'unit-calc'],
+    schematicIds: ['density-gradient-layers'],
   },
   {
     meta: {
@@ -209,6 +217,7 @@ const SCENE_WORKBENCH_CONFIGS: readonly SceneWorkbenchConfig[] = [
     ],
     experimentFaqCategoryId: 'ihc',
     embeddedTools: ['buffer-calc', 'dilution-calc'],
+    schematicIds: ['mihc-tsa-cycle'],
   },
   {
     meta: {
@@ -241,6 +250,7 @@ const SCENE_WORKBENCH_CONFIGS: readonly SceneWorkbenchConfig[] = [
     wechatArticleSlugs: ['018-nuclear-stain-choice', '004-antibody-storage-myths'],
     experimentFaqCategoryId: 'ihc',
     embeddedTools: ['spectra', 'buffer-calc', 'dilution-calc'],
+    schematicIds: ['mihc-tsa-cycle'],
   },
   {
     meta: {
@@ -273,6 +283,7 @@ const SCENE_WORKBENCH_CONFIGS: readonly SceneWorkbenchConfig[] = [
     wechatArticleSlugs: ['004-antibody-storage-myths'],
     experimentFaqCategoryId: 'flow-cytometry',
     embeddedTools: ['spectra', 'cd-markers', 'buffer-calc'],
+    schematicIds: ['annexin-pi-quadrants'],
   },
   {
     meta: {
@@ -303,6 +314,7 @@ const SCENE_WORKBENCH_CONFIGS: readonly SceneWorkbenchConfig[] = [
     wechatArticleSlugs: ['010-serum-batch-difference'],
     experimentFaqCategoryId: 'flow-cytometry',
     embeddedTools: ['cd-markers', 'buffer-calc', 'dilution-calc'],
+    schematicIds: ['density-gradient-layers', 'hemocytometer-grid'],
   },
   {
     meta: {
@@ -335,6 +347,7 @@ const SCENE_WORKBENCH_CONFIGS: readonly SceneWorkbenchConfig[] = [
     ],
     experimentFaqCategoryId: 'cell-culture',
     embeddedTools: ['buffer-calc', 'dilution-calc', 'unit-calc'],
+    schematicIds: ['trizol-three-phase'],
   },
   {
     meta: {
@@ -369,6 +382,7 @@ const SCENE_WORKBENCH_CONFIGS: readonly SceneWorkbenchConfig[] = [
     wechatArticleSlugs: ['015-primer-design-pitfalls'],
     experimentFaqCategoryId: 'flow-cytometry',
     embeddedTools: ['cd-markers', 'dilution-calc', 'buffer-calc'],
+    schematicIds: ['density-gradient-layers', 'hemocytometer-grid'],
   },
   {
     meta: {
@@ -405,6 +419,7 @@ const SCENE_WORKBENCH_CONFIGS: readonly SceneWorkbenchConfig[] = [
     ],
     experimentFaqCategoryId: 'ihc',
     embeddedTools: ['spectra', 'buffer-calc', 'dilution-calc'],
+    schematicIds: ['spatial-visium-capture', 'mihc-tsa-cycle'],
   },
   {
     meta: {
@@ -454,6 +469,7 @@ const SCENE_WORKBENCH_CONFIGS: readonly SceneWorkbenchConfig[] = [
     ],
     experimentFaqCategoryId: 'cell-culture',
     embeddedTools: ['solution-calc', 'dilution-calc', 'mw-calc'],
+    schematicIds: ['organoid-dome-chip', 'hemocytometer-grid'],
   },
   {
     meta: {
@@ -492,6 +508,7 @@ const SCENE_WORKBENCH_CONFIGS: readonly SceneWorkbenchConfig[] = [
     wechatArticleSlugs: [],
     experimentFaqCategoryId: null,
     embeddedTools: ['dilution-calc', 'unit-calc', 'solution-calc'],
+    schematicIds: ['mouse-dosing-routes'],
   },
   {
     meta: {
@@ -556,6 +573,7 @@ const SCENE_WORKBENCH_CONFIGS: readonly SceneWorkbenchConfig[] = [
     ],
     experimentFaqCategoryId: null,
     embeddedTools: ['buffer-calc', 'solution-calc', 'dilution-calc', 'mw-calc', 'unit-calc'],
+    schematicIds: ['trizol-three-phase'],
   },
   {
     meta: {
@@ -600,6 +618,7 @@ const SCENE_WORKBENCH_CONFIGS: readonly SceneWorkbenchConfig[] = [
     ],
     experimentFaqCategoryId: 'cell-culture',
     embeddedTools: ['solution-calc', 'dilution-calc', 'mw-calc'],
+    schematicIds: ['perturb-seq-ddpcr'],
   },
   {
     meta: {
@@ -644,6 +663,7 @@ const SCENE_WORKBENCH_CONFIGS: readonly SceneWorkbenchConfig[] = [
     wechatArticleSlugs: [],
     experimentFaqCategoryId: 'ip',
     embeddedTools: ['mw-calc', 'solution-calc', 'buffer-calc', 'unit-calc'],
+    schematicIds: [],
   },
   {
     meta: {
@@ -676,6 +696,7 @@ const SCENE_WORKBENCH_CONFIGS: readonly SceneWorkbenchConfig[] = [
     ],
     experimentFaqCategoryId: 'cell-culture',
     embeddedTools: ['dilution-calc', 'solution-calc', 'unit-calc'],
+    schematicIds: ['aav-iodixanol-gradient', 'lnp-microfluidic-mixing'],
   },
   {
     meta: {
@@ -709,6 +730,7 @@ const SCENE_WORKBENCH_CONFIGS: readonly SceneWorkbenchConfig[] = [
     wechatArticleSlugs: ['004-antibody-storage-myths'],
     experimentFaqCategoryId: 'ip',
     embeddedTools: ['mw-calc', 'solution-calc', 'buffer-calc'],
+    schematicIds: ['spr-bli-sensorgram', 'protac-ternary-cycle'],
   },
   {
     meta: {
@@ -742,6 +764,7 @@ const SCENE_WORKBENCH_CONFIGS: readonly SceneWorkbenchConfig[] = [
     ],
     experimentFaqCategoryId: 'cell-culture',
     embeddedTools: ['solution-calc', 'dilution-calc', 'spectra'],
+    schematicIds: ['seahorse-mito-stress', 'autophagy-tandem-lc3'],
   },
   {
     meta: {
@@ -777,6 +800,7 @@ const SCENE_WORKBENCH_CONFIGS: readonly SceneWorkbenchConfig[] = [
     ],
     experimentFaqCategoryId: 'ihc',
     embeddedTools: ['buffer-calc', 'solution-calc', 'dilution-calc'],
+    schematicIds: ['stereotaxic-patch-clamp', 'zebrafish-one-cell-injection'],
   },
   {
     meta: {
@@ -810,6 +834,7 @@ const SCENE_WORKBENCH_CONFIGS: readonly SceneWorkbenchConfig[] = [
     ],
     experimentFaqCategoryId: null,
     embeddedTools: ['buffer-calc', 'solution-calc', 'dilution-calc'],
+    schematicIds: ['plant-protoplast-agro'],
   },
 ];
 
@@ -991,6 +1016,7 @@ export function getSceneWorkbenchLinks(sceneSlug: string): SceneWorkbenchLinks {
       protocols: [],
       buffers: [],
       trends: [],
+      schematicIds: [],
       schematicProtocolIds: [],
       wechatArticleSlugs: [],
       experimentFaqCategoryId: null,
@@ -1059,6 +1085,7 @@ export function getSceneWorkbenchLinks(sceneSlug: string): SceneWorkbenchLinks {
     protocols: resolvedProtocols,
     buffers: resolvedBuffers,
     trends: resolvedTrends,
+    schematicIds: [...cfg.schematicIds],
     schematicProtocolIds,
     wechatArticleSlugs: [...cfg.wechatArticleSlugs],
     experimentFaqCategoryId: cfg.experimentFaqCategoryId,
