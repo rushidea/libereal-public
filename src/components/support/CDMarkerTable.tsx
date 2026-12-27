@@ -1,10 +1,11 @@
 'use client';
 
-import { useMemo, useState } from 'react';
-import { ChevronLeft, ChevronRight } from 'lucide-react';
+import { useMemo, useRef, useState } from 'react';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { CD_MARKERS, CD_MARKER_CELL_TYPES, type CellType } from '@/data/cd-markers';
 import { uiSurfaces } from '@/lib/ui-surfaces';
+import { buildCDPageRanges } from './cd-marker-pagination-utils';
+import CDMarkerRangePagination from './CDMarkerRangePagination';
 
 const PAGE_SIZE = 30;
 
@@ -46,6 +47,13 @@ type CDMarkerTableProps = {
 export default function CDMarkerTable({ searchQuery }: CDMarkerTableProps) {
   const [filterCellType, setFilterCellType] = useState<CellType | null>(null);
   const [page, setPage] = useState(1);
+  const [prevSearchQuery, setPrevSearchQuery] = useState(searchQuery);
+  const listTopRef = useRef<HTMLDivElement>(null);
+
+  if (prevSearchQuery !== searchQuery) {
+    setPrevSearchQuery(searchQuery);
+    setPage(1);
+  }
 
   const filtered = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -61,6 +69,7 @@ export default function CDMarkerTable({ searchQuery }: CDMarkerTableProps) {
     });
   }, [searchQuery, filterCellType]);
 
+  const pageRanges = useMemo(() => buildCDPageRanges(filtered, PAGE_SIZE), [filtered]);
   const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
   const safePage = Math.min(page, totalPages);
   const startIdx = (safePage - 1) * PAGE_SIZE;
@@ -71,6 +80,23 @@ export default function CDMarkerTable({ searchQuery }: CDMarkerTableProps) {
   const handleSelectCellType = (next: CellType | null) => {
     setFilterCellType(next);
     setPage(1);
+  };
+
+  const handlePageChange = (nextPage: number, scrollToTop = false) => {
+    const clamped = Math.min(totalPages, Math.max(1, nextPage));
+    setPage(clamped);
+    if (scrollToTop && listTopRef.current) {
+      const top = listTopRef.current.getBoundingClientRect().top;
+      if (top < 80 && typeof listTopRef.current.scrollIntoView === 'function') {
+        const prefersReduced =
+          typeof window !== 'undefined' &&
+          window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+        listTopRef.current.scrollIntoView({
+          behavior: prefersReduced ? 'auto' : 'smooth',
+          block: 'start',
+        });
+      }
+    }
   };
 
   return (
@@ -130,6 +156,16 @@ export default function CDMarkerTable({ searchQuery }: CDMarkerTableProps) {
         </div>
       ) : (
         <>
+          <div ref={listTopRef} className="scroll-mt-[calc(var(--site-header-visible-height,6.25rem)+0.75rem)]" />
+          <CDMarkerRangePagination
+            page={safePage}
+            totalPages={totalPages}
+            pageRanges={pageRanges}
+            onPageChange={(next) => handlePageChange(next, false)}
+            showPrevNext={false}
+            ariaLabel="CD 分子快速定位"
+          />
+
           {/* Mobile stacked cards: instantly scannable without horizontal scrolling */}
           <div className="space-y-2.5 sm:hidden">
             {paginated.map((m) => {
@@ -179,22 +215,31 @@ export default function CDMarkerTable({ searchQuery }: CDMarkerTableProps) {
           </div>
 
           {/* Desktop/Tablet expression matrix table */}
-          <div className={`hidden overflow-x-auto rounded-brand border sm:block ${uiSurfaces.panel}`}>
-            <table className="min-w-full border-collapse text-left text-[length:var(--type-meta)]">
-              <thead className="sticky top-0 z-10 bg-[var(--brand-color-bg-subtle)]">
+          <div
+            className={`hidden rounded-brand border sm:block max-lg:max-h-[calc(100dvh-var(--site-header-visible-height,3.5rem)-2rem)] max-lg:overflow-auto lg:overflow-visible ${uiSurfaces.panel}`}
+          >
+            <table className="w-full border-separate border-spacing-0 text-left text-[length:var(--type-meta)]">
+              <thead>
                 <tr>
-                  <th className={`sticky left-0 z-20 whitespace-nowrap border-b border-[var(--brand-color-border)] bg-[var(--brand-color-bg-subtle)] px-3 py-2.5 font-medium ${uiSurfaces.text}`}>
+                  <th
+                    scope="col"
+                    className={`sticky left-0 top-0 z-30 whitespace-nowrap border-b border-[var(--brand-color-border)] bg-[var(--brand-color-bg-subtle)] px-3 py-2.5 font-medium shadow-[0_1px_0_var(--brand-color-border)] first:rounded-tl-[calc(var(--brand-border-radius)-1px)] lg:top-[var(--site-header-visible-height,6.25rem)] ${uiSurfaces.text}`}
+                  >
                     CD 编号
                   </th>
-                  <th className={`min-w-[160px] border-b border-[var(--brand-color-border)] px-3 py-2.5 font-medium ${uiSurfaces.text}`}>
+                  <th
+                    scope="col"
+                    className={`sticky top-0 z-20 min-w-[150px] border-b border-[var(--brand-color-border)] bg-[var(--brand-color-bg-subtle)] px-3 py-2.5 font-medium shadow-[0_1px_0_var(--brand-color-border)] lg:top-[var(--site-header-visible-height,6.25rem)] ${uiSurfaces.text}`}
+                  >
                     别名 / 说明
                   </th>
                   {CD_MARKER_CELL_TYPES.map((ct) => (
                     <th
                       key={ct.key}
-                      className={`whitespace-nowrap border-b border-[var(--brand-color-border)] px-2 py-2.5 text-center font-medium ${uiSurfaces.text}`}
+                      scope="col"
+                      className={`sticky top-0 z-20 border-b border-[var(--brand-color-border)] bg-[var(--brand-color-bg-subtle)] px-1.5 py-2.5 text-center text-[11px] font-medium leading-tight shadow-[0_1px_0_var(--brand-color-border)] last:rounded-tr-[calc(var(--brand-border-radius)-1px)] lg:top-[var(--site-header-visible-height,6.25rem)] ${uiSurfaces.text}`}
                     >
-                      {ct.label}
+                      {ct.label.replace('/', '/\u200B')}
                     </th>
                   ))}
                 </tr>
@@ -203,19 +248,26 @@ export default function CDMarkerTable({ searchQuery }: CDMarkerTableProps) {
                 {paginated.map((m) => (
                   <tr
                     key={m.id}
-                    className="border-b border-[var(--brand-color-border-secondary)] last:border-b-0 hover:bg-[var(--surface-hover)]"
+                    className="group hover:bg-[var(--surface-hover)]"
                   >
-                    <td className={`sticky left-0 z-10 whitespace-nowrap bg-[var(--surface-panel)] px-3 py-2 font-medium tabular-nums ${uiSurfaces.text}`}>
+                    <td
+                      className={`sticky left-0 z-10 whitespace-nowrap border-b border-[var(--brand-color-border-secondary)] bg-[var(--surface-panel)] px-3 py-2 font-medium tabular-nums group-hover:bg-[var(--surface-hover)] group-last:border-b-0 group-last:first:rounded-bl-[calc(var(--brand-border-radius)-1px)] ${uiSurfaces.text}`}
+                    >
                       {m.id}
                     </td>
-                    <td className={`px-3 py-2 ${uiSurfaces.textSecondary}`}>
+                    <td
+                      className={`border-b border-[var(--brand-color-border-secondary)] px-3 py-2 group-last:border-b-0 ${uiSurfaces.textSecondary}`}
+                    >
                       {m.aliases}
                     </td>
                     {CD_MARKER_CELL_TYPES.map((ct) => {
                       const val = m.expr[ct.key];
                       const style = EXPR_STYLES[val];
                       return (
-                        <td key={ct.key} className="px-2 py-2 text-center">
+                        <td
+                          key={ct.key}
+                          className="border-b border-[var(--brand-color-border-secondary)] px-1.5 py-2 text-center group-last:border-b-0 group-last:last:rounded-br-[calc(var(--brand-border-radius)-1px)]"
+                        >
                           {val && style ? (
                             <span
                               title={`${ct.label}: ${style.title} (${val})`}
@@ -233,34 +285,14 @@ export default function CDMarkerTable({ searchQuery }: CDMarkerTableProps) {
             </table>
           </div>
 
-          {totalPages > 1 ? (
-            <nav
-              aria-label="CD 分子分页"
-              className="flex items-center justify-center gap-3 pt-2"
-            >
-              <button
-                type="button"
-                disabled={safePage <= 1}
-                onClick={() => setPage((p) => Math.max(1, Math.min(p, totalPages) - 1))}
-                className={`inline-flex min-h-[44px] items-center gap-1.5 rounded-brand border px-3.5 text-[length:var(--type-button)] font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-45 ${uiSurfaces.panel} ${uiSurfaces.text} hover:border-[var(--brand-color-primary-border-hover)] ${uiSurfaces.focusRing}`}
-              >
-                <ChevronLeft className="h-4 w-4" aria-hidden="true" />
-                上一页
-              </button>
-              <span className={`min-w-[4.5rem] text-center font-mono text-[length:var(--type-meta)] font-medium tabular-nums ${uiSurfaces.textSecondary}`}>
-                {safePage} / {totalPages}
-              </span>
-              <button
-                type="button"
-                disabled={safePage >= totalPages}
-                onClick={() => setPage((p) => Math.min(totalPages, Math.min(p, totalPages) + 1))}
-                className={`inline-flex min-h-[44px] items-center gap-1.5 rounded-brand border px-3.5 text-[length:var(--type-button)] font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-45 ${uiSurfaces.panel} ${uiSurfaces.text} hover:border-[var(--brand-color-primary-border-hover)] ${uiSurfaces.focusRing}`}
-              >
-                下一页
-                <ChevronRight className="h-4 w-4" aria-hidden="true" />
-              </button>
-            </nav>
-          ) : null}
+          <CDMarkerRangePagination
+            page={safePage}
+            totalPages={totalPages}
+            pageRanges={pageRanges}
+            onPageChange={(next) => handlePageChange(next, true)}
+            showPrevNext
+            ariaLabel="CD 分子分页"
+          />
         </>
       )}
     </div>
