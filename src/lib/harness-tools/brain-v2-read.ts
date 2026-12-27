@@ -21,6 +21,7 @@ import { positiveCents } from '@/lib/purchase-terms';
 import { recordedSupplierOffers, supplierQuoteReviewView } from '@/lib/supplier-quote-review';
 import { getFinanceSnapshotForBrainV2, readMonitorFinanceSummary } from './business-finance';
 import { previewMerchantApprovalForHarness } from './business-order-pricing';
+import { hashInventoryAccountSnapshot, hashProductSnapshot } from './brain-v2-catalog-helpers';
 import { previewInquiryQuoteForHarness } from './inquiry-tools-service';
 import { brainV2BrandId, brainV2Id, brainV2PageNumber, brainV2Pagination, brainV2QueryText, BrainV2Error } from './brain-v2-route';
 import { brainV2Privacy } from './brain-v2-redaction';
@@ -170,8 +171,15 @@ const organizationSelect = { id: true, name: true, status: true } satisfies Pris
 const brandSelect = { id: true, name: true, isActive: true, defaultDiscountRate: true } satisfies Prisma.BrandSelect;
 const productSelect = {
   id: true, catalogNumber: true, name: true, brand: true, subBrand: true, brandRecordId: true,
-  category: true, subcategory: true, spec: true, salesUnit: true, price: true, originalPrice: true, promotionalPrice: true,
+  category: true, subcategory: true, type: true, spec: true, salesUnit: true,
+  isListed: true, imageUrl: true,
+  target: true, host: true, cloneNumber: true, purity: true, concentration: true,
+  storageTemp: true, storageBuffer: true, casNumber: true,
+  specificity: true, productUsage: true, speciesReactivity: true, speciesPredicted: true,
+  applications: true, reactivity: true, pmids: true, cofaUrl: true, sdsUrl: true,
+  price: true, originalPrice: true, promotionalPrice: true, minimumSalePrice: true,
   pricingMode: true, leadTime: true, inStock: true, stockQuantity: true, costPrice: true,
+  costTaxBasis: true, costVatRate: true, updatedAt: true,
   description: true, brandRecord: { select: brandSelect },
 } satisfies Prisma.ProductSelect;
 const publicProductSelect = {
@@ -179,8 +187,9 @@ const publicProductSelect = {
   price: true, originalPrice: true, promotionalPrice: true, pricingMode: true,
 } satisfies Prisma.ProductSelect;
 const variantSelect = {
-  id: true, catalogNumber: true, spec: true, salesUnit: true, packageType: true,
-  baseQuantity: true, price: true, originalPrice: true, promotionalPrice: true, costPrice: true,
+  id: true, catalogNumber: true, spec: true, salesUnit: true, packageType: true, isActive: true,
+  baseQuantity: true, price: true, originalPrice: true, promotionalPrice: true, minimumSalePrice: true,
+  costPrice: true, costTaxBasis: true, costVatRate: true,
 } satisfies Prisma.ProductVariantSelect;
 
 function customerSearch(contains: string): Prisma.UserWhereInput {
@@ -588,11 +597,49 @@ export function readBrainV2Catalog(input: z.infer<typeof brainV2CatalogQuery>) {
     const productIds = page.rows.map(row => row.id);
     const brandNames = [...new Set(page.rows.map(row => row.brandRecord?.name ?? row.brand))];
     const variantPage = input.productId ? { page: input.variantPage ?? 1, limit: input.variantLimit ?? 25 } : undefined;
-    const [variants, registeredBrands, historical] = await Promise.all([
+    const [variants, allVariantsForVersion, images, attributes, inventoryAccounts, registeredBrands, historical] = await Promise.all([
       tx.productVariant.findMany({
         where: { productId: { in: productIds }, catalogNumber: input.variantQ ? { contains: input.variantQ } : undefined },
         select: { ...variantSelect, productId: true }, ...(variantPage ? take(variantPage) : { take: relatedLimit + 1 }),
         orderBy: [...variantsByCatalogNumber],
+      }),
+      tx.productVariant.findMany({
+        where: { productId: { in: productIds } },
+        select: {
+          id: true, productId: true, catalogNumber: true, spec: true, isActive: true,
+          price: true, originalPrice: true, promotionalPrice: true, minimumSalePrice: true,
+          costPrice: true, costTaxBasis: true, costVatRate: true,
+        },
+        orderBy: { id: 'asc' },
+        take: relatedLimit + 1,
+      }),
+      tx.productImage.findMany({
+        where: { productId: { in: productIds } },
+        select: { id: true, productId: true, url: true, application: true, applicationRaw: true, caption: true, kind: true, sortOrder: true },
+        orderBy: [{ sortOrder: 'asc' }, { id: 'asc' }],
+        take: relatedLimit + 1,
+      }),
+      tx.productAttribute.findMany({
+        where: { productId: { in: productIds } },
+        select: { productId: true, key: true, label: true, value: true, normalizedValue: true, unit: true, source: true, sortOrder: true },
+        orderBy: [{ sortOrder: 'asc' }, { id: 'asc' }],
+        take: relatedLimit + 1,
+      }),
+      tx.inventoryAccount.findMany({
+        where: { productId: { in: productIds } },
+        select: {
+          id: true, productId: true, variantId: true, stockMode: true,
+          actualQuantity: true, availableQuantity: true, reservedQuantity: true, inboundQuantity: true, updatedAt: true,
+          batches: {
+            orderBy: [{ expiryDate: 'asc' }, { id: 'asc' }],
+            take: 2_001,
+            select: {
+              id: true, batchNumber: true, status: true, receiptType: true,
+              quantity: true, reservedQuantity: true, expiryDate: true, supplierRef: true, receivedAt: true, updatedAt: true,
+            },
+          },
+        },
+        take: relatedLimit + 1,
       }),
       tx.brand.findMany({ where: { name: { in: brandNames } }, select: brandSelect }),
       tx.$queryRaw<Array<{ brand: string }>>`
@@ -609,9 +656,46 @@ export function readBrainV2Catalog(input: z.infer<typeof brainV2CatalogQuery>) {
               WHERE r.orderItemId = oi.id AND a.action = 'register_order'))
         )`,
     ]);
-    bounded([variants.length], relatedLimit);
+    bounded([
+      variants.length,
+      allVariantsForVersion.length,
+      images.length,
+      attributes.length,
+      inventoryAccounts.length,
+      ...inventoryAccounts.map(a => a.batches.length),
+    ], relatedLimit);
     const stock = await skuInventory(tx, productIds, variantPage ? variants.map(row => row.id) : undefined);
     const variantsByProduct = Map.groupBy(variants, row => row.productId);
+    const versionVariantsByProduct = Map.groupBy(allVariantsForVersion, row => row.productId);
+    const imagesByProduct = Map.groupBy(images, row => row.productId);
+    const attributesByProduct = Map.groupBy(attributes, row => row.productId);
+    const accountByKey = new Map(inventoryAccounts.map(account => [`${account.productId}/${account.variantId ?? ''}`, account]));
+    const formatInventoryAccount = (
+      inv: typeof inventoryAccounts[number] | null,
+      expectedVer: string,
+    ) => inv
+      ? {
+          id: inv.id,
+          stockMode: inv.stockMode,
+          actualQuantity: inv.actualQuantity,
+          availableQuantity: inv.availableQuantity,
+          reservedQuantity: inv.reservedQuantity,
+          inboundQuantity: inv.inboundQuantity,
+          expectedVersion: expectedVer,
+          batchesHasMore: inv.batches.length > 100,
+          batches: inv.batches.slice(0, 100).map(batch => ({
+            id: batch.id,
+            batchNumber: batch.batchNumber,
+            status: batch.status,
+            receiptType: batch.receiptType,
+            quantity: batch.quantity,
+            reservedQuantity: batch.reservedQuantity,
+            expiryDate: batch.expiryDate?.toISOString() ?? null,
+            supplierRef: batch.supplierRef,
+            receivedAt: batch.receivedAt.toISOString(),
+          })),
+        }
+      : null;
     const brands = new Map(registeredBrands.map(brand => [brand.name, brand]));
     const matched = await suppliersForBrands(tx, registeredBrands);
     const purchasedBrands = new Set(historical.map(row => row.brand));
@@ -622,14 +706,60 @@ export function readBrainV2Catalog(input: z.infer<typeof brainV2CatalogQuery>) {
         const matches = variantsByProduct.get(row.id) ?? [];
         const pagedVariants = variantPage ? resultPage(matches, variantPage) : null;
         const productBrandKey = formatBrandDiscountKey(row.brand, row.subBrand);
-        return { ...row, brandRecord: brand, stock: sellable(stock, row.id, row.stockQuantity),
-          variants: (pagedVariants?.rows ?? matches).map(variant => ({
-            ...variant, stock: sellable(stock, row.id, row.stockQuantity, variant.id),
+        const productImages = imagesByProduct.get(row.id) ?? [];
+        const productAttributes = attributesByProduct.get(row.id) ?? [];
+        const versionVariants = versionVariantsByProduct.get(row.id) ?? [];
+        const expectedVersion = hashProductSnapshot(row, versionVariants, productImages, productAttributes);
+        const inv = accountByKey.get(`${row.id}/`) ?? null;
+        const inventoryExpectedVersion = hashInventoryAccountSnapshot(row.id, null, inv, inv?.batches ?? []);
+        const { costTaxBasis: _ctb, costVatRate: _cvr, updatedAt: _uAt, ...publicProductRow } = row;
+        void _ctb; void _cvr; void _uAt;
+        return {
+          ...publicProductRow,
+          brandRecord: brand,
+          expectedVersion,
+          inventoryExpectedVersion,
+          images: productImages.map(img => ({
+            id: img.id,
+            url: img.url,
+            application: img.application,
+            applicationRaw: img.applicationRaw,
+            caption: img.caption,
+            kind: img.kind,
+            sortOrder: img.sortOrder,
           })),
+          attributes: productAttributes.map(attr => ({
+            key: attr.key,
+            label: attr.label,
+            value: attr.value,
+            normalizedValue: attr.normalizedValue,
+            unit: attr.unit,
+            source: attr.source,
+          })),
+          inventoryAccount: formatInventoryAccount(inv, inventoryExpectedVersion),
+          stock: sellable(stock, row.id, row.stockQuantity),
+          variants: (pagedVariants?.rows ?? matches).map(variant => {
+            const vInv = accountByKey.get(`${row.id}/${variant.id}`) ?? null;
+            const vInvVersion = hashInventoryAccountSnapshot(row.id, variant.id, vInv, vInv?.batches ?? []);
+            const { costTaxBasis: _vctb, costVatRate: _vcvr, ...publicVariant } = variant;
+            void _vctb; void _vcvr;
+            return {
+              ...publicVariant,
+              stock: sellable(stock, row.id, row.stockQuantity, variant.id),
+              inventoryExpectedVersion: vInvVersion,
+              inventoryAccount: formatInventoryAccount(vInv, vInvVersion),
+            };
+          }),
           ...(pagedVariants && { variantsPage: pagedVariants.page, variantsLimit: pagedVariants.limit, variantsHasMore: pagedVariants.hasMore }),
           hasHistoricalPurchase: purchasedBrands.has(brand?.name ?? row.brand),
           matchedSuppliers: brand ? sortContactsForBrandKey(matched.byBrand.get(brand.id) ?? [], productBrandKey) : [],
           matchedSuppliersHasMore: matched.hasMore,
+          availableActions: [
+            { action: 'catalog.upsert_product_draft', enabled: true, expectedVersion },
+            { action: 'catalog.publish_or_reprice_product', enabled: true, expectedVersion },
+            { action: 'inventory.adjust_stock_batch', enabled: true, expectedVersion: inventoryExpectedVersion },
+            { action: 'inventory.writeoff_stock_batch', enabled: true, expectedVersion: inventoryExpectedVersion },
+          ],
         };
       }) },
     };

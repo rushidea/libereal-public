@@ -169,6 +169,9 @@ export type BrainV2Policy = {
   userFreeze?: boolean;
   organizationReview?: boolean;
   researchGroupReview?: boolean;
+  catalogExecute?: boolean;
+  inventoryExecute?: boolean;
+  pricingExecute?: boolean;
   approval?: BrainApprovalPolicy;
 };
 export type BrainWriteTarget = { subjectKind: 'inquiry' | 'order'; subjectId: string; afterSaleCaseId?: string };
@@ -259,7 +262,8 @@ function parseBrainV2Policy(value: unknown): BrainV2Policy | null {
     'actorId', 'inquiryIds', 'inquiryExecute', 'orderIds', 'orderExecute', 'purchaseExecute',
     'fulfillmentExecute', 'financeExecute', 'afterSaleExecute', 'afterSaleCaseIds',
     'supplierContactIds', 'supplierCreate', 'supplierExecute',
-    'userIds', 'userReview', 'userFreeze', 'organizationReview', 'researchGroupReview', 'approval',
+    'userIds', 'userReview', 'userFreeze', 'organizationReview', 'researchGroupReview',
+    'catalogExecute', 'inventoryExecute', 'pricingExecute', 'approval',
   ]) || !isMonitorId(value.actorId)) return null;
   if (value.inquiryExecute !== undefined && typeof value.inquiryExecute !== 'boolean') return null;
   if (value.orderExecute !== undefined && typeof value.orderExecute !== 'boolean') return null;
@@ -273,6 +277,9 @@ function parseBrainV2Policy(value: unknown): BrainV2Policy | null {
   if (value.userFreeze !== undefined && typeof value.userFreeze !== 'boolean') return null;
   if (value.organizationReview !== undefined && typeof value.organizationReview !== 'boolean') return null;
   if (value.researchGroupReview !== undefined && typeof value.researchGroupReview !== 'boolean') return null;
+  if (value.catalogExecute !== undefined && typeof value.catalogExecute !== 'boolean') return null;
+  if (value.inventoryExecute !== undefined && typeof value.inventoryExecute !== 'boolean') return null;
+  if (value.pricingExecute !== undefined && typeof value.pricingExecute !== 'boolean') return null;
   const policy: BrainV2Policy = {
     actorId: value.actorId,
     inquiryExecute: value.inquiryExecute,
@@ -287,6 +294,9 @@ function parseBrainV2Policy(value: unknown): BrainV2Policy | null {
     userFreeze: value.userFreeze,
     organizationReview: value.organizationReview,
     researchGroupReview: value.researchGroupReview,
+    catalogExecute: value.catalogExecute,
+    inventoryExecute: value.inventoryExecute,
+    pricingExecute: value.pricingExecute,
   };
   for (const field of ['inquiryIds', 'orderIds', 'afterSaleCaseIds', 'supplierContactIds', 'userIds'] as const) {
     if (value[field] === undefined) continue;
@@ -315,6 +325,9 @@ function parseBrainV2Policy(value: unknown): BrainV2Policy | null {
     || policy.userFreeze
     || policy.organizationReview
     || policy.researchGroupReview
+    || policy.catalogExecute
+    || policy.inventoryExecute
+    || policy.pricingExecute
     ? policy
     : null;
 }
@@ -459,10 +472,16 @@ function parseHarnessToolsConfig(raw: unknown): HarnessToolsConfig | null {
   const orderWriteRegions = new Set<MonitorRegion>();
   const supplierWriteRegions = new Set<MonitorRegion>();
   const customerAdminWriteRegions = new Set<MonitorRegion>();
+  const catalogWriteRegions = new Set<MonitorRegion>();
+  const inventoryWriteRegions = new Set<MonitorRegion>();
+  const pricingWriteRegions = new Set<MonitorRegion>();
   let hasDynamicInquiryWrites = false;
   let hasDynamicOrderWrites = false;
   let hasDynamicSupplierWrites = false;
   let hasDynamicCustomerAdminWrites = false;
+  let hasDynamicCatalogWrites = false;
+  let hasDynamicInventoryWrites = false;
+  let hasDynamicPricingWrites = false;
   for (const { brainWrite, brainV2, allowedRegions } of clients) {
     if ((!brainWrite && !brainV2) || !allowedRegions) continue;
     const region = allowedRegions[0];
@@ -484,14 +503,23 @@ function parseHarnessToolsConfig(raw: unknown): HarnessToolsConfig | null {
       || brainV2?.researchGroupReview === true
       || brainV2?.userReview === true
       || brainV2?.userFreeze === true;
+    const dynamicCatalog = brainV2?.catalogExecute === true;
+    const dynamicInventory = brainV2?.inventoryExecute === true;
+    const dynamicPricing = brainV2?.pricingExecute === true;
     if (dynamicInquiry || allowlists.inquiryIds?.length) inquiryWriteRegions.add(region);
     if (dynamicOrder || allowlists.orderIds?.length || allowlists.afterSaleCaseIds?.length) orderWriteRegions.add(region);
     if (dynamicSupplier || allowlists.supplierContactIds?.length) supplierWriteRegions.add(region);
     if (dynamicCustomerAdmin || allowlists.userIds?.length) customerAdminWriteRegions.add(region);
+    if (dynamicCatalog) catalogWriteRegions.add(region);
+    if (dynamicInventory) inventoryWriteRegions.add(region);
+    if (dynamicPricing) pricingWriteRegions.add(region);
     hasDynamicInquiryWrites ||= dynamicInquiry;
     hasDynamicOrderWrites ||= dynamicOrder;
     hasDynamicSupplierWrites ||= dynamicSupplier;
     hasDynamicCustomerAdminWrites ||= dynamicCustomerAdmin;
+    hasDynamicCatalogWrites ||= dynamicCatalog;
+    hasDynamicInventoryWrites ||= dynamicInventory;
+    hasDynamicPricingWrites ||= dynamicPricing;
 
     for (const [field, ids] of Object.entries(allowlists)) {
       for (const id of ids ?? []) {
@@ -506,7 +534,10 @@ function parseHarnessToolsConfig(raw: unknown): HarnessToolsConfig | null {
   if ((hasDynamicInquiryWrites && inquiryWriteRegions.size > 1)
     || (hasDynamicOrderWrites && orderWriteRegions.size > 1)
     || (hasDynamicSupplierWrites && supplierWriteRegions.size > 1)
-    || (hasDynamicCustomerAdminWrites && customerAdminWriteRegions.size > 1)) return null;
+    || (hasDynamicCustomerAdminWrites && customerAdminWriteRegions.size > 1)
+    || (hasDynamicCatalogWrites && catalogWriteRegions.size > 1)
+    || (hasDynamicInventoryWrites && inventoryWriteRegions.size > 1)
+    || (hasDynamicPricingWrites && pricingWriteRegions.size > 1)) return null;
   return {
     enabled: obj.enabled,
     environment: obj.environment,

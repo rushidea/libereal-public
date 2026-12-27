@@ -22,6 +22,9 @@ import { afterSaleCaseInclude } from '@/lib/after-sale-workspace';
 import { getAdminPermissions } from '@/lib/admin-user-permissions';
 import type { AdminPermissionKey } from '@/lib/admin-permissions';
 import { writeAuditLog } from '@/lib/audit';
+import { enqueueBackgroundTask } from '@/lib/background-tasks';
+import { CatalogError, isCatalogConflict } from '@/app/api/admin/products/catalog-input';
+import { createCatalogProduct, updateCatalogProduct } from '@/app/api/admin/products/catalog-mutations';
 import { LetterError } from '@/lib/business-letter-render';
 import { previewLetterContact, readContact, saveLetterContact } from '@/lib/business-letter-contacts';
 import { bankTraceKey } from '@/lib/bank-document';
@@ -35,7 +38,7 @@ import { parcelInclude } from '@/lib/fulfillment-records';
 import { receiptInventoryOptions, selectReceiptInventory } from '@/lib/fulfillment-stock';
 import { normalizeAdminIdentity } from '@/lib/identity-options';
 import { currentCatalogRepricingDraft, InquiryQuotePublishRejected, persistInquiryQuotePublication } from '@/lib/inquiry-quote-publish';
-import { shipOrderInventory } from '@/lib/inventory';
+import { adjustInventoryBatch, receiveInventoryBatch, shipOrderInventory } from '@/lib/inventory';
 import { isApiTrackingSupported } from '@/lib/logistics/adapters';
 import { normalizePhoneLast4 } from '@/lib/logistics/carrier-registry';
 import { ensureShipmentTracking, syncTrackingRecords } from '@/lib/logistics/sync-service';
@@ -48,11 +51,18 @@ import { validateCorporateInvoiceInput } from '@/lib/order-invoice';
 import { OrganizationRbacError, organizationRbacErrorStatus, reviewOrganizationCreation } from '@/lib/organization-service';
 import { assertBrandDiscountPricesCurrent, CustomerUnavailableProductError, discountPricingFailure, verifyAndPriceItems } from '@/lib/pricing';
 import { pricingContentHash } from '@/lib/pricing-adjustment-approval';
+import { brandDiscountImpactProducts, findPricingQuoteImpact } from '@/lib/pricing-adjustment-impact';
 import { prisma } from '@/lib/prisma';
+import { ensureProductTaxonomy, recordProductPriceChanges } from '@/lib/product-catalog-records';
+import { MAX_PRODUCT_IMAGE_CAPTION_LENGTH, MAX_PRODUCT_IMAGES } from '@/lib/product-application-images';
+import { PRODUCT_ATTRIBUTE_FACET_REGISTRY, splitApplicationValues, type ProductAttributeFacetKey } from '@/lib/product-facet-profiles';
+import { invalidateProductFilters } from '@/lib/product-filter-cache';
+import { advanceSearchIndexVersion } from '@/lib/product-search-index-version';
 import { addPurchaseActivity, purchaseObject, type PurchaseActor, type PurchaseAuthorization } from '@/lib/purchase-activity';
 import { applyPurchaseAction, prepareOrderPurchases, previewPurchaseAction, purchaseWorkspace, savePurchaseLine } from '@/lib/purchase-orders';
 import { normalizePurchaseTerms, PurchaseError } from '@/lib/purchase-terms';
 import { mergeQuoteConstraintMetadata, packageConstraintFromVariant, readExplicitQuantityConstraint } from '@/lib/quote-acceptance';
+import { repriceQuotesAfterCatalogChange } from '@/lib/quote-catalog-repricing';
 import { normalizeChinaMobilePhone } from '@/lib/sms-verification';
 import {
   continueOriginalQuoteForSupplierReview,
@@ -80,6 +90,17 @@ import {
   computeCustomerInvoiceEligibility,
   isMonthlyCreditTermsText,
 } from './brain-v2-read';
+import {
+  brainV2BrandPricingVersion,
+  brainV2InventoryVersion,
+  brainV2ProductVersion,
+  normalizeAndSyncHarnessAttributes,
+  normalizeHarnessImages,
+  validateCanonicalCatalogTaxonomy,
+  validateCanonicalSubBrand,
+  validateExternalDocumentUrl,
+  validateExternalImageUrl,
+} from './brain-v2-catalog-helpers';
 import { brainV2Privacy, redactBrainV2 } from './brain-v2-redaction';
 import { BrainV2Error, brainV2BrandId, brainV2Id, brainV2Parse, brainV2Version, type BrainV2Identity } from './brain-v2-route';
 
@@ -382,6 +403,81 @@ const l2Schemas = [
   z.strictObject({ ...common, action: z.literal('after_sale.close_case'), caseId: brainV2Id, orderId: brainV2Id.optional(),
     note, reference: note.optional(), sha256: brainV2Version.optional(),
     occurredAt: z.string().trim().min(1).max(64).optional(), documentRow: z.number().int().positive().optional() }),
+  z.strictObject({
+    idempotencyKey: common.idempotencyKey,
+    expectedVersion: brainV2Version.optional(),
+    reason: note.optional(),
+    action: z.literal('catalog.upsert_product_draft'),
+    productId: brainV2Id.optional(),
+    brand: z.string().trim().min(1).max(160).optional(),
+    subBrand: z.string().trim().max(160).nullable().optional(),
+    catalogNumber: z.string().trim().min(1).max(120).optional(),
+    name: z.string().trim().min(1).max(240).optional(),
+    category: z.string().trim().min(1).max(80).optional(),
+    subcategory: z.string().trim().min(1).max(80).optional(),
+    type: z.string().trim().max(80).nullable().optional(),
+    spec: z.string().trim().max(160).nullable().optional(),
+    salesUnit: z.string().trim().max(60).nullable().optional(),
+    target: z.string().trim().max(160).nullable().optional(),
+    host: z.string().trim().max(120).nullable().optional(),
+    cloneNumber: z.string().trim().max(120).nullable().optional(),
+    purity: z.string().trim().max(120).nullable().optional(),
+    concentration: z.string().trim().max(120).nullable().optional(),
+    storageTemp: z.string().trim().max(120).nullable().optional(),
+    storageBuffer: z.string().trim().max(300).nullable().optional(),
+    casNumber: z.string().trim().max(80).nullable().optional(),
+    leadTime: z.string().trim().max(120).nullable().optional(),
+    description: z.string().trim().max(4_000).nullable().optional(),
+    specificity: z.string().trim().max(2_000).nullable().optional(),
+    productUsage: z.string().trim().max(2_000).nullable().optional(),
+    speciesReactivity: z.string().trim().max(500).nullable().optional(),
+    speciesPredicted: z.string().trim().max(500).nullable().optional(),
+    applications: z.array(z.string().trim().min(1).max(80)).max(30).optional(),
+    reactivity: z.array(z.string().trim().min(1).max(80)).max(30).optional(),
+    pmids: z.array(z.string().trim().min(1).max(40)).max(50).optional(),
+    cofaUrl: z.string().trim().max(1_000).nullable().optional(),
+    sdsUrl: z.string().trim().max(1_000).nullable().optional(),
+    imageUrl: z.string().trim().max(1_000).nullable().optional(),
+    images: z.array(z.strictObject({
+      url: z.string().trim().min(1).max(1_000),
+      application: z.string().trim().max(80).nullable().optional(),
+      applicationRaw: z.string().trim().max(100).nullable().optional(),
+      caption: z.string().trim().max(MAX_PRODUCT_IMAGE_CAPTION_LENGTH).nullable().optional(),
+      kind: z.enum(['validation', 'packshot', 'gallery']).optional(),
+      sortOrder: z.number().int().min(0).max(500).optional(),
+    })).max(MAX_PRODUCT_IMAGES).optional(),
+    attributes: z.array(z.strictObject({
+      key: z.enum(Object.keys(PRODUCT_ATTRIBUTE_FACET_REGISTRY) as [ProductAttributeFacetKey, ...ProductAttributeFacetKey[]]),
+      value: z.string().trim().min(1).max(160),
+      unit: z.string().trim().max(40).nullable().optional(),
+    })).max(60).optional(),
+    variants: z.array(z.strictObject({
+      id: brainV2Id.optional(),
+      catalogNumber: z.string().trim().min(1).max(120),
+      spec: z.string().trim().min(1).max(160),
+      packageType: z.enum(['box', 'case', 'tier']).nullable().optional(),
+      salesUnit: z.string().trim().max(60).nullable().optional(),
+      baseQuantity: z.number().int().min(1).max(1_000_000).optional(),
+      shippingWeightKg: z.number().min(0).max(10_000).nullable().optional(),
+      isActive: z.boolean().optional(),
+    })).max(100).optional(),
+  }),
+  z.strictObject({
+    ...common,
+    action: z.literal('inventory.adjust_stock_batch'),
+    productId: brainV2Id,
+    variantId: brainV2Id.nullable().optional(),
+    op: z.enum(['receive', 'quarantine', 'expiry', 'stocktake_gain']),
+    batchId: brainV2Id.optional(),
+    batchNumber: z.string().trim().min(1).max(80).optional(),
+    quantity: positiveQuantity.optional(),
+    receiptType: z.enum(['purchase', 'return', 'surplus']).optional(),
+    expiryDate: z.string().trim().min(1).max(64).nullable().optional(),
+    allowQuarantinedExpired: z.boolean().optional(),
+    supplierRef: z.string().trim().max(160).nullable().optional(),
+    quarantined: z.boolean().optional(),
+    targetQuantity: z.number().int().min(0).max(1_000_000).optional(),
+  }),
 ] as const;
 
 const tier3CashPostingSchema = z.strictObject({ ...common, action: z.literal('finance.record_cash_posting'), orderId: brainV2Id,
@@ -438,6 +534,56 @@ const tier3OrderAdjustAmountSchema = z.strictObject({ ...common, action: z.liter
   amountCents: z.number().int().refine(v => v !== 0 && Math.abs(v) <= 1_000_000_000).optional(),
   adjustmentId: brainV2Id.optional() });
 
+const maxTwoDecimals = (v: number) => Math.abs(Math.round(v * 100) - v * 100) <= 0.000001;
+const nonnegativePrice = z.number().finite().min(0).max(1_000_000_000).refine(maxTwoDecimals);
+const positivePrice = z.number().finite().positive().max(1_000_000_000).refine(maxTwoDecimals);
+const tier3CatalogPublishOrRepriceSchema = z.strictObject({
+  ...common,
+  action: z.literal('catalog.publish_or_reprice_product'),
+  productId: brainV2Id,
+  isListed: z.boolean().optional(),
+  pricingMode: z.enum(['fixed', 'inquiry']).optional(),
+  price: nonnegativePrice.optional(),
+  originalPrice: nonnegativePrice.nullable().optional(),
+  promotionalPrice: positivePrice.nullable().optional(),
+  minimumSalePrice: nonnegativePrice.nullable().optional(),
+  costPrice: nonnegativePrice.nullable().optional(),
+  costTaxBasis: z.enum(['included', 'excluded']).nullable().optional(),
+  costVatRate: z.number().finite().min(0).max(1).nullable().optional(),
+  variants: z.array(z.strictObject({
+    variantId: brainV2Id,
+    isActive: z.boolean().optional(),
+    price: nonnegativePrice.optional(),
+    originalPrice: nonnegativePrice.nullable().optional(),
+    promotionalPrice: positivePrice.nullable().optional(),
+    minimumSalePrice: nonnegativePrice.nullable().optional(),
+    costPrice: nonnegativePrice.nullable().optional(),
+    costTaxBasis: z.enum(['included', 'excluded']).nullable().optional(),
+    costVatRate: z.number().finite().min(0).max(1).nullable().optional(),
+  })).max(100).optional(),
+});
+
+const tier3InventoryWriteoffSchema = z.strictObject({
+  ...common,
+  action: z.literal('inventory.writeoff_stock_batch'),
+  productId: brainV2Id,
+  variantId: brainV2Id.nullable().optional(),
+  batchId: brainV2Id,
+  op: z.enum(['outbound', 'loss', 'stocktake_loss']),
+  quantity: positiveQuantity.optional(),
+  targetQuantity: z.number().int().min(0).max(1_000_000).optional(),
+  reason: note,
+});
+
+const tier3BrandDiscountSchema = z.strictObject({
+  ...common,
+  action: z.literal('pricing.apply_brand_discount'),
+  brandId: brainV2BrandId,
+  defaultDiscountRate: z.number().finite().gt(0).lte(1),
+  supplierQuoteRequiredAbove: z.number().finite().gt(0).lte(1_000_000_000).refine(maxTwoDecimals).nullable().optional(),
+  reason: note,
+});
+
 const tier3BaseSchemas = [
   tier3CashPostingSchema,
   tier3PurchaseApproveSchema,
@@ -446,6 +592,9 @@ const tier3BaseSchemas = [
   tier3CustomerInvoiceSchema,
   tier3AfterSaleApproveRefundSchema,
   tier3OrderAdjustAmountSchema,
+  tier3CatalogPublishOrRepriceSchema,
+  tier3InventoryWriteoffSchema,
+  tier3BrandDiscountSchema,
 ] as const;
 
 const tier3ChallengeSchema = z.discriminatedUnion('action', tier3BaseSchemas);
@@ -457,6 +606,9 @@ const tier3ExecuteSchemas = [
   tier3CustomerInvoiceSchema.extend({ yubikeyAssertion: yubikeyAssertionSchema }),
   tier3AfterSaleApproveRefundSchema.extend({ yubikeyAssertion: yubikeyAssertionSchema }),
   tier3OrderAdjustAmountSchema.extend({ yubikeyAssertion: yubikeyAssertionSchema }),
+  tier3CatalogPublishOrRepriceSchema.extend({ yubikeyAssertion: yubikeyAssertionSchema }),
+  tier3InventoryWriteoffSchema.extend({ yubikeyAssertion: yubikeyAssertionSchema }),
+  tier3BrandDiscountSchema.extend({ yubikeyAssertion: yubikeyAssertionSchema }),
 ] as const;
 
 const inputSchema = z.discriminatedUnion('action', [
@@ -505,6 +657,11 @@ const permissions = {
   'after_sale.approve_refund': ['finance.read', 'finance.write'],
   'after_sale.close_case': ['orders.read', 'orders.write'],
   'order.adjust_amount': ['admin.access'],
+  'catalog.upsert_product_draft': ['products.write'],
+  'catalog.publish_or_reprice_product': ['products.write', 'pricing.write'],
+  'inventory.adjust_stock_batch': ['inventory.write'],
+  'inventory.writeoff_stock_batch': ['inventory.write'],
+  'pricing.apply_brand_discount': ['pricing.write'],
 } as const satisfies Record<Input['action'], readonly AdminPermissionKey[]>;
 
 const transaction = { isolationLevel: 'Serializable', timeout: 15_000, maxWait: 5_000 } as const;
@@ -535,13 +692,17 @@ const receiptData = z.strictObject({
     'user.approve', 'user.reject', 'user.set_freeze',
     'after_sale.claim_case', 'after_sale.record_technical_review', 'after_sale.approve_reship_or_exchange',
     'after_sale.approve_refund', 'after_sale.close_case', 'order.adjust_amount',
+    'catalog.upsert_product_draft', 'catalog.publish_or_reprice_product',
+    'inventory.adjust_stock_batch', 'inventory.writeoff_stock_batch',
+    'pricing.apply_brand_discount',
   ]),
-  subjectId: brainV2Id,
+  subjectId: z.union([brainV2Id, brainV2BrandId]),
   status: z.enum([
     'sent', 'confirmed', 'draft', 'ordered', 'dispatched', 'received',
     'saved', 'in_progress', 'approved', 'paid', 'posted', 'recorded',
     'claimed', 'closed', 'adjusted', 'rejected', 'frozen', 'active',
-    'updated', 'synced',
+    'updated', 'synced', 'created', 'published', 'unlisted', 'repriced',
+    'quarantined', 'written_off',
   ]),
   newVersion: brainV2Version,
   quoteId: brainV2Id.optional(), quoteVersion: z.number().int().positive().optional(),
@@ -573,6 +734,11 @@ const receiptData = z.strictObject({
   userId: brainV2Id.optional(),
   organizationId: brainV2Id.optional(), organizationStatus: z.string().optional(),
   researchGroupId: brainV2Id.optional(),
+  productId: brainV2Id.optional(),
+  brandId: brainV2BrandId.optional(),
+  inventoryAccountId: brainV2Id.optional(),
+  batchId: brainV2Id.optional(),
+  repricedQuoteCount: z.number().int().nonnegative().optional(),
   inquiryId: brainV2Id.optional(), inquiryItemId: brainV2Id.optional(),
   reviewId: brainV2Id.optional(), replyHash: brainV2Version.optional(), readyToPublish: z.boolean().optional(),
   postingId: brainV2Id.optional(), invoiceId: brainV2Id.optional(), caseId: brainV2Id.optional(),
@@ -605,6 +771,48 @@ function validateActionCrossFields(parsed: AnyActionInput) {
         throw new BrainV2Error(400, 'INVALID_BRAIN_V2_REQUEST');
       }
     } else if (!parsed.adjustmentId || parsed.type !== undefined || parsed.label !== undefined || parsed.amountCents !== undefined) {
+      throw new BrainV2Error(400, 'INVALID_BRAIN_V2_REQUEST');
+    }
+  }
+  if (parsed.action === 'catalog.upsert_product_draft') {
+    if (parsed.productId) {
+      if (!parsed.expectedVersion) throw new BrainV2Error(400, 'INVALID_BRAIN_V2_REQUEST');
+      if (parsed.variants?.some(v => !v.id)) throw new BrainV2Error(400, 'INVALID_BRAIN_V2_REQUEST');
+    } else if (!parsed.brand || !parsed.catalogNumber || !parsed.name || !parsed.category || !parsed.subcategory) {
+      throw new BrainV2Error(400, 'INVALID_BRAIN_V2_REQUEST');
+    }
+  }
+  if (parsed.action === 'catalog.publish_or_reprice_product') {
+    const hasTopLevelChange = parsed.isListed !== undefined
+      || parsed.pricingMode !== undefined
+      || parsed.price !== undefined
+      || parsed.originalPrice !== undefined
+      || parsed.promotionalPrice !== undefined
+      || parsed.minimumSalePrice !== undefined
+      || parsed.costPrice !== undefined
+      || parsed.costTaxBasis !== undefined
+      || parsed.costVatRate !== undefined;
+    if (!hasTopLevelChange && !(parsed.variants?.length)) {
+      throw new BrainV2Error(400, 'INVALID_BRAIN_V2_REQUEST');
+    }
+  }
+  if (parsed.action === 'inventory.adjust_stock_batch') {
+    if (parsed.op === 'receive') {
+      if (!parsed.batchNumber || !parsed.quantity) throw new BrainV2Error(400, 'INVALID_BRAIN_V2_REQUEST');
+      if (parsed.expiryDate && !Number.isFinite(Date.parse(parsed.expiryDate))) throw new BrainV2Error(400, 'INVALID_BRAIN_V2_REQUEST');
+    } else if (parsed.op === 'quarantine') {
+      if (!parsed.batchId || typeof parsed.quarantined !== 'boolean') throw new BrainV2Error(400, 'INVALID_BRAIN_V2_REQUEST');
+    } else if (parsed.op === 'expiry') {
+      if (!parsed.batchId || parsed.expiryDate === undefined) throw new BrainV2Error(400, 'INVALID_BRAIN_V2_REQUEST');
+      if (parsed.expiryDate && !Number.isFinite(Date.parse(parsed.expiryDate))) throw new BrainV2Error(400, 'INVALID_BRAIN_V2_REQUEST');
+    } else if (parsed.op === 'stocktake_gain') {
+      if (!parsed.batchId || parsed.targetQuantity === undefined) throw new BrainV2Error(400, 'INVALID_BRAIN_V2_REQUEST');
+    }
+  }
+  if (parsed.action === 'inventory.writeoff_stock_batch') {
+    if (parsed.op === 'stocktake_loss') {
+      if (parsed.targetQuantity === undefined || parsed.quantity !== undefined) throw new BrainV2Error(400, 'INVALID_BRAIN_V2_REQUEST');
+    } else if (parsed.quantity === undefined || parsed.targetQuantity !== undefined) {
       throw new BrainV2Error(400, 'INVALID_BRAIN_V2_REQUEST');
     }
   }
@@ -705,6 +913,17 @@ function authorization(input: AnyActionInput, identity: BrainV2Identity) {
         ? Boolean(policy.supplierExecute)
         : Boolean(policy.supplierExecute || policy.supplierCreate);
       break;
+    case 'catalog.upsert_product_draft':
+    case 'catalog.publish_or_reprice_product':
+      allowed = Boolean(policy.catalogExecute);
+      break;
+    case 'inventory.adjust_stock_batch':
+    case 'inventory.writeoff_stock_batch':
+      allowed = Boolean(policy.inventoryExecute);
+      break;
+    case 'pricing.apply_brand_discount':
+      allowed = Boolean(policy.pricingExecute);
+      break;
   }
   if (!allowed) throw new BrainV2Error(403, 'BRAIN_V2_TARGET_FORBIDDEN');
   return policy.actorId;
@@ -724,6 +943,14 @@ function extraRequiredPermissions(input: AnyActionInput, current: readonly Admin
   }
   if (input.action === 'supplier.upsert_profile') {
     return current.includes('purchases.write') || current.includes('pricing.write');
+  }
+  if (input.action === 'catalog.publish_or_reprice_product') {
+    const touchesCost = input.costPrice !== undefined
+      || input.costTaxBasis !== undefined
+      || input.costVatRate !== undefined
+      || Boolean(input.variants?.some(v =>
+        v.costPrice !== undefined || v.costTaxBasis !== undefined || v.costVatRate !== undefined));
+    if (touchesCost && !current.includes('pricing.read')) return false;
   }
   return true;
 }
@@ -786,6 +1013,9 @@ const TIER3_ACTION_LABELS: Record<Tier3Action, string> = {
   'finance.record_customer_invoice': '开具并登记客户发票',
   'after_sale.approve_refund': '批准售后退款',
   'order.adjust_amount': '调整订单金额',
+  'catalog.publish_or_reprice_product': '商品上架/下架或调价',
+  'inventory.writeoff_stock_batch': '自有库存出库/报损/盘亏核销',
+  'pricing.apply_brand_discount': '调整品牌默认折扣与询价阈值',
 };
 
 async function buildTier3HumanSummary(
@@ -887,6 +1117,71 @@ async function buildTier3HumanSummary(
       ...(row?.orderId || input.orderId ? { orderId: row?.orderId ?? input.orderId } : {}),
       ...(agreementAmount !== undefined ? { amountCents: agreementAmount } : {}),
       ...(partyName ? { partyName } : {}),
+    };
+  }
+  if (input.action === 'catalog.publish_or_reprice_product') {
+    const product = await tx.product.findUnique({
+      where: { id: input.productId },
+      select: { id: true, brand: true, catalogNumber: true, name: true, isListed: true, price: true, pricingMode: true },
+    });
+    const parts: string[] = [];
+    if (product) parts.push(`${product.brand} ${product.catalogNumber}（${product.name}）`);
+    if (input.isListed !== undefined) parts.push(input.isListed ? '设为上架' : '设为下架');
+    if (input.pricingMode !== undefined) parts.push(`计价模式→${input.pricingMode === 'fixed' ? '固定价' : '询价'}`);
+    if (input.price !== undefined) parts.push(`目录价→¥${input.price.toFixed(2)}`);
+    if (input.originalPrice !== undefined) {
+      parts.push(input.originalPrice === null ? '清除原价' : `原价→¥${input.originalPrice.toFixed(2)}`);
+    }
+    if (input.promotionalPrice !== undefined) {
+      parts.push(input.promotionalPrice === null ? '清除促销价' : `促销价→¥${input.promotionalPrice.toFixed(2)}`);
+    }
+    if (input.minimumSalePrice !== undefined) {
+      parts.push(input.minimumSalePrice === null ? '清除最低保护价' : `最低保护价→¥${input.minimumSalePrice.toFixed(2)}`);
+    }
+    if (input.variants?.length) parts.push(`规格调整 ${input.variants.length} 项`);
+    const touchesCost = input.costPrice !== undefined || input.costTaxBasis !== undefined || input.costVatRate !== undefined
+      || Boolean(input.variants?.some(v => v.costPrice !== undefined || v.costTaxBasis !== undefined || v.costVatRate !== undefined));
+    if (touchesCost) parts.push('含内部成本调整');
+    return {
+      ...base,
+      headline: parts.length ? `签批后执行：${parts.join(' · ')}` : base.headline,
+      partyName: product ? `${product.brand} ${product.catalogNumber}` : input.productId,
+    };
+  }
+  if (input.action === 'inventory.writeoff_stock_batch') {
+    const [product, batch] = await Promise.all([
+      tx.product.findUnique({ where: { id: input.productId }, select: { brand: true, catalogNumber: true, name: true } }),
+      tx.inventoryBatch.findFirst({
+        where: { id: input.batchId, account: { productId: input.productId, variantId: input.variantId ?? null } },
+        select: { batchNumber: true, quantity: true },
+      }),
+    ]);
+    const opLabel = input.op === 'outbound' ? '出库' : input.op === 'loss' ? '报损' : '盘亏';
+    const delta = input.op === 'stocktake_loss' && batch && input.targetQuantity !== undefined
+      ? Math.max(0, batch.quantity - input.targetQuantity)
+      : (input.quantity ?? 0);
+    return {
+      ...base,
+      headline: `签批后执行：${opLabel} ${delta} 件（批次 ${batch?.batchNumber ?? input.batchId}）`,
+      partyName: product ? `${product.brand} ${product.catalogNumber}` : input.productId,
+    };
+  }
+  if (input.action === 'pricing.apply_brand_discount') {
+    const brand = await tx.brand.findUnique({
+      where: { id: input.brandId },
+      select: { id: true, name: true, defaultDiscountRate: true, supplierQuoteRequiredAbove: true },
+    });
+    const products = brand ? await brandDiscountImpactProducts(brand.id, brand.name, tx) : [];
+    const impact = products.length ? await findPricingQuoteImpact(products, tx) : { quoteIds: [], pendingOrderIds: [] };
+    const beforeRate = brand?.defaultDiscountRate != null ? `${(brand.defaultDiscountRate * 100).toFixed(1)}%` : '未设';
+    const afterRate = `${(input.defaultDiscountRate * 100).toFixed(1)}%`;
+    const quoteLimitPart = input.supplierQuoteRequiredAbove !== undefined
+      ? ` · 书面询价阈值→${input.supplierQuoteRequiredAbove === null ? '无' : `¥${input.supplierQuoteRequiredAbove}`}`
+      : '';
+    return {
+      ...base,
+      headline: `签批后执行：${brand?.name ?? input.brandId} 默认折扣 ${beforeRate} → ${afterRate}${quoteLimitPart}（影响 ${products.length} 个商品 / ${impact.quoteIds.length} 份报价 / ${impact.pendingOrderIds.length} 笔待审订单）`,
+      partyName: brand?.name ?? input.brandId,
     };
   }
   const adjustOp = 'op' in input ? input.op : 'create';
@@ -3363,6 +3658,8 @@ async function replay(tx: Db, auditId: string, binding: string, riskTier: 2 | 3)
 
 function domainError(error: unknown) {
   if (error instanceof BrainV2Error) return error;
+  if (error instanceof CatalogError) return new BrainV2Error(error.status, error.status === 404 ? 'PRODUCT_NOT_FOUND' : error.status === 409 ? 'PRODUCT_CATALOG_CONFLICT' : 'INVALID_BRAIN_V2_REQUEST');
+  if (isCatalogConflict(error)) return new BrainV2Error(409, 'PRODUCT_CATALOG_CONFLICT');
   if (error instanceof OrganizationRbacError) return new BrainV2Error(organizationRbacErrorStatus(error), error.code);
   if (error instanceof InquiryQuotePublishRejected) return new BrainV2Error(error.status, 'BRAIN_V2_QUOTE_REVIEW_REQUIRED');
   if (error instanceof LetterError) return new BrainV2Error(error.status, error.status === 404 ? 'SUPPLIER_CONTACT_NOT_FOUND' : 'BRAIN_V2_CONTACT_REVIEW_REQUIRED');
@@ -3379,6 +3676,15 @@ function domainError(error: unknown) {
     return new BrainV2Error(409, 'BRAIN_V2_QUOTE_REVIEW_REQUIRED');
   }
   if (error instanceof Error) {
+    if (error.message === 'BATCH_NOT_FOUND' || error.message === 'INVENTORY_PRODUCT_NOT_FOUND' || error.message === 'INVENTORY_VARIANT_NOT_FOUND') {
+      return new BrainV2Error(404, error.message);
+    }
+    if (['INVALID_BATCH_RECEIPT', 'INVALID_BATCH_ADJUSTMENT', 'INVALID_EXPIRY_DATE', 'INVALID_INVENTORY_QUANTITY'].includes(error.message)) {
+      return new BrainV2Error(400, 'INVALID_BRAIN_V2_REQUEST');
+    }
+    if (['INVENTORY_BELOW_RESERVED', 'EXPIRED_BATCH', 'BATCH_EXPIRY_MISMATCH', 'INVENTORY_OPENING_BATCH_CONFLICT', 'INVENTORY_NEGATIVE_BATCH_RESIDUAL', 'INVENTORY_RESERVATION_MISMATCH'].includes(error.message)) {
+      return new BrainV2Error(409, error.message);
+    }
     if (error.message.startsWith('SUPPLIER_QUOTE_') || [
       'BRAND_CATALOG_PRICE_REQUIRED', 'BRAND_NOT_ACTIVE',
       'CATALOG_REPRICING_REQUIRES_REVIEW', 'CATALOG_REPRICING_ORDER_LINK_REQUIRED',
@@ -3653,6 +3959,656 @@ async function executeSyncTrackingAction(
   }
 }
 
+async function upsertProductDraftAction(
+  tx: Db,
+  input: Extract<Input, { action: 'catalog.upsert_product_draft' }>,
+  actor: PurchaseActor,
+  identity: BrainV2Identity,
+): Promise<Effect> {
+  const reason = input.reason ?? 'AI Harness 商品建档/资料补全';
+  const normalizedImages = input.images !== undefined ? normalizeHarnessImages(input.images) : undefined;
+  const normalizedApplications = input.applications !== undefined ? splitApplicationValues(input.applications) : undefined;
+  const validatedImageUrl = input.imageUrl === undefined
+    ? undefined
+    : (input.imageUrl === null || input.imageUrl === '' ? null : validateExternalImageUrl(input.imageUrl));
+  const validatedCofaUrl = input.cofaUrl === undefined
+    ? undefined
+    : (input.cofaUrl === null || input.cofaUrl === '' ? null : validateExternalDocumentUrl(input.cofaUrl));
+  const validatedSdsUrl = input.sdsUrl === undefined
+    ? undefined
+    : (input.sdsUrl === null || input.sdsUrl === '' ? null : validateExternalDocumentUrl(input.sdsUrl));
+
+  identity.assertCurrent();
+  if (!input.productId) {
+    const taxonomy = validateCanonicalCatalogTaxonomy({
+      category: input.category,
+      subcategory: input.subcategory,
+      type: input.type,
+    });
+    const subBrand = validateCanonicalSubBrand(input.brand!, input.subBrand);
+    const created = await createCatalogProduct(tx, {
+      brand: input.brand!,
+      subBrand,
+      catalogNumber: input.catalogNumber!,
+      name: input.name!,
+      category: taxonomy.category,
+      subcategory: taxonomy.subcategory,
+      type: taxonomy.type,
+      isListed: false,
+      pricingMode: 'inquiry',
+      price: 0,
+      ...(input.spec !== undefined ? { spec: input.spec } : {}),
+      ...(input.salesUnit !== undefined ? { salesUnit: input.salesUnit } : {}),
+      ...(input.target !== undefined ? { target: input.target } : {}),
+      ...(input.host !== undefined ? { host: input.host } : {}),
+      ...(input.cloneNumber !== undefined ? { cloneNumber: input.cloneNumber } : {}),
+      ...(input.purity !== undefined ? { purity: input.purity } : {}),
+      ...(input.concentration !== undefined ? { concentration: input.concentration } : {}),
+      ...(input.storageTemp !== undefined ? { storageTemp: input.storageTemp } : {}),
+      ...(input.storageBuffer !== undefined ? { storageBuffer: input.storageBuffer } : {}),
+      ...(input.casNumber !== undefined ? { casNumber: input.casNumber } : {}),
+      ...(input.leadTime !== undefined ? { leadTime: input.leadTime } : {}),
+      ...(input.description !== undefined ? { description: input.description } : {}),
+      ...(input.specificity !== undefined ? { specificity: input.specificity } : {}),
+      ...(input.productUsage !== undefined ? { productUsage: input.productUsage } : {}),
+      ...(input.speciesReactivity !== undefined ? { speciesReactivity: input.speciesReactivity } : {}),
+      ...(input.speciesPredicted !== undefined ? { speciesPredicted: input.speciesPredicted } : {}),
+      ...(normalizedApplications !== undefined ? { applications: normalizedApplications } : {}),
+      ...(input.reactivity !== undefined ? { reactivity: input.reactivity } : {}),
+      ...(input.pmids !== undefined ? { pmids: input.pmids } : {}),
+      ...(validatedCofaUrl !== undefined ? { cofaUrl: validatedCofaUrl } : {}),
+      ...(validatedSdsUrl !== undefined ? { sdsUrl: validatedSdsUrl } : {}),
+      imageUrl: validatedImageUrl !== undefined ? validatedImageUrl : (normalizedImages?.[0]?.url ?? null),
+      ...(normalizedImages !== undefined ? { images: normalizedImages } : {}),
+      ...(input.variants !== undefined
+        ? { variants: input.variants.map(({ id: _unused, ...v }) => { void _unused; return { ...v, price: 0 }; }) }
+        : {}),
+    }, actor, reason);
+    if (input.attributes !== undefined) {
+      await normalizeAndSyncHarnessAttributes(tx, created.id, input.attributes);
+    }
+    await advanceSearchIndexVersion(tx);
+    const newVersion = await brainV2ProductVersion(tx, created.id);
+    return {
+      before: null,
+      after: { productId: created.id, brand: created.brand, catalogNumber: created.catalogNumber, category: created.category, subcategory: created.subcategory, isListed: false },
+      result: {
+        action: input.action,
+        subjectId: created.id,
+        productId: created.id,
+        status: 'created',
+        newVersion,
+      },
+    };
+  }
+
+  const existing = await tx.product.findUnique({ where: { id: input.productId }, include: { variants: true } });
+  if (!existing || existing.deletedAt) throw new BrainV2Error(404, 'PRODUCT_NOT_FOUND');
+  const currentVersion = await brainV2ProductVersion(tx, existing.id);
+  version(currentVersion, input.expectedVersion!);
+
+  const mergedBrand = input.brand ?? existing.brand;
+  const mergedSubBrand = input.subBrand !== undefined ? input.subBrand : existing.subBrand;
+  const subBrand = (input.brand !== undefined || input.subBrand !== undefined)
+    ? validateCanonicalSubBrand(mergedBrand, mergedSubBrand)
+    : existing.subBrand;
+  const taxonomyTouched = input.category !== undefined || input.subcategory !== undefined || input.type !== undefined;
+  const taxonomy = taxonomyTouched
+    ? validateCanonicalCatalogTaxonomy({
+        category: input.category ?? existing.category,
+        subcategory: input.subcategory ?? existing.subcategory,
+        type: input.type !== undefined ? input.type : existing.type,
+      })
+    : undefined;
+
+  if (input.variants !== undefined) {
+    const existingVariantIds = new Set(existing.variants.map(v => v.id));
+    const seenVariantIds = new Set<string>();
+    for (const v of input.variants) {
+      if (!v.id || seenVariantIds.has(v.id)) throw new BrainV2Error(400, 'INVALID_BRAIN_V2_REQUEST');
+      if (!existingVariantIds.has(v.id)) throw new BrainV2Error(404, 'PRODUCT_VARIANT_NOT_FOUND');
+      seenVariantIds.add(v.id);
+    }
+  }
+
+  const updateRes = await updateCatalogProduct(tx, {
+    id: existing.id,
+    ...(input.brand !== undefined ? { brand: input.brand } : {}),
+    ...(input.brand !== undefined || input.subBrand !== undefined ? { subBrand } : {}),
+    ...(input.catalogNumber !== undefined ? { catalogNumber: input.catalogNumber } : {}),
+    ...(input.name !== undefined ? { name: input.name } : {}),
+    ...(taxonomy ? { category: taxonomy.category, subcategory: taxonomy.subcategory, type: taxonomy.type } : {}),
+    ...(input.spec !== undefined ? { spec: input.spec } : {}),
+    ...(input.salesUnit !== undefined ? { salesUnit: input.salesUnit } : {}),
+    ...(input.target !== undefined ? { target: input.target } : {}),
+    ...(input.host !== undefined ? { host: input.host } : {}),
+    ...(input.cloneNumber !== undefined ? { cloneNumber: input.cloneNumber } : {}),
+    ...(input.purity !== undefined ? { purity: input.purity } : {}),
+    ...(input.concentration !== undefined ? { concentration: input.concentration } : {}),
+    ...(input.storageTemp !== undefined ? { storageTemp: input.storageTemp } : {}),
+    ...(input.storageBuffer !== undefined ? { storageBuffer: input.storageBuffer } : {}),
+    ...(input.casNumber !== undefined ? { casNumber: input.casNumber } : {}),
+    ...(input.leadTime !== undefined ? { leadTime: input.leadTime } : {}),
+    ...(input.description !== undefined ? { description: input.description } : {}),
+    ...(input.specificity !== undefined ? { specificity: input.specificity } : {}),
+    ...(input.productUsage !== undefined ? { productUsage: input.productUsage } : {}),
+    ...(input.speciesReactivity !== undefined ? { speciesReactivity: input.speciesReactivity } : {}),
+    ...(input.speciesPredicted !== undefined ? { speciesPredicted: input.speciesPredicted } : {}),
+    ...(normalizedApplications !== undefined ? { applications: normalizedApplications } : {}),
+    ...(input.reactivity !== undefined ? { reactivity: input.reactivity } : {}),
+    ...(input.pmids !== undefined ? { pmids: input.pmids } : {}),
+    ...(validatedCofaUrl !== undefined ? { cofaUrl: validatedCofaUrl } : {}),
+    ...(validatedSdsUrl !== undefined ? { sdsUrl: validatedSdsUrl } : {}),
+    ...(validatedImageUrl !== undefined ? { imageUrl: validatedImageUrl } : {}),
+    ...(normalizedImages !== undefined ? { images: normalizedImages } : {}),
+    ...(input.variants !== undefined ? { variants: input.variants, removedVariantIds: [] } : {}),
+    reason,
+  }, undefined, actor, { mayReadCost: false, mayWritePrices: false });
+
+  if ('requiresPricing' in updateRes && updateRes.requiresPricing) {
+    throw new BrainV2Error(403, 'BRAIN_V2_ACTOR_FORBIDDEN');
+  }
+  const attrSync = input.attributes !== undefined
+    ? await normalizeAndSyncHarnessAttributes(tx, existing.id, input.attributes)
+    : { rows: [], changed: false };
+  if (updateRes.changed === false && !attrSync.changed) {
+    throw new BrainV2Error(409, 'NO_EFFECTIVE_CHANGE');
+  }
+  if (updateRes.changed === false && attrSync.changed) {
+    await tx.product.update({ where: { id: existing.id }, data: { updatedAt: new Date() } });
+    await advanceSearchIndexVersion(tx);
+  }
+  const newVersion = await brainV2ProductVersion(tx, existing.id);
+  return {
+    before: { productId: existing.id, brand: existing.brand, catalogNumber: existing.catalogNumber, category: existing.category, subcategory: existing.subcategory, subBrand: existing.subBrand },
+    after: { productId: existing.id, brand: mergedBrand, category: taxonomy?.category ?? existing.category, subcategory: taxonomy?.subcategory ?? existing.subcategory, subBrand },
+    result: {
+      action: input.action,
+      subjectId: existing.id,
+      productId: existing.id,
+      status: 'updated',
+      newVersion,
+    },
+  };
+}
+
+async function publishOrRepriceProductAction(
+  tx: Db,
+  input: Extract<AnyActionInput, { action: 'catalog.publish_or_reprice_product' }>,
+  actor: PurchaseActor,
+  identity: BrainV2Identity,
+  binding: string,
+): Promise<Effect> {
+  const existing = await tx.product.findUnique({ where: { id: input.productId }, include: { variants: true } });
+  if (!existing || existing.deletedAt) throw new BrainV2Error(404, 'PRODUCT_NOT_FOUND');
+  const currentVersion = await brainV2ProductVersion(tx, existing.id);
+  version(currentVersion, input.expectedVersion);
+
+  const nextIsListed = input.isListed ?? existing.isListed;
+  const nextPricingMode = input.pricingMode ?? existing.pricingMode;
+  const nextPrice = input.price ?? existing.price;
+  const nextOriginal = input.originalPrice === undefined ? existing.originalPrice : input.originalPrice;
+  const nextPromo = input.promotionalPrice === undefined ? existing.promotionalPrice : input.promotionalPrice;
+  const nextMinSale = input.minimumSalePrice === undefined ? existing.minimumSalePrice : input.minimumSalePrice;
+  const nextCost = input.costPrice === undefined ? existing.costPrice : input.costPrice;
+  const nextCostTaxBasis = input.costTaxBasis === undefined ? existing.costTaxBasis : input.costTaxBasis;
+  const nextCostVatRate = input.costVatRate === undefined ? existing.costVatRate : input.costVatRate;
+  if (nextCostTaxBasis === 'excluded' && nextCost != null && nextCost > 0 && nextCostVatRate == null) {
+    throw new BrainV2Error(400, 'INVALID_BRAIN_V2_REQUEST');
+  }
+
+  const variantById = new Map(existing.variants.map(v => [v.id, v]));
+  const seenPatchVariantIds = new Set<string>();
+  const variantUpdates: Array<{
+    prev: typeof existing.variants[number];
+    data: Prisma.ProductVariantUpdateInput;
+    nextSnapshot: { price: number | null; originalPrice: number | null; promotionalPrice: number | null; costPrice: number | null; minimumSalePrice: number | null };
+    publicPriceChanged: boolean;
+    costChanged: boolean;
+  }> = [];
+  const patchedVariantState = new Map<string, { price: number; promotionalPrice: number | null; minimumSalePrice: number | null; isActive: boolean }>();
+  for (const patch of input.variants ?? []) {
+    if (seenPatchVariantIds.has(patch.variantId)) throw new BrainV2Error(400, 'INVALID_BRAIN_V2_REQUEST');
+    seenPatchVariantIds.add(patch.variantId);
+    const prev = variantById.get(patch.variantId);
+    if (!prev) throw new BrainV2Error(404, 'PRODUCT_VARIANT_NOT_FOUND');
+    const vPrice = patch.price ?? prev.price;
+    const vOriginal = patch.originalPrice === undefined ? prev.originalPrice : patch.originalPrice;
+    const vPromo = patch.promotionalPrice === undefined ? prev.promotionalPrice : patch.promotionalPrice;
+    const vMin = patch.minimumSalePrice === undefined ? prev.minimumSalePrice : patch.minimumSalePrice;
+    const vCost = patch.costPrice === undefined ? prev.costPrice : patch.costPrice;
+    const vCostTaxBasis = patch.costTaxBasis === undefined ? prev.costTaxBasis : patch.costTaxBasis;
+    const vCostVatRate = patch.costVatRate === undefined ? prev.costVatRate : patch.costVatRate;
+    const vActive = patch.isActive ?? prev.isActive;
+    if (vCostTaxBasis === 'excluded' && vCost != null && vCost > 0 && vCostVatRate == null) {
+      throw new BrainV2Error(400, 'INVALID_BRAIN_V2_REQUEST');
+    }
+    patchedVariantState.set(prev.id, { price: vPrice, promotionalPrice: vPromo, minimumSalePrice: vMin, isActive: vActive });
+    const publicPriceChanged = vPrice !== prev.price || vOriginal !== prev.originalPrice || vPromo !== prev.promotionalPrice
+      || vMin !== prev.minimumSalePrice;
+    const costChanged = vCost !== prev.costPrice || vCostTaxBasis !== prev.costTaxBasis || vCostVatRate !== prev.costVatRate;
+    if (publicPriceChanged || costChanged || vActive !== prev.isActive) {
+      variantUpdates.push({
+        prev,
+        data: {
+          price: vPrice,
+          originalPrice: vOriginal,
+          promotionalPrice: vPromo,
+          minimumSalePrice: vMin,
+          costPrice: vCost,
+          costTaxBasis: vCostTaxBasis,
+          costVatRate: vCostVatRate,
+          isActive: vActive,
+        },
+        nextSnapshot: { price: vPrice, originalPrice: vOriginal, promotionalPrice: vPromo, costPrice: vCost, minimumSalePrice: vMin },
+        publicPriceChanged,
+        costChanged,
+      });
+    }
+  }
+
+  if (nextPricingMode === 'fixed') {
+    if (nextMinSale !== null) {
+      if ((nextPrice > 0 && nextPrice + 1e-9 < nextMinSale) || (nextPromo !== null && nextPromo + 1e-9 < nextMinSale)) {
+        throw new BrainV2Error(409, 'PRICE_BELOW_MINIMUM_SALE_PRICE');
+      }
+    }
+    for (const v of existing.variants) {
+      const eff = patchedVariantState.get(v.id) ?? {
+        price: v.price,
+        promotionalPrice: v.promotionalPrice,
+        minimumSalePrice: v.minimumSalePrice,
+        isActive: v.isActive,
+      };
+      if (!eff.isActive || eff.minimumSalePrice === null) continue;
+      if ((eff.price > 0 && eff.price + 1e-9 < eff.minimumSalePrice)
+        || (eff.promotionalPrice !== null && eff.promotionalPrice + 1e-9 < eff.minimumSalePrice)) {
+        throw new BrainV2Error(409, 'PRICE_BELOW_MINIMUM_SALE_PRICE');
+      }
+    }
+  }
+
+  let validatedTaxonomy: { category: string; subcategory: string; type: string | null } | undefined;
+  let validatedSubBrand: string | null | undefined;
+  if (nextIsListed) {
+    validatedTaxonomy = validateCanonicalCatalogTaxonomy({
+      category: existing.category,
+      subcategory: existing.subcategory,
+      type: existing.type,
+    });
+    validatedSubBrand = validateCanonicalSubBrand(existing.brand, existing.subBrand);
+    if (nextPricingMode === 'fixed') {
+      const hasPositiveActiveVariant = existing.variants.some(v => {
+        const eff = patchedVariantState.get(v.id) ?? { price: v.price, isActive: v.isActive };
+        return eff.isActive && eff.price > 0;
+      });
+      if (nextPrice <= 0 && !hasPositiveActiveVariant) {
+        throw new BrainV2Error(409, 'PRODUCT_PRICE_REQUIRED_FOR_LISTING');
+      }
+    }
+  }
+
+  const productPublicPriceChanged = nextPrice !== existing.price
+    || nextOriginal !== existing.originalPrice
+    || nextPromo !== existing.promotionalPrice
+    || nextMinSale !== existing.minimumSalePrice
+    || nextPricingMode !== existing.pricingMode;
+  const productCostChanged = nextCost !== existing.costPrice
+    || nextCostTaxBasis !== existing.costTaxBasis
+    || nextCostVatRate !== existing.costVatRate;
+  const listingChanged = nextIsListed !== existing.isListed;
+  if (!productPublicPriceChanged && !productCostChanged && !listingChanged && variantUpdates.length === 0) {
+    throw new BrainV2Error(409, 'NO_EFFECTIVE_CHANGE');
+  }
+
+  identity.assertCurrent();
+  const profile = await ensureProductTaxonomy(tx, {
+    brand: existing.brand,
+    category: validatedTaxonomy?.category ?? existing.category,
+    subcategory: validatedTaxonomy?.subcategory ?? existing.subcategory,
+  });
+  const updatedProduct = await tx.product.update({
+    where: { id: existing.id },
+    data: {
+      isListed: nextIsListed,
+      pricingMode: nextPricingMode,
+      price: nextPrice,
+      originalPrice: nextOriginal,
+      promotionalPrice: nextPromo,
+      minimumSalePrice: nextMinSale,
+      costPrice: nextCost,
+      costTaxBasis: nextCostTaxBasis,
+      costVatRate: nextCostVatRate,
+      ...(validatedTaxonomy ? { category: validatedTaxonomy.category, subcategory: validatedTaxonomy.subcategory, type: validatedTaxonomy.type } : {}),
+      ...(validatedSubBrand !== undefined ? { subBrand: validatedSubBrand } : {}),
+      brandRecordId: profile.brandId,
+      categoryRecordId: profile.categoryId,
+      subcategoryRecordId: profile.subcategoryId,
+      updatedAt: new Date(),
+    },
+  });
+  if (productPublicPriceChanged || productCostChanged) {
+    await recordProductPriceChanges(tx, existing.id, existing, updatedProduct, actor.id);
+  }
+  const repricingChanges: Array<{ productId: string; variantId?: string | null; catalogNumber: string; brand: string }> = [];
+  if (productPublicPriceChanged) {
+    repricingChanges.push({ productId: existing.id, variantId: null, catalogNumber: existing.catalogNumber, brand: existing.brand });
+  }
+  for (const vu of variantUpdates) {
+    await tx.productVariant.update({ where: { id: vu.prev.id }, data: vu.data });
+    if (vu.publicPriceChanged || vu.costChanged) {
+      await recordProductPriceChanges(tx, existing.id, vu.prev, vu.nextSnapshot, actor.id, vu.prev.id);
+    }
+    if (vu.publicPriceChanged) {
+      repricingChanges.push({ productId: existing.id, variantId: vu.prev.id, catalogNumber: vu.prev.catalogNumber, brand: existing.brand });
+    }
+  }
+  let repricedQuoteCount = 0;
+  if (repricingChanges.length > 0) {
+    const impact = await findPricingQuoteImpact(repricingChanges, tx);
+    if (impact.quoteIds.length > 0) {
+      const repriced = await repriceQuotesAfterCatalogChange(tx, {
+        impact,
+        changes: repricingChanges,
+        approvalHash: binding,
+        operationKey: binding,
+        actor,
+      });
+      repricedQuoteCount = repriced.length;
+    }
+  }
+  await advanceSearchIndexVersion(tx);
+  const newVersion = await brainV2ProductVersion(tx, existing.id);
+  const status = input.isListed === true ? 'published' : input.isListed === false ? 'unlisted' : 'repriced';
+  return {
+    before: {
+      productId: existing.id,
+      isListed: existing.isListed,
+      pricingMode: existing.pricingMode,
+      price: existing.price,
+      originalPrice: existing.originalPrice,
+      promotionalPrice: existing.promotionalPrice,
+      minimumSalePrice: existing.minimumSalePrice,
+    },
+    after: {
+      productId: existing.id,
+      isListed: updatedProduct.isListed,
+      pricingMode: updatedProduct.pricingMode,
+      price: updatedProduct.price,
+      originalPrice: updatedProduct.originalPrice,
+      promotionalPrice: updatedProduct.promotionalPrice,
+      minimumSalePrice: updatedProduct.minimumSalePrice,
+      costPriceChanged: nextCost !== existing.costPrice || nextCostTaxBasis !== existing.costTaxBasis || nextCostVatRate !== existing.costVatRate,
+      repricedQuoteCount,
+    },
+    result: {
+      action: input.action,
+      subjectId: existing.id,
+      productId: existing.id,
+      status,
+      newVersion,
+      repricedQuoteCount,
+    },
+  };
+}
+
+async function adjustStockBatchAction(
+  tx: Db,
+  input: Extract<Input, { action: 'inventory.adjust_stock_batch' }>,
+  actor: PurchaseActor,
+  identity: BrainV2Identity,
+): Promise<Effect> {
+  const variantId = input.variantId ?? null;
+  const product = await tx.product.findUnique({ where: { id: input.productId }, select: { id: true, deletedAt: true, brand: true, catalogNumber: true } });
+  if (!product || product.deletedAt) throw new BrainV2Error(404, 'PRODUCT_NOT_FOUND');
+  if (variantId) {
+    const variant = await tx.productVariant.findFirst({ where: { id: variantId, productId: product.id }, select: { id: true } });
+    if (!variant) throw new BrainV2Error(404, 'PRODUCT_VARIANT_NOT_FOUND');
+  }
+  const currentVersion = await brainV2InventoryVersion(tx, product.id, variantId);
+  version(currentVersion, input.expectedVersion);
+  identity.assertCurrent();
+
+  let account: { id: string };
+  let batch: { id: string; batchNumber: string; quantity: number; status: string; expiryDate: Date | null };
+  let before: unknown = null;
+
+  if (input.op === 'receive') {
+    const expiryDate = input.expiryDate ? new Date(input.expiryDate) : null;
+    const received = await receiveInventoryBatch(tx, {
+      productId: product.id,
+      variantId,
+      batchNumber: input.batchNumber!,
+      quantity: input.quantity!,
+      receiptType: input.receiptType ?? 'purchase',
+      expiryDate,
+      allowQuarantinedExpired: input.allowQuarantinedExpired,
+      supplierRef: input.supplierRef ?? null,
+      actorId: actor.id,
+      reason: input.reason ?? 'AI Harness 批次入库',
+    });
+    account = received.account;
+    batch = received.batch;
+  } else {
+    const existingBatch = await tx.inventoryBatch.findFirst({
+      where: { id: input.batchId!, account: { productId: product.id, variantId } },
+      select: { id: true, batchNumber: true, quantity: true, status: true, expiryDate: true },
+    });
+    if (!existingBatch) throw new BrainV2Error(404, 'BATCH_NOT_FOUND');
+    before = existingBatch;
+    if (input.op === 'stocktake_gain') {
+      if (input.targetQuantity! < existingBatch.quantity) {
+        throw new BrainV2Error(409, 'INVENTORY_SHRINKAGE_REQUIRES_TIER3');
+      }
+      if (input.targetQuantity! === existingBatch.quantity) {
+        throw new BrainV2Error(409, 'NO_EFFECTIVE_CHANGE');
+      }
+      const adjusted = await adjustInventoryBatch(tx, {
+        batchId: existingBatch.id,
+        action: 'stocktake',
+        quantity: input.targetQuantity!,
+        actorId: actor.id,
+        reason: input.reason ?? 'AI Harness 盘盈调整',
+      });
+      account = adjusted.account;
+      batch = adjusted.batch;
+    } else if (input.op === 'quarantine') {
+      if (existingBatch.status === 'depleted' || existingBatch.quantity === 0) {
+        throw new BrainV2Error(409, 'NO_EFFECTIVE_CHANGE');
+      }
+      if ((existingBatch.status === 'quarantined') === input.quarantined!) {
+        throw new BrainV2Error(409, 'NO_EFFECTIVE_CHANGE');
+      }
+      const adjusted = await adjustInventoryBatch(tx, {
+        batchId: existingBatch.id,
+        action: 'quarantine',
+        quarantined: input.quarantined!,
+        actorId: actor.id,
+        reason: input.reason ?? (input.quarantined ? 'AI Harness 隔离批次' : 'AI Harness 解除隔离'),
+      });
+      account = adjusted.account;
+      batch = adjusted.batch;
+    } else {
+      const nextExpiry = input.expiryDate ? new Date(input.expiryDate) : null;
+      if ((existingBatch.expiryDate?.getTime() ?? null) === (nextExpiry?.getTime() ?? null)) {
+        throw new BrainV2Error(409, 'NO_EFFECTIVE_CHANGE');
+      }
+      const adjusted = await adjustInventoryBatch(tx, {
+        batchId: existingBatch.id,
+        action: 'expiry',
+        expiryDate: nextExpiry,
+        actorId: actor.id,
+        reason: input.reason ?? 'AI Harness 更新效期',
+      });
+      account = adjusted.account;
+      batch = adjusted.batch;
+    }
+  }
+
+  await writeAuditLog({
+    actorId: actor.id,
+    actorEmail: actor.email,
+    action: `inventory.harness_batch_${input.op}`,
+    resource: 'inventory',
+    targetType: 'InventoryBatch',
+    targetId: batch.id,
+    before,
+    after: { batchNumber: batch.batchNumber, quantity: batch.quantity, status: batch.status, expiryDate: batch.expiryDate?.toISOString() ?? null },
+    reason: input.reason ?? null,
+  }, tx);
+  const newVersion = await brainV2InventoryVersion(tx, product.id, variantId);
+  return {
+    before,
+    after: { batchId: batch.id, batchNumber: batch.batchNumber, quantity: batch.quantity, status: batch.status },
+    result: {
+      action: input.action,
+      subjectId: batch.id,
+      productId: product.id,
+      inventoryAccountId: account.id,
+      batchId: batch.id,
+      status: input.op === 'receive'
+        ? 'received'
+        : input.op === 'quarantine'
+          ? (batch.status === 'quarantined' ? 'quarantined' : 'active')
+          : 'adjusted',
+      newVersion,
+    },
+  };
+}
+
+async function writeoffStockBatchAction(
+  tx: Db,
+  input: Extract<AnyActionInput, { action: 'inventory.writeoff_stock_batch' }>,
+  actor: PurchaseActor,
+  identity: BrainV2Identity,
+): Promise<Effect> {
+  const variantId = input.variantId ?? null;
+  const product = await tx.product.findUnique({ where: { id: input.productId }, select: { id: true, deletedAt: true } });
+  if (!product || product.deletedAt) throw new BrainV2Error(404, 'PRODUCT_NOT_FOUND');
+  if (variantId) {
+    const variant = await tx.productVariant.findFirst({ where: { id: variantId, productId: product.id }, select: { id: true } });
+    if (!variant) throw new BrainV2Error(404, 'PRODUCT_VARIANT_NOT_FOUND');
+  }
+  const currentVersion = await brainV2InventoryVersion(tx, product.id, variantId);
+  version(currentVersion, input.expectedVersion);
+
+  const existingBatch = await tx.inventoryBatch.findFirst({
+    where: { id: input.batchId, account: { productId: product.id, variantId } },
+    select: { id: true, batchNumber: true, quantity: true, status: true },
+  });
+  if (!existingBatch) throw new BrainV2Error(404, 'BATCH_NOT_FOUND');
+  if (input.op === 'stocktake_loss' && input.targetQuantity! >= existingBatch.quantity) {
+    throw new BrainV2Error(400, 'INVALID_BRAIN_V2_REQUEST');
+  }
+  identity.assertCurrent();
+  const adjusted = await adjustInventoryBatch(tx, {
+    batchId: existingBatch.id,
+    action: input.op === 'stocktake_loss' ? 'stocktake' : input.op,
+    quantity: input.op === 'stocktake_loss' ? input.targetQuantity! : input.quantity!,
+    actorId: actor.id,
+    reason: input.reason,
+  });
+  await writeAuditLog({
+    actorId: actor.id,
+    actorEmail: actor.email,
+    action: `inventory.harness_batch_${input.op}`,
+    resource: 'inventory',
+    targetType: 'InventoryBatch',
+    targetId: adjusted.batch.id,
+    before: existingBatch,
+    after: { batchNumber: adjusted.batch.batchNumber, quantity: adjusted.batch.quantity, status: adjusted.batch.status },
+    reason: input.reason,
+  }, tx);
+  const newVersion = await brainV2InventoryVersion(tx, product.id, variantId);
+  return {
+    before: existingBatch,
+    after: { batchId: adjusted.batch.id, batchNumber: adjusted.batch.batchNumber, quantity: adjusted.batch.quantity, status: adjusted.batch.status },
+    result: {
+      action: input.action,
+      subjectId: adjusted.batch.id,
+      productId: product.id,
+      inventoryAccountId: adjusted.account.id,
+      batchId: adjusted.batch.id,
+      status: 'written_off',
+      newVersion,
+    },
+  };
+}
+
+async function applyBrandDiscountAction(
+  tx: Db,
+  input: Extract<AnyActionInput, { action: 'pricing.apply_brand_discount' }>,
+  actor: PurchaseActor,
+  identity: BrainV2Identity,
+  binding: string,
+): Promise<Effect> {
+  const brand = await tx.brand.findUnique({
+    where: { id: input.brandId },
+    select: { id: true, name: true, isActive: true, defaultDiscountRate: true, supplierQuoteRequiredAbove: true, updatedAt: true },
+  });
+  if (!brand || !brand.isActive) throw new BrainV2Error(404, 'BRAND_NOT_FOUND');
+  const currentVersion = brainV2BrandPricingVersion(brand);
+  version(currentVersion, input.expectedVersion);
+
+  const beforeQuoteLimit = brand.supplierQuoteRequiredAbove ?? null;
+  const nextQuoteLimit = input.supplierQuoteRequiredAbove === undefined ? beforeQuoteLimit : input.supplierQuoteRequiredAbove;
+  if (brand.defaultDiscountRate === input.defaultDiscountRate && beforeQuoteLimit === nextQuoteLimit) {
+    throw new BrainV2Error(409, 'NO_EFFECTIVE_CHANGE');
+  }
+
+  identity.assertCurrent();
+  const products = await brandDiscountImpactProducts(brand.id, brand.name, tx);
+  const impact = products.length ? await findPricingQuoteImpact(products, tx) : { quoteIds: [], pendingOrderIds: [], contents: [] };
+  const updated = await tx.brand.update({
+    where: { id: brand.id },
+    data: {
+      defaultDiscountRate: input.defaultDiscountRate,
+      supplierQuoteRequiredAbove: nextQuoteLimit,
+    },
+    select: { id: true, name: true, isActive: true, defaultDiscountRate: true, supplierQuoteRequiredAbove: true, updatedAt: true },
+  });
+  let repricedQuoteCount = 0;
+  if (impact.quoteIds.length > 0) {
+    const repriced = await repriceQuotesAfterCatalogChange(tx, {
+      impact,
+      changes: products,
+      approvalHash: binding,
+      operationKey: binding,
+      actor,
+    });
+    repricedQuoteCount = repriced.length;
+  }
+  await writeAuditLog({
+    actorId: actor.id,
+    actorEmail: actor.email,
+    action: 'pricing.brand_default_discount',
+    resource: 'pricing',
+    targetType: 'Brand',
+    targetId: brand.id,
+    before: { defaultDiscountRate: brand.defaultDiscountRate, supplierQuoteRequiredAbove: beforeQuoteLimit },
+    after: { defaultDiscountRate: updated.defaultDiscountRate, supplierQuoteRequiredAbove: nextQuoteLimit },
+    reason: input.reason,
+    metadata: {
+      affectedProductCount: products.length,
+      quoteCount: impact.quoteIds.length,
+      pendingOrderCount: impact.pendingOrderIds.length,
+      repricedQuoteCount,
+    },
+  }, tx);
+  return {
+    before: { brandId: brand.id, brandName: brand.name, defaultDiscountRate: brand.defaultDiscountRate, supplierQuoteRequiredAbove: beforeQuoteLimit },
+    after: { brandId: brand.id, brandName: brand.name, defaultDiscountRate: updated.defaultDiscountRate, supplierQuoteRequiredAbove: nextQuoteLimit, repricedQuoteCount },
+    result: {
+      action: input.action,
+      subjectId: brand.id,
+      brandId: brand.id,
+      status: 'updated',
+      newVersion: brainV2BrandPricingVersion(updated),
+      repricedQuoteCount,
+    },
+  };
+}
+
 export async function executeBrainV2(raw: unknown, identity: BrainV2Identity) {
   const parsed = parseInput(raw);
   const isTier3 = TIER3_ACTIONS.has(parsed.action);
@@ -3689,7 +4645,7 @@ export async function executeBrainV2(raw: unknown, identity: BrainV2Identity) {
     if (cleanActionInput.action === 'fulfillment.sync_tracking') {
       return await executeSyncTrackingAction(cleanActionInput, identity, auditId, binding);
     }
-    return await prisma.$transaction(async tx => {
+    const outcome = await prisma.$transaction(async tx => {
       const actor = await serviceActor(tx, cleanActionInput, identity);
       const credential = isTier3 ? await approvedBrainV2Credential(tx, identity) : null;
       if (credential && assertion && assertion.credentialId !== credential.policy.credentialId) {
@@ -3747,12 +4703,30 @@ export async function executeBrainV2(raw: unknown, identity: BrainV2Identity) {
         case 'order.adjust_amount':
           effect = await adjustOrderAmount(tx, cleanActionInput, actor, identity);
           break;
+        case 'catalog.upsert_product_draft':
+          effect = await upsertProductDraftAction(tx, cleanActionInput, actor, identity);
+          break;
+        case 'catalog.publish_or_reprice_product':
+          effect = await publishOrRepriceProductAction(tx, cleanActionInput, actor, identity, binding);
+          break;
+        case 'inventory.adjust_stock_batch':
+          effect = await adjustStockBatchAction(tx, cleanActionInput, actor, identity);
+          break;
+        case 'inventory.writeoff_stock_batch':
+          effect = await writeoffStockBatchAction(tx, cleanActionInput, actor, identity);
+          break;
+        case 'pricing.apply_brand_discount':
+          effect = await applyBrandDiscountAction(tx, cleanActionInput, actor, identity, binding);
+          break;
       }
       identity.assertCurrent();
       const secrets = [identity.client.tokenSha256, process.env.AUTH_SECRET, process.env.NEXTAUTH_SECRET];
       const targetType = cleanActionInput.action === 'supplier.upsert_profile' ? 'Supplier'
         : cleanActionInput.action === 'organization.review' ? 'Organization'
         : cleanActionInput.action === 'research_group.review' ? 'ResearchGroup'
+        : cleanActionInput.action === 'catalog.upsert_product_draft' || cleanActionInput.action === 'catalog.publish_or_reprice_product' ? 'Product'
+        : cleanActionInput.action === 'inventory.adjust_stock_batch' || cleanActionInput.action === 'inventory.writeoff_stock_batch' ? 'InventoryBatch'
+        : cleanActionInput.action === 'pricing.apply_brand_discount' ? 'Brand'
         : 'inquiryId' in cleanActionInput ? 'Inquiry'
         : 'caseId' in cleanActionInput ? 'AfterSaleCase'
         : 'orderId' in cleanActionInput ? 'Order'
@@ -3770,13 +4744,35 @@ export async function executeBrainV2(raw: unknown, identity: BrainV2Identity) {
           riskTier,
           ...(yubikeyAuthenticatorId ? { yubikeyAuthenticatorId } : {}),
           binding,
-          requestedVersion: cleanActionInput.expectedVersion,
+          ...(cleanActionInput.expectedVersion ? { requestedVersion: cleanActionInput.expectedVersion } : {}),
           result: effect.result,
         },
       }, tx);
       identity.assertCurrent();
       return receipt(effect.result, audit, false, riskTier);
     }, transaction);
+    if (!outcome.idempotentReplay && (
+      cleanActionInput.action === 'catalog.upsert_product_draft'
+      || cleanActionInput.action === 'catalog.publish_or_reprice_product'
+      || cleanActionInput.action === 'inventory.adjust_stock_batch'
+      || cleanActionInput.action === 'inventory.writeoff_stock_batch'
+      || cleanActionInput.action === 'pricing.apply_brand_discount'
+    )) {
+      try {
+        invalidateProductFilters();
+      } catch {
+        // Non-fatal outside a Next.js request store (e.g. direct route invocation in tests).
+      }
+      try {
+        await enqueueBackgroundTask('search.index_update', { source: cleanActionInput.action }, {
+          priority: -5,
+          dedupeKey: `search-index-update:${Math.floor(Date.now() / 60000)}`,
+        });
+      } catch {
+        // Non-fatal post-commit search index refresh enqueue.
+      }
+    }
+    return outcome;
   } catch (error) {
     if (!['P1008', 'P2002', 'P2028', 'P2034'].includes((error as { code?: string } | null)?.code ?? '')) {
       throw domainError(error);
@@ -3786,6 +4782,7 @@ export async function executeBrainV2(raw: unknown, identity: BrainV2Identity) {
       return replay(tx, auditId, binding, riskTier);
     }, transaction);
     if (prior) return prior;
+    if (isCatalogConflict(error)) throw domainError(error);
     throw new BrainV2Error(409, 'BRAIN_V2_WRITE_CONFLICT');
   }
 }
