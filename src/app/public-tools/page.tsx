@@ -22,20 +22,14 @@ export default function PublicToolsPage() {
       <AdaptiveHeaderWithProductSearch showNav />
       <main className="mx-auto w-full max-w-6xl px-4 py-6 pb-24 sm:px-6 sm:py-8 lg:pb-12">
         <Breadcrumb
+          className="mb-2"
           items={[
             { label: '首页', href: '/' },
             { label: '研究工具', href: '/research-tools' },
             { label: '公共工具与分析软件' },
           ]}
         />
-
-        <header className="mb-6 border-b border-[var(--brand-color-border)] pb-5">
-          <h1
-            className={`libereal-heading-balance text-[length:var(--type-display-mobile)] font-medium leading-[var(--type-leading-display)] tracking-[var(--type-tracking-display)] sm:text-[length:var(--type-display)] ${uiSurfaces.titleText}`}
-          >
-            公共工具与分析软件
-          </h1>
-        </header>
+        <h1 className="sr-only">公共工具与分析软件</h1>
 
         <ResearchToolsNav active="public-tools" />
 

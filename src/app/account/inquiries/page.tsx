@@ -487,14 +487,14 @@ function MyInquiries({ session }: { session: NonNullable<ReturnType<typeof useSe
         <div className="flex flex-col gap-6 lg:flex-row lg:items-start">
           <AccountSidebar activeKey="inquiries" />
           <div className="min-w-0 flex-1">
-        <header className="mb-5 flex flex-wrap items-end justify-between gap-3 pt-1">
-          <h1 className="libereal-heading-balance text-[length:var(--type-display)] font-medium leading-[1.15] tracking-[-0.03em] text-[var(--brand-color-text)]">我的询价</h1>
-          {!loadError && quoteSentCount > 0 && (
+        <h1 className="sr-only">我的询价</h1>
+        {!loadError && quoteSentCount > 0 && (
+          <div className="mb-4 flex justify-end">
             <div className="inline-flex items-center rounded-brand border border-[var(--brand-color-border)] px-3 py-1.5">
               <StatusDot label={`${quoteSentCount} 条新报价待确认`} tone="warning" />
             </div>
-          )}
-        </header>
+          </div>
+        )}
 
         {notice && <div className="mb-4">{notice}</div>}
         {quoteNotice && (

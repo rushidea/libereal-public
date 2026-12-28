@@ -120,41 +120,39 @@ export default function NotificationsPage() {
         <div className="flex flex-col gap-6 lg:flex-row lg:items-start">
           <AccountSidebar activeKey="notifications" />
           <div className="min-w-0 flex-1">
-            <header className="mb-5 flex flex-wrap items-end justify-between gap-3 border-b border-[var(--brand-color-border)] pb-4 pt-1">
-              <h1 className="libereal-heading-balance text-[length:var(--type-display)] font-medium leading-[1.15] tracking-[-0.03em] text-[var(--brand-color-text)]">消息通知</h1>
-              <div className="flex flex-wrap items-center gap-2">
-                <div className="inline-flex rounded-brand border border-[var(--brand-color-border)] bg-[var(--surface-muted)] p-0.5" role="group" aria-label="消息筛选">
-                  {[
-                    { key: 'all', label: '全部', count: 0 },
-                    { key: 'unread', label: '未读', count: unreadCount },
-                  ].map(f => (
-                    <button
-                      key={f.key}
-                      type="button"
-                      onClick={() => setFilter(f.key as 'all' | 'unread')}
-                      aria-pressed={filter === f.key}
-                      className={`inline-flex min-h-[44px] min-w-[64px] items-center justify-center gap-1.5 rounded-brand px-3.5 text-[length:var(--type-button)] font-medium transition-colors ${
-                        filter === f.key
-                          ? `${uiSurfaces.buttonPrimary} hover:bg-[var(--brand-color-primary-active)]!`
-                          : `${uiSurfaces.textSecondary} hover:bg-[var(--surface-hover)] hover:text-[var(--brand-color-text)]`
-                      } ${uiSurfaces.focusRing}`}
-                    >
-                      {f.label}
-                      {f.count > 0 && (
-                        <span className="text-[length:var(--type-card-meta)] tabular-nums">
-                          {f.count}
-                        </span>
-                      )}
-                    </button>
-                  ))}
-                </div>
-                {unreadCount > 0 && (
-                  <LoadingButton onClick={markAllAsRead} loading={marking} className={`shrink-0 ${uiSurfaces.buttonSecondary}`}>
-                    <span className="inline-flex items-center gap-1.5"><CheckCheck className="size-4" />全部已读</span>
-                  </LoadingButton>
-                )}
+            <h1 className="sr-only">消息通知</h1>
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+              <div className="inline-flex rounded-brand border border-[var(--brand-color-border)] bg-[var(--surface-muted)] p-0.5" role="group" aria-label="消息筛选">
+                {[
+                  { key: 'all', label: '全部', count: 0 },
+                  { key: 'unread', label: '未读', count: unreadCount },
+                ].map(f => (
+                  <button
+                    key={f.key}
+                    type="button"
+                    onClick={() => setFilter(f.key as 'all' | 'unread')}
+                    aria-pressed={filter === f.key}
+                    className={`inline-flex min-h-[44px] min-w-[64px] items-center justify-center gap-1.5 rounded-brand px-3.5 text-[length:var(--type-button)] font-medium transition-colors ${
+                      filter === f.key
+                        ? `${uiSurfaces.buttonPrimary} hover:bg-[var(--brand-color-primary-active)]!`
+                        : `${uiSurfaces.textSecondary} hover:bg-[var(--surface-hover)] hover:text-[var(--brand-color-text)]`
+                    } ${uiSurfaces.focusRing}`}
+                  >
+                    {f.label}
+                    {f.count > 0 && (
+                      <span className="text-[length:var(--type-card-meta)] tabular-nums">
+                        {f.count}
+                      </span>
+                    )}
+                  </button>
+                ))}
               </div>
-            </header>
+              {unreadCount > 0 && (
+                <LoadingButton onClick={markAllAsRead} loading={marking} className={`shrink-0 ${uiSurfaces.buttonSecondary}`}>
+                  <span className="inline-flex items-center gap-1.5"><CheckCheck className="size-4" />全部已读</span>
+                </LoadingButton>
+              )}
+            </div>
 
             {filtered.length === 0 ? (
               <EmptyState title={filter === 'unread' ? '暂无未读消息' : '暂无消息'} icon={<Bell />} className={`rounded-brand-lg ${uiSurfaces.panel}`} />

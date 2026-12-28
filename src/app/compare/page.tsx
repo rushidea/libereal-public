@@ -51,7 +51,8 @@ export default function ComparePage() {
       <div className={`flex min-h-screen flex-col ${uiSurfaces.servicePage}`}>
         <AdaptiveHeader />
         <main className="mx-auto flex w-full max-w-6xl flex-1 flex-col px-4 py-6">
-          <Breadcrumb items={[{ label: '产品对比' }]} />
+          <Breadcrumb items={[{ label: '首页', href: '/' }, { label: '产品对比' }]} />
+          <h1 className="sr-only">产品对比</h1>
           <div className="flex flex-1 flex-col items-center justify-center">
             <EmptyState
               title="对比车是空的"
@@ -83,17 +84,9 @@ export default function ComparePage() {
     <div className={`flex min-h-screen flex-col ${uiSurfaces.servicePage}`}>
       <AdaptiveHeader />
       <main className="mx-auto w-full max-w-6xl flex-1 px-4 pb-16 pt-2 lg:pb-10">
-        <Breadcrumb items={[{ label: '产品对比' }]} />
-
-        <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
-            <div className={uiSurfaces.iconTile}>
-              <GitCompare aria-hidden="true" className="size-5" />
-            </div>
-            <h1 className={`text-[length:var(--type-display-mobile)] sm:text-[length:var(--type-display)] leading-[var(--type-leading-display)] tracking-[var(--type-tracking-display)] font-medium libereal-heading-balance ${uiSurfaces.titleText}`}>
-              产品对比
-            </h1>
-          </div>
+        <h1 className="sr-only">产品对比</h1>
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+          <Breadcrumb className="mb-0" items={[{ label: '首页', href: '/' }, { label: '产品对比' }]} />
 
           <div className="flex flex-wrap items-center gap-2">
             {compareList.length > 1 && (

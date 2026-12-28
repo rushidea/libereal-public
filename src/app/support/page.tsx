@@ -1,6 +1,6 @@
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
-import { ArrowRight, LifeBuoy } from 'lucide-react';
+import { ArrowRight } from 'lucide-react';
 import AdaptiveHeader from '@/components/AdaptiveHeader';
 import Breadcrumb from '@/components/Breadcrumb';
 import MobileBottomNav from '@/components/mobile/MobileBottomNav';
@@ -162,19 +162,7 @@ export default async function SupportPage({ searchParams }: SupportPageProps) {
       <AdaptiveHeader showNav />
       <main className="mx-auto w-full max-w-6xl flex-1 px-4 pb-24 pt-6 sm:px-6 sm:pt-8 lg:pb-12">
         <Breadcrumb items={[{ label: '首页', href: '/' }, { label: '实验与支持' }]} />
-
-        <header className="mb-8 flex items-center gap-4 border-b border-[var(--brand-color-border)] pb-6">
-          <span
-            className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-brand border border-[var(--brand-color-border)] bg-[var(--brand-color-primary-bg)] ${uiSurfaces.textInteractive}`}
-          >
-            <LifeBuoy className="h-5 w-5" aria-hidden="true" />
-          </span>
-          <h1
-            className={`min-w-0 libereal-heading-balance text-[length:var(--type-display-mobile)] font-medium leading-[var(--type-leading-display)] tracking-[var(--type-tracking-display)] sm:text-[length:var(--type-display)] ${uiSurfaces.titleText}`}
-          >
-            实验与支持
-          </h1>
-        </header>
+        <h1 className="sr-only">实验与支持</h1>
 
         <div className="grid grid-cols-1 items-stretch gap-5 md:grid-cols-2">
           {SUPPORT_HUB_GROUPS.map((group) => (

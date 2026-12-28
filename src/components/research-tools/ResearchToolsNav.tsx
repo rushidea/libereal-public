@@ -20,7 +20,10 @@ type ResearchToolsNavProps = {
 
 export default function ResearchToolsNav({ active }: ResearchToolsNavProps) {
   return (
-    <nav aria-label="研究工具导航" className="mb-6 flex flex-wrap gap-2">
+    <nav
+      aria-label="研究工具导航"
+      className="mb-5 flex items-center gap-1 overflow-x-auto border-b border-[var(--brand-color-hairline)] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden sm:gap-2"
+    >
       {TOOL_NAV_ITEMS.map((item) => {
         const isActive = item.key === active;
         return (
@@ -28,10 +31,10 @@ export default function ResearchToolsNav({ active }: ResearchToolsNavProps) {
             key={item.key}
             href={item.href}
             aria-current={isActive ? 'page' : undefined}
-            className={`inline-flex min-h-[44px] items-center rounded-brand border px-4 py-2 text-[length:var(--type-button)] font-medium transition-colors ${uiSurfaces.focusRing} ${
+            className={`-mb-px inline-flex min-h-[44px] shrink-0 items-center justify-center whitespace-nowrap border-b-2 px-3 text-[length:var(--type-button)] font-medium transition-colors sm:px-4 ${uiSurfaces.focusRing} ${
               isActive
-                ? uiSurfaces.buttonPrimary
-                : `${uiSurfaces.panel} ${uiSurfaces.textSecondary} hover:bg-[var(--surface-hover)] hover:text-[var(--brand-color-text)]`
+                ? 'border-[var(--brand-color-primary)] text-[var(--brand-color-text-interactive)]'
+                : `border-transparent ${uiSurfaces.textSecondary} hover:text-[var(--brand-color-text)]`
             }`}
           >
             {item.label}

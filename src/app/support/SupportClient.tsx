@@ -128,19 +128,14 @@ function SupportContent() {
 
       <div className={`min-h-screen pb-16 lg:pb-0 ${uiSurfaces.servicePage}`}>
         <main className="mx-auto max-w-6xl px-4 pb-10 sm:px-6">
-          <Breadcrumb items={[
-            { label: '首页', href: '/' },
-            { label: '实验与支持' },
-          ]} />
-
-          <header className="mb-5 border-b border-[var(--brand-color-border)] pb-4 pt-1">
-            <h1 className={`libereal-heading-balance text-[length:var(--type-display)] font-medium leading-[1.15] tracking-[-0.03em] ${uiSurfaces.titleText}`}>
-              实验与支持
-            </h1>
-            <p className={`mt-1 text-[length:var(--type-meta)] ${uiSurfaces.mutedText}`}>
-              Protocol、缓冲液、计算器与常见问题。
-            </p>
-          </header>
+          <Breadcrumb
+            className="mb-2"
+            items={[
+              { label: '首页', href: '/' },
+              { label: '实验与支持' },
+            ]}
+          />
+          <h1 className="sr-only">实验与支持</h1>
 
           <SupportTabs
             activeTab={activeTab}
