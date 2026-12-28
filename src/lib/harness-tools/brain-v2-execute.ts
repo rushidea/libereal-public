@@ -6,7 +6,6 @@ import { isAdminEmail } from '@/lib/auth-helpers';
 import { recordWithdrawalsAwaitingAlipayReview } from '@/lib/admin-order-withdrawal';
 import { afterSaleIssues } from '@/lib/after-sale-options';
 import { buildLegacyInstitution, buildLegacySchoolFields } from '@/data/institution-profile';
-import { normalizeOrderPaymentMethod } from '@/data/payment-methods';
 import {
   assertValidAgreementBrandKey,
   clearOtherPrimaryAgreements,
@@ -52,7 +51,11 @@ import { orderApprovalConflict } from '@/lib/order-approval';
 import { jsonObject } from '@/lib/order-catalog-repricing';
 import { fulfillmentStatus, validateShipmentItems } from '@/lib/order-domain';
 import { receivableOccupiesCredit } from '@/lib/order-finance-access';
-import { validateCorporateInvoiceInput } from '@/lib/order-invoice';
+import {
+  isFullyPaidByBluePointsOrder,
+  requiresOrderInvoice,
+  validateCorporateInvoiceInput,
+} from '@/lib/order-invoice';
 import { OrganizationRbacError, organizationRbacErrorStatus, reviewOrganizationCreation } from '@/lib/organization-service';
 import { assertBrandDiscountPricesCurrent, CustomerUnavailableProductError, discountPricingFailure, verifyAndPriceItems } from '@/lib/pricing';
 import { pricingContentHash } from '@/lib/pricing-adjustment-approval';
@@ -1837,14 +1840,18 @@ async function updateOrderInvoiceProfile(
     where: { id: input.orderId },
     select: {
       id: true, status: true, archivedAt: true, paymentMethod: true,
-      invoiceTitle: true, invoiceTaxId: true,
+      invoiceTitle: true, invoiceTaxId: true, cashWalletCentsUsed: true, total: true,
     },
   });
   if (!order) throw new BrainV2Error(404, 'ORDER_NOT_FOUND');
   if (order.archivedAt || ['completed', 'cancelled', 'closed'].includes(order.status)) {
     throw new BrainV2Error(409, 'BRAIN_V2_ORDER_INVOICE_LOCKED');
   }
-  if (normalizeOrderPaymentMethod(order.paymentMethod) !== 'bank_transfer') {
+  const fullyPaidByBluePoints = isFullyPaidByBluePointsOrder({
+    cashWalletCentsUsed: order.cashWalletCentsUsed,
+    totalYuan: order.total,
+  });
+  if (!requiresOrderInvoice({ paymentMethod: order.paymentMethod, fullyPaidByBluePoints })) {
     throw new BrainV2Error(400, 'INVALID_BRAIN_V2_REQUEST');
   }
   version(brainV2OrderInvoiceVersion(order), input.expectedVersion);
@@ -1855,6 +1862,7 @@ async function updateOrderInvoiceProfile(
     invoiceTaxId: input.invoiceTaxId,
     required: false,
     strictGb32100: true,
+    fullyPaidByBluePoints,
   });
   if (!check.ok) throw new BrainV2Error(400, 'INVALID_BRAIN_V2_REQUEST');
 

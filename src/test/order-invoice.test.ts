@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
   CORPORATE_INVOICE_REMINDER,
+  isFullyPaidByBluePointsOrder,
   isValidInvoiceTaxId,
   normalizeInvoiceTaxId,
   normalizeInvoiceTitle,
+  requiresOrderInvoice,
   validateCorporateInvoiceInput,
 } from '@/lib/order-invoice';
 
@@ -24,39 +26,53 @@ describe('order-invoice helper', () => {
     expect(isValidInvoiceTaxId('中文税号123456789012')).toBe(false);
   });
 
-  it('requires valid title and taxId when paymentMethod is bank_transfer', () => {
+  it.each([
+    ['bank_transfer', '对公转账'],
+    ['rjmart', '锐竞'],
+    ['casmart', '喀斯玛'],
+    ['alipay', '支付宝'],
+  ] as const)('requires valid title and taxId across payment method %s (%s)', (method, label) => {
     expect(CORPORATE_INVOICE_REMINDER).toContain('仔细核对');
+    expect(requiresOrderInvoice({ paymentMethod: method })).toBe(true);
 
     const missingTitle = validateCorporateInvoiceInput({
-      paymentMethod: 'bank_transfer',
+      paymentMethod: method,
       invoiceTitle: '   ',
       invoiceTaxId: '91110000000000001X',
     });
-    expect(missingTitle).toMatchObject({ ok: false, field: 'invoiceTitle' });
+    expect(missingTitle).toEqual({
+      ok: false,
+      field: 'invoiceTitle',
+      error: `选择${label}时请填写发票抬头`,
+    });
 
     const shortTitle = validateCorporateInvoiceInput({
-      paymentMethod: 'bank_transfer',
+      paymentMethod: method,
       invoiceTitle: '甲',
       invoiceTaxId: '91110000000000001X',
     });
     expect(shortTitle).toMatchObject({ ok: false, field: 'invoiceTitle' });
 
     const missingTax = validateCorporateInvoiceInput({
-      paymentMethod: '对公转账',
+      paymentMethod: method,
       invoiceTitle: '合成测试大学',
       invoiceTaxId: '',
     });
-    expect(missingTax).toMatchObject({ ok: false, field: 'invoiceTaxId' });
+    expect(missingTax).toEqual({
+      ok: false,
+      field: 'invoiceTaxId',
+      error: `选择${label}时请填写 18 位统一社会信用代码（税号）`,
+    });
 
     const badTax = validateCorporateInvoiceInput({
-      paymentMethod: 'corporate',
+      paymentMethod: method,
       invoiceTitle: '合成测试大学',
       invoiceTaxId: '123',
     });
     expect(badTax).toMatchObject({ ok: false, field: 'invoiceTaxId' });
 
     const valid = validateCorporateInvoiceInput({
-      paymentMethod: 'bank_transfer',
+      paymentMethod: method,
       invoiceTitle: ' 合成测试大学 ',
       invoiceTaxId: ' 91110000000000001x ',
     });
@@ -67,18 +83,24 @@ describe('order-invoice helper', () => {
     });
   });
 
-  it('returns null fields for non-bank-transfer payment methods and supports optional mode', () => {
+  it('exempts orders fully paid by Blue Points and supports optional mode', () => {
+    expect(isFullyPaidByBluePointsOrder({ cashWalletCentsUsed: 10000, totalYuan: 0 })).toBe(true);
+    expect(isFullyPaidByBluePointsOrder({ cashWalletCentsUsed: 5000, totalYuan: 50 })).toBe(false);
+    expect(isFullyPaidByBluePointsOrder({ cashWalletCentsUsed: 0, totalYuan: 0 })).toBe(false);
+    expect(requiresOrderInvoice({ paymentMethod: 'alipay', fullyPaidByBluePoints: true })).toBe(false);
+
     expect(
       validateCorporateInvoiceInput({
         paymentMethod: 'alipay',
-        invoiceTitle: '合成测试大学',
+        invoiceTitle: '已保存但不应写入全额蓝分单的抬头',
         invoiceTaxId: '91110000000000001X',
+        fullyPaidByBluePoints: true,
       }),
     ).toEqual({ ok: true, invoiceTitle: null, invoiceTaxId: null });
 
     expect(
       validateCorporateInvoiceInput({
-        paymentMethod: 'rjmart',
+        paymentMethod: '',
         invoiceTitle: '',
         invoiceTaxId: '',
       }),
@@ -86,7 +108,7 @@ describe('order-invoice helper', () => {
 
     expect(
       validateCorporateInvoiceInput({
-        paymentMethod: 'bank_transfer',
+        paymentMethod: 'rjmart',
         invoiceTitle: '',
         invoiceTaxId: '',
         required: false,

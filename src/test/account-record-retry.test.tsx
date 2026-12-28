@@ -23,8 +23,25 @@ vi.mock('@/components/account/AccountSidebar', () => ({ default: () => null }));
 vi.mock('@/context/CustomerNotificationsContext', () => ({ useMarkNotificationModuleRead: () => {} }));
 vi.mock('@/components/checkout/CheckoutPaymentFields', () => ({
   useCheckoutPointsBalance: () => null,
-  CheckoutPaymentFields: ({ onPaymentMethodChange }: { onPaymentMethodChange: (option: string) => void }) => (
-    <button type="button" onClick={() => onPaymentMethodChange('rjmart')}>选择付款方式</button>
+  CheckoutPaymentFields: ({
+    onPaymentMethodChange,
+    onInvoiceTitleChange,
+    onInvoiceTaxIdChange,
+  }: {
+    onPaymentMethodChange: (option: string) => void;
+    onInvoiceTitleChange?: (value: string) => void;
+    onInvoiceTaxIdChange?: (value: string) => void;
+  }) => (
+    <button
+      type="button"
+      onClick={() => {
+        onPaymentMethodChange('rjmart');
+        onInvoiceTitleChange?.('测试机构');
+        onInvoiceTaxIdChange?.('91110000000000001X');
+      }}
+    >
+      选择付款方式
+    </button>
   ),
 }));
 vi.mock('@/components/account/InquiryFeedbackSection', () => ({

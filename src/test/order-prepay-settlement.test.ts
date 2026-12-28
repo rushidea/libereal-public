@@ -118,6 +118,9 @@ async function quotedId() {
 async function acceptQuote(actor: typeof admin | typeof buyer, body: Record<string, unknown>, attemptId: string) {
   const quoteId = await quotedId();
   asUser(actor);
+  const defaultCustomerInvoice = actor.role === 'customer'
+    ? { invoiceTitle: '合成测试大学', invoiceTaxId: '91110000000000001X' }
+    : {};
   const response = await confirmQuotePOST(new NextRequest('http://localhost:3000/api/orders/i1/confirm-items', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -128,6 +131,7 @@ async function acceptQuote(actor: typeof admin | typeof buyer, body: Record<stri
       quoteVersion: 1,
       acceptanceAttemptId: attemptId,
       acceptedLegalIds: ['site-sales-terms', 'customer-purchase'],
+      ...defaultCustomerInvoice,
       ...body,
     }),
   }), { params: Promise.resolve({ id: 'i1' }) });

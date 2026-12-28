@@ -19,7 +19,11 @@ import { commerceLineWarningPrompt } from '@/lib/commerce-line-review';
 import { CREDIT_STATUS_LABELS, isOrderCreditReviewSummary } from '@/lib/credit-summary';
 import type { MerchantOrderApprovalPreview } from '@/lib/order-approval';
 import { canTransitionOrder, displayedOrderStatus, isOrderStatus } from '@/lib/order-domain';
-import { validateCorporateInvoiceInput } from '@/lib/order-invoice';
+import {
+  isFullyPaidByBluePointsOrder,
+  requiresOrderInvoice,
+  validateCorporateInvoiceInput,
+} from '@/lib/order-invoice';
 import { formatBluePointsFromCents } from '@/lib/points';
 import { uiSurfaces } from '@/lib/ui-surfaces';
 import { AdminOrderProductPicker, type PickedOrderCatalogLine } from './AdminOrderProductPicker';
@@ -944,14 +948,26 @@ function OrderDetailContent({
                     {lockReason && <p className="mt-1 text-xs text-[var(--text-secondary)]">{lockReason}</p>}
                   </div>
                 )}
-                {(normalizeOrderPaymentMethod(order.paymentMethod) === 'bank_transfer' || order.invoiceTitle || order.invoiceTaxId) && (
+                {(requiresOrderInvoice({
+                  paymentMethod: order.paymentMethod,
+                  fullyPaidByBluePoints: isFullyPaidByBluePointsOrder({
+                    cashWalletCentsUsed: order.cashWalletCentsUsed,
+                    totalYuan: order.total,
+                  }),
+                }) || order.invoiceTitle || order.invoiceTaxId) && (
                   <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-panel)] p-3 sm:col-span-2">
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="text-xs font-medium text-[var(--text-secondary)]">对公转账开票信息</span>
+                      <span className="text-xs font-medium text-[var(--text-secondary)]">开票信息</span>
                       {canWriteOrders
                         && !archivedTab
                         && !['completed', 'cancelled', 'closed'].includes(order.status)
-                        && normalizeOrderPaymentMethod(order.paymentMethod) === 'bank_transfer'
+                        && requiresOrderInvoice({
+                          paymentMethod: order.paymentMethod,
+                          fullyPaidByBluePoints: isFullyPaidByBluePointsOrder({
+                            cashWalletCentsUsed: order.cashWalletCentsUsed,
+                            totalYuan: order.total,
+                          }),
+                        })
                         && !editingInvoice && (
                         <button
                           type="button"

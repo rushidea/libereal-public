@@ -547,7 +547,8 @@ describe('POST /api/orders', () => {
       method: 'POST', body: JSON.stringify({
         items: submittedPromotion(),
         paymentMethod,
-        ...(paymentMethod === 'bank_transfer' ? { invoiceTitle: '合成测试大学', invoiceTaxId: '91110000000000001X' } : {}),
+        invoiceTitle: '合成测试大学',
+        invoiceTaxId: '91110000000000001X',
         acceptedLegalIds: ['checkout-terms'],
       }),
     }) as never);
@@ -676,6 +677,8 @@ describe('POST /api/orders', () => {
   it('uses public fee-free defaults for third-party platform orders', async () => {
     const response = await POST(request({
       paymentMethod: 'rjmart',
+      invoiceTitle: '合成测试大学',
+      invoiceTaxId: '91110000000000001X',
       acceptedLegalIds: ['checkout-terms'],
       items: [{ productId: 'product-1', name: '测试产品', price: 100, quantity: 1 }],
     }) as never);
@@ -744,6 +747,8 @@ describe('POST /api/orders', () => {
   it('reserves points when an Alipay order is created', async () => {
     const response = await POST(request({
       paymentMethod: 'alipay',
+      invoiceTitle: '合成测试大学',
+      invoiceTaxId: '91110000000000001X',
       acceptedLegalIds: ['checkout-terms'],
       personalPoints: 10,
       items: [{ productId: 'product-1', name: '测试产品', price: 100, quantity: 1 }],

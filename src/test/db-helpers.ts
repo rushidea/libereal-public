@@ -321,6 +321,18 @@ export function getTestDb(): Database.Database {
       createdAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
       updatedAt DATETIME NOT NULL
     );
+    CREATE TABLE IF NOT EXISTS InvoiceProfile (
+      id TEXT PRIMARY KEY,
+      userId TEXT NOT NULL,
+      title TEXT NOT NULL,
+      taxId TEXT NOT NULL,
+      isDefault INTEGER NOT NULL DEFAULT 0,
+      createdAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      updatedAt DATETIME NOT NULL,
+      FOREIGN KEY (userId) REFERENCES User(id) ON DELETE CASCADE
+    );
+    CREATE UNIQUE INDEX IF NOT EXISTS InvoiceProfile_userId_title_taxId_key ON InvoiceProfile(userId, title, taxId);
+    CREATE INDEX IF NOT EXISTS InvoiceProfile_userId_isDefault_updatedAt_idx ON InvoiceProfile(userId, isDefault, updatedAt);
     CREATE TABLE IF NOT EXISTS Cart (
       id TEXT PRIMARY KEY,
       userId TEXT NOT NULL UNIQUE,
@@ -1326,6 +1338,7 @@ export function clearAllTables(db: Database.Database) {
     DELETE FROM organization_members;
     DELETE FROM organizations;
     DELETE FROM Cart;
+    DELETE FROM InvoiceProfile;
     DELETE FROM Address;
     DELETE FROM NotificationReceipt;
     DELETE FROM Notification;

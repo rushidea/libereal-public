@@ -182,6 +182,8 @@ describe('Dual-wallet quote confirm-items & prepay-settlement', () => {
           acceptanceAttemptId: 'cust-dual-confirm-1',
           acceptedLegalIds: ['site-sales-terms', 'customer-purchase'],
           paymentMethod: 'alipay',
+          invoiceTitle: '合成测试大学',
+          invoiceTaxId: '91110000000000001X',
           pointsMode: 'dual_wallet',
           walletSource: 'personal',
           requestedRebatePoints: 15000, // caps at personal 6000 (never touches group)

@@ -116,6 +116,8 @@ async function publishQuoteAndAccept(inquiryId: string, attemptId: string, price
         quoteVersion: quote.version,
         acceptanceAttemptId: attemptId,
         paymentMethod: 'rjmart',
+        invoiceTitle: '测试高校',
+        invoiceTaxId: '91110000000000001X',
       }),
     }),
     { params: Promise.resolve({ id: inquiryId }) },

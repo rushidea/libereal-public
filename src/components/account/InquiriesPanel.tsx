@@ -26,8 +26,8 @@ import { quoteConfirmSettlementFields, type QuoteConfirmSettlementFields } from 
 import { PriceTraceCode } from '@/components/price-trace/PriceTraceCode';
 import { PriceTraceSurface } from '@/components/price-trace/PriceTraceSurface';
 import { describeCheckoutPayable } from '@/lib/checkout-payment';
-import { formatOrderPaymentMethod, normalizeOrderPaymentMethod } from '@/data/payment-methods';
-import { validateCorporateInvoiceInput } from '@/lib/order-invoice';
+import { formatOrderPaymentMethod } from '@/data/payment-methods';
+import { requiresOrderInvoice, validateCorporateInvoiceInput } from '@/lib/order-invoice';
 import { startAlipayCheckout } from '@/lib/alipay-checkout-client';
 import { formatQuoteConfirmError } from '@/lib/credit-summary';
 
@@ -243,11 +243,12 @@ export function QuoteReviewDialog({
   // Keep the original quote-row order for the preview and amount calculation.
   const lines = [...review.lines].sort((left, right) => left.index - right.index);
   const subtotal = lines.reduce((sum, line) => sum + line.unitPrice * line.quantity, 0);
+  const needsInvoice = requiresOrderInvoice({ paymentMethod: payment.paymentMethod });
   const settlement = confirmed ?? quoteConfirmSettlementFields({
     actorRole,
     paymentMethod: payment.paymentMethod,
-    invoiceTitle: normalizeOrderPaymentMethod(payment.paymentMethod) === 'bank_transfer' ? invoiceTitle : undefined,
-    invoiceTaxId: normalizeOrderPaymentMethod(payment.paymentMethod) === 'bank_transfer' ? invoiceTaxId : undefined,
+    invoiceTitle: needsInvoice ? invoiceTitle : undefined,
+    invoiceTaxId: needsInvoice ? invoiceTaxId : undefined,
     personalPoints: payment.personalPoints,
     groupPoints: payment.groupPoints,
     groupId: payment.pointsBalance?.group?.usable ? payment.pointsBalance.group.id : undefined,
@@ -313,10 +314,10 @@ export function QuoteReviewDialog({
         {confirmed && (
           <>
             <p className={`mb-2 text-[length:var(--type-card-body)] ${uiSurfaces.textSecondary}`}>付款方式 {formatOrderPaymentMethod(confirmed.paymentMethod)}</p>
-            {normalizeOrderPaymentMethod(confirmed.paymentMethod) === 'bank_transfer' && (confirmed.invoiceTitle || confirmed.invoiceTaxId) && (
+            {(confirmed.invoiceTitle || confirmed.invoiceTaxId) && (
               <div className="mb-3 rounded-lg border border-[var(--brand-color-border)] bg-[var(--surface-panel-muted)] px-3 py-2 text-[length:var(--type-meta)] text-[var(--brand-color-text)]">
                 <p>发票抬头：{confirmed.invoiceTitle || '—'}</p>
-                <p className="mt-0.5 font-mono">统一社会信用代码（税号）：{confirmed.invoiceTaxId || '—'}</p>
+                <p className="mt-0.5 font-mono tabular-nums">统一社会信用代码（税号）：{confirmed.invoiceTaxId || '—'}</p>
               </div>
             )}
             <LegalConsentChecklist context="checkout" acceptedIds={acceptedIds} onChange={setAcceptedIds} onRequiredIdsChange={setRequiredIds} />

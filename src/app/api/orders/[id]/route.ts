@@ -29,7 +29,11 @@ import {
   reverseAllOrderDualWalletLinesOnCancel,
 } from '@/lib/points-dual-wallet-service';
 import { validateDualWalletPaymentCompatibility } from '@/lib/points-dual-wallet-checkout';
-import { validateCorporateInvoiceInput } from '@/lib/order-invoice';
+import {
+  isFullyPaidByBluePointsOrder,
+  requiresOrderInvoice,
+  validateCorporateInvoiceInput,
+} from '@/lib/order-invoice';
 import { customerCanReadOrder } from '@/lib/customer-order-access';
 import { requireOrganizationPermission } from '@/lib/organization-service';
 import { emailKeyedAccess } from '@/lib/verified-email-access';
@@ -334,14 +338,22 @@ export async function PATCH(
       if (['completed', 'cancelled', 'closed'].includes(order.status)) {
         return NextResponse.json({ error: '已完成或已关闭订单不能修改开票信息' }, { status: 409 });
       }
-      if (normalizedEffectivePaymentMethod !== 'bank_transfer') {
-        return NextResponse.json({ error: '仅对公转账订单支持填写开票信息' }, { status: 400 });
+      const fullyPaidByBluePoints = isFullyPaidByBluePointsOrder({
+        cashWalletCentsUsed: order.cashWalletCentsUsed,
+        totalYuan: order.total,
+      });
+      if (!requiresOrderInvoice({ paymentMethod: effectivePaymentMethod, fullyPaidByBluePoints })) {
+        return NextResponse.json(
+          { error: fullyPaidByBluePoints ? '全额蓝色积分订单无需填写开票信息' : '当前订单不支持填写开票信息' },
+          { status: 400 },
+        );
       }
       const invoiceCheck = validateCorporateInvoiceInput({
         paymentMethod: effectivePaymentMethod,
         invoiceTitle: body.invoiceTitle !== undefined ? body.invoiceTitle : order.invoiceTitle,
         invoiceTaxId: body.invoiceTaxId !== undefined ? body.invoiceTaxId : order.invoiceTaxId,
         required: false,
+        fullyPaidByBluePoints,
       });
       if (!invoiceCheck.ok) {
         return NextResponse.json({ error: invoiceCheck.error, field: invoiceCheck.field }, { status: 400 });
