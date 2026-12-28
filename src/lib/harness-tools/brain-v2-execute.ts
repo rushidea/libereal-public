@@ -12,7 +12,9 @@ import {
   COST_TAX_BASES,
   hasActiveCostBearingPrimaryAgreement,
   isSafeHttpUrl,
+  isSafePublicHttpsUrl,
   loadAvailableSupplierBrandKeys,
+  PROCUREMENT_MODES,
   resolveParentBrandIdsForAgreements,
   SUPPLIER_STATUSES,
   SUPPLIER_TYPES,
@@ -228,6 +230,10 @@ function isSafePublicHttpUrl(raw: string) {
   }
 }
 const safeOptionalUrl = z.string().trim().max(1000).refine(v => !v || isSafePublicHttpUrl(v), 'Invalid URL').nullable().optional();
+const safeOptionalHttpsPublicUrl = z.string().trim().max(1000)
+  .refine(v => !v || (isSafePublicHttpsUrl(v) && redactBrainV2(v) === v), 'Invalid URL')
+  .nullable()
+  .optional();
 const supplierProfileInput = z.strictObject({
   name: z.string().trim().min(1).max(160),
   code: z.string().trim().max(64).nullable().optional(),
@@ -245,6 +251,8 @@ const supplierAgreementInput = z.strictObject({
   priorityOrder: z.number().int().min(1).max(99).optional(),
   status: z.enum(SUPPLIER_STATUSES).optional(),
   supplyScope: z.enum(SUPPLY_SCOPES).optional(),
+  procurementMode: z.enum(PROCUREMENT_MODES).optional(),
+  portalOrderUrl: safeOptionalHttpsPublicUrl,
   scopeNote: z.string().trim().max(500).nullable().optional(),
   regularCostDiscountRate: z.number().gt(0).lte(2).nullable().optional(),
   costTaxBasis: z.enum(COST_TAX_BASES).optional(),
@@ -1765,6 +1773,8 @@ async function upsertSupplierProfile(
       priorityOrder: nextPriority,
       status: nextStatus,
       ...(ag.supplyScope !== undefined ? { supplyScope: ag.supplyScope } : {}),
+      ...(ag.procurementMode !== undefined ? { procurementMode: ag.procurementMode } : {}),
+      ...(ag.portalOrderUrl !== undefined ? { portalOrderUrl: cleanNullable(ag.portalOrderUrl) } : {}),
       ...(ag.scopeNote !== undefined ? { scopeNote: cleanNullable(ag.scopeNote) } : {}),
       ...(ag.regularCostDiscountRate !== undefined ? { regularCostDiscountRate: ag.regularCostDiscountRate } : {}),
       ...(ag.costTaxBasis !== undefined ? { costTaxBasis: effectiveTaxBasis, costVatRate: effectiveVatRate } : {}),
@@ -1785,6 +1795,8 @@ async function upsertSupplierProfile(
             brandKey,
             ...patch,
             supplyScope: ag.supplyScope ?? 'full',
+            procurementMode: ag.procurementMode ?? 'quote_outreach',
+            portalOrderUrl: cleanNullable(ag.portalOrderUrl) ?? null,
             costTaxBasis: effectiveTaxBasis,
             costVatRate: effectiveVatRate,
           },

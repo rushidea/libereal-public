@@ -1,7 +1,7 @@
 import type { Prisma } from '@prisma/client';
 import { z } from 'zod';
 import { formatOrderPaymentMethod, isPostDeliveryPaymentMethod, normalizeOrderPaymentMethod } from '@/data/payment-methods';
-import { loadAvailableSupplierBrandKeys } from '@/lib/admin-suppliers';
+import { isSafePublicHttpsUrl, loadAvailableSupplierBrandKeys, normalizeProcurementMode, type ProcurementMode } from '@/lib/admin-suppliers';
 import { listLetterContacts, type LetterContact } from '@/lib/business-letter-contacts';
 import { brandMatchKey, formatBrandDiscountKey } from '@/lib/discount-brand-catalog';
 import { orderItemView } from '@/lib/commerce-records';
@@ -301,6 +301,8 @@ export type BrainV2SupplyMeta = {
     isPrimary: boolean;
     priorityOrder: number;
     supplyScope: 'full' | 'partial';
+    procurementMode: ProcurementMode;
+    portalOrderUrl: string | null;
   }>;
 };
 
@@ -317,7 +319,7 @@ export function brainV2SupplierProfileVersion(
   } | null,
   agreements: ReadonlyArray<{
     id: string; brandKey: string; isPrimary: boolean; priorityOrder: number; status: string;
-    supplyScope: string; scopeNote: string | null; regularCostDiscountRate: number | null;
+    supplyScope: string; procurementMode?: string; portalOrderUrl?: string | null; scopeNote: string | null; regularCostDiscountRate: number | null;
     costTaxBasis: string; costVatRate: number | null; catalogVersion: string | null; catalogUrl: string | null;
     validFrom: Date | null; validUntil: Date | null; leadTimeNote: string | null; paymentTerms: string | null;
     notes: string | null; updatedAt: Date;
@@ -341,7 +343,8 @@ export function brainV2SupplierProfileVersion(
       .sort((a, b) => a.brandKey.localeCompare(b.brandKey, 'en') || a.id.localeCompare(b.id))
       .map(a => ({
         id: a.id, brandKey: a.brandKey, isPrimary: a.isPrimary, priorityOrder: a.priorityOrder, status: a.status,
-        supplyScope: a.supplyScope, scopeNote: a.scopeNote, regularCostDiscountRate: a.regularCostDiscountRate,
+        supplyScope: a.supplyScope, procurementMode: normalizeProcurementMode(a.procurementMode), portalOrderUrl: a.portalOrderUrl ?? null,
+        scopeNote: a.scopeNote, regularCostDiscountRate: a.regularCostDiscountRate,
         costTaxBasis: a.costTaxBasis, costVatRate: a.costVatRate, catalogVersion: a.catalogVersion, catalogUrl: a.catalogUrl,
         validFrom: a.validFrom?.toISOString() ?? null, validUntil: a.validUntil?.toISOString() ?? null,
         leadTimeNote: a.leadTimeNote, paymentTerms: a.paymentTerms, notes: a.notes, updatedAt: a.updatedAt.toISOString(),
@@ -443,7 +446,7 @@ async function attachSupplyMetaAndSort(
           status: true,
           brandAgreements: {
             where: { status: 'active' },
-            select: { brandKey: true, isPrimary: true, priorityOrder: true, supplyScope: true },
+            select: { brandKey: true, isPrimary: true, priorityOrder: true, supplyScope: true, procurementMode: true, portalOrderUrl: true },
             orderBy: [{ isPrimary: 'desc' }, { priorityOrder: 'asc' }, { brandKey: 'asc' }],
           },
         },
@@ -462,6 +465,8 @@ async function attachSupplyMetaAndSort(
             isPrimary: a.isPrimary,
             priorityOrder: a.priorityOrder,
             supplyScope: a.supplyScope === 'partial' ? 'partial' : 'full',
+            procurementMode: normalizeProcurementMode(a.procurementMode),
+            portalOrderUrl: a.portalOrderUrl && isSafePublicHttpsUrl(a.portalOrderUrl) ? a.portalOrderUrl : null,
           })),
         }
       : { supplierId: null, supplierStatus: 'unlinked', agreements: [] };
@@ -607,6 +612,8 @@ export function readBrainV2Suppliers(input: z.infer<typeof brainV2SuppliersQuery
           priorityOrder: a.priorityOrder,
           status: a.status,
           supplyScope: a.supplyScope,
+          procurementMode: normalizeProcurementMode(a.procurementMode),
+          portalOrderUrl: a.portalOrderUrl && isSafePublicHttpsUrl(a.portalOrderUrl) ? a.portalOrderUrl : null,
           catalogVersion: a.catalogVersion,
           catalogUrl: a.catalogUrl,
           validFrom: a.validFrom?.toISOString() ?? null,

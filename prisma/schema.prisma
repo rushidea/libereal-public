@@ -1533,6 +1533,8 @@ model SupplierBrandAgreement {
   priorityOrder           Int       @default(1)          // 1=优先，2=第一备选…
   status                  String    @default("active")   // active | inactive
   supplyScope             String    @default("full")     // full = 全线常规产品 | partial = 部分品类/指定范围
+  procurementMode         String    @default("quote_outreach") // quote_outreach | protocol_stock_check | portal_self_service
+  portalOrderUrl          String?   // 可选：直采商城入口，仅允许公开 https:// 链接，不存账号密码
   scopeNote               String?   // 仅后台可见，不进入云端 supplyMeta
   regularCostDiscountRate Float?    // 日常协议成本折扣（0 < rate <= 2，不含促销，pricing.write + MFA 门控）
   costTaxBasis            String    @default("included") // included | excluded

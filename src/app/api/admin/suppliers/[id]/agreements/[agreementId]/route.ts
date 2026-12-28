@@ -39,9 +39,12 @@ export async function PUT(
     if (!existing) return NextResponse.json({ error: '供货协议不存在' }, { status: 404 });
 
     const touchesCost = payloadContainsCostFields(bodyObj);
+    const hasPortalOrderUrl = Object.prototype.hasOwnProperty.call(bodyObj, 'portalOrderUrl');
     const parsed = agreementInputSchema.safeParse({
       ...bodyObj,
       brandKey: bodyObj.brandKey ?? existing.brandKey,
+      procurementMode: bodyObj.procurementMode ?? existing.procurementMode,
+      ...(hasPortalOrderUrl ? {} : { portalOrderUrl: existing.portalOrderUrl }),
     });
     if (!parsed.success) {
       return NextResponse.json({ error: parsed.error.issues[0]?.message ?? '供货协议信息无效' }, { status: 400 });
@@ -107,6 +110,8 @@ export async function PUT(
           priorityOrder: parsed.data.isPrimary ? 1 : parsed.data.priorityOrder,
           status: parsed.data.status,
           supplyScope: parsed.data.supplyScope,
+          procurementMode: parsed.data.procurementMode,
+          portalOrderUrl: parsed.data.portalOrderUrl ?? null,
           scopeNote: parsed.data.scopeNote ?? null,
           regularCostDiscountRate: nextCostRate,
           costTaxBasis: nextTaxBasis,

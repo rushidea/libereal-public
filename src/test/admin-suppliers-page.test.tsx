@@ -249,4 +249,63 @@ describe('AdminSuppliersPage workbench', () => {
     fireEvent.click(screen.getByRole('button', { name: '切换按供应商查看' }));
     expect(await screen.findByText('供应商档案库')).toBeInTheDocument();
   });
+
+  it('renders portal_self_service procurementMode badge, mall link, and sends fields when creating agreement', async () => {
+    const requests: Array<{ url: string; method: string; body?: string }> = [];
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+      const method = init?.method ?? 'GET';
+      requests.push({ url, method, body: typeof init?.body === 'string' ? init.body : undefined });
+      if (url === '/api/admin/suppliers' && method === 'GET') {
+        return Response.json({
+          suppliers: [
+            {
+              ...baseSuppliers[0],
+              brandAgreements: [
+                {
+                  ...baseSuppliers[0].brandAgreements[0],
+                  procurementMode: 'portal_self_service',
+                  portalOrderUrl: 'https://mall.labgic-ljk.com',
+                },
+              ],
+            },
+          ],
+          unlinkedContacts: [],
+          availableBrands: ['Biosharp', 'Thermo Fisher > Fisher BioReagents'],
+          parentBrands: ['Thermo Fisher'],
+          stats: {
+            totalSuppliers: 1,
+            activeSuppliers: 1,
+            coveredBrandCount: 1,
+            primaryBrandCount: 1,
+            unlinkedContactCount: 0,
+          },
+          permissions: { canReadCost: true, canWrite: true, canWriteCost: true },
+        });
+      }
+      if (url.endsWith('/api/admin/suppliers/sup-a/agreements') && method === 'POST') {
+        return Response.json({ success: true, agreements: [], createdCount: 1, skippedBrandKeys: [] });
+      }
+      return Response.json({});
+    }));
+
+    render(<AdminSuppliersPage />);
+    fireEvent.click(await screen.findByRole('button', { name: '管理' }));
+    expect(await screen.findByText('官网直采')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /直采商城/ })).toHaveAttribute('href', 'https://mall.labgic-ljk.com/');
+
+    fireEvent.change(screen.getByLabelText('采购方式'), { target: { value: 'portal_self_service' } });
+    fireEvent.change(screen.getByLabelText('直采商城网址（HTTPS）'), { target: { value: 'https://mall.labgic-ljk.com' } });
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Biosharp' }));
+    fireEvent.click(screen.getByRole('button', { name: '添加品牌协议' }));
+
+    await waitFor(() => {
+      const req = requests.find((r) => r.method === 'POST' && r.url.endsWith('/sup-a/agreements'));
+      expect(req).toBeTruthy();
+      expect(JSON.parse(req!.body!)).toMatchObject({
+        brandKeys: ['Biosharp'],
+        procurementMode: 'portal_self_service',
+        portalOrderUrl: 'https://mall.labgic-ljk.com',
+      });
+    });
+  });
 });
