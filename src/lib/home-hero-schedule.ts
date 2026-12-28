@@ -187,6 +187,7 @@ function selectDeduplicatedOffers(
   maxCount: number,
   excludedOfferIds: ReadonlySet<string>,
   heroHref: string,
+  excludedBrands?: ReadonlySet<string>,
 ): HeroVendorOffer[] {
   if (maxCount <= 0) return [];
   const normalizedHeroHref = normalizeCampaignHref(heroHref);
@@ -200,6 +201,9 @@ function selectDeduplicatedOffers(
 
   const pool = liveOffers.filter((offer) => {
     if (excludedOfferIds.has(offer.id)) return false;
+    if (excludedBrands && excludedBrands.has(offer.brand.trim().toLowerCase())) {
+      return false;
+    }
     const offerHref = normalizeCampaignHref(offer.href);
     if (heroPointsToSpecificCampaign && offerHref === normalizedHeroHref) {
       return false;
@@ -331,12 +335,16 @@ export function resolveActiveHomeHero(
         previewOffer.id,
         ...(activeSeason.primaryOfferIds ?? []),
       ]);
+      const excludedBrands = new Set<string>([
+        previewOffer.brand.trim().toLowerCase(),
+      ]);
       const featured = selectDeduplicatedOffers(
         liveOffers,
         activeSeason.preferredOfferIds,
         maxFeaturedOffers,
         excluded,
         previewOffer.href,
+        excludedBrands,
       );
       return offerSpotlightToResolvedHero(
         previewOffer,
@@ -353,12 +361,16 @@ export function resolveActiveHomeHero(
 
   if (promotedVendor?.spotlight) {
     const excluded = new Set<string>([promotedVendor.id]);
+    const excludedBrands = new Set<string>([
+      promotedVendor.brand.trim().toLowerCase(),
+    ]);
     const featured = selectDeduplicatedOffers(
       liveOffers,
       activeSeason.preferredOfferIds,
       maxFeaturedOffers,
       excluded,
       promotedVendor.href,
+      excludedBrands,
     );
     return offerSpotlightToResolvedHero(
       promotedVendor,

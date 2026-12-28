@@ -259,6 +259,58 @@ describe('home-hero-schedule resolver', () => {
     expect(afterTakeover.activeId).toBe('S01-synth-new-year');
   });
 
+  it('deduplicates same-brand evergreen offers when a vendor-spotlight takes over Block 1', () => {
+    const withSameBrandTakeover: HomeHeroScheduleConfig = {
+      ...SYNTHETIC_SCHEDULE,
+      vendorOffers: [
+        ...SYNTHETIC_SCHEDULE.vendorOffers,
+        {
+          id: 'offer-brand-c-flash',
+          brand: '  synth-brand-c ',
+          shortTitle: '限时包场',
+          benefitLine: '同品牌限时大促',
+          href: '/promotions/synth-c-flash',
+          startsAt: '2027-01-05T00:00:00+08:00',
+          endsAt: '2027-01-12T23:59:59+08:00',
+          ready: true,
+          priority: 200,
+          spotlight: {
+            eyebrow: '限时专场 · 1 月 12 日截止',
+            heading: '全线试剂特惠',
+            headingBreak: true,
+            description: '覆盖常用试剂与耗材。',
+            cta: '查看限时专场',
+            image: '/images/home/hero-workbench-day-v1.webp',
+            darkImage: '/images/home/hero-workbench-night-v1.webp',
+            alt: '同品牌包场测试图',
+            promoteToMainHero: true,
+          },
+        },
+      ],
+    };
+
+    const resolved = resolveActiveHomeHero(withSameBrandTakeover, {
+      now: '2027-01-08T12:00:00+08:00',
+    });
+    expect(resolved.mode).toBe('vendor-spotlight');
+    expect(resolved.activeId).toBe('offer-brand-c-flash');
+    expect(
+      resolved.featuredOffers.some((o) => o.id === 'offer-evergreen-a'),
+    ).toBe(false);
+    expect(
+      resolved.featuredOffers.some((o) => o.id === 'offer-brand-c-flash'),
+    ).toBe(false);
+
+    const previewed = resolveActiveHomeHero(withSameBrandTakeover, {
+      now: '2026-12-28T10:00:00+08:00',
+      previewId: 'offer-brand-c-flash',
+    });
+    expect(previewed.mode).toBe('vendor-spotlight');
+    expect(
+      previewed.featuredOffers.some((o) => o.id === 'offer-evergreen-a'),
+    ).toBe(false);
+  });
+
   it('enforces concise headline and copy budgets on default Public schedule', () => {
     for (const season of HOME_HERO_SCHEDULE.seasons) {
       const coreChars = countHeadlineCoreChars(
@@ -304,5 +356,49 @@ describe('HomeCampaignHero & HomeFeaturedPromotions separation', () => {
     expect(mediaWrapper).not.toBeNull();
     expect(mediaWrapper?.className).toContain('sm:order-none');
     expect(mediaWrapper?.className).not.toMatch(/(?:sm|md|lg|xl):aspect-auto/);
+    expect(container.innerHTML).not.toContain('dark:hidden');
+    expect(container.innerHTML).not.toContain('hidden dark:block');
+    expect(container.innerHTML).toContain('xl:block');
+    expect(container.innerHTML).toContain('tabular-nums');
+  });
+
+  it('uses initialNowMs server snapshot on initial render for hydration consistency', () => {
+    const preCutoffMs = Date.parse('2026-12-31T23:59:50+08:00');
+    const postCutoffMs = Date.parse('2027-01-01T00:00:05+08:00');
+
+    const { rerender } = render(
+      <>
+        <HomeCampaignHero
+          schedule={SYNTHETIC_SCHEDULE}
+          initialNowMs={preCutoffMs}
+        />
+        <HomeFeaturedPromotions
+          schedule={SYNTHETIC_SCHEDULE}
+          initialNowMs={preCutoffMs}
+        />
+      </>,
+    );
+    expect(
+      screen.getByRole('heading', { name: '开年实验不用等。' }),
+    ).toBeTruthy();
+
+    // Using explicit `now` verifies snapshot deterministically ignores wall clock
+    rerender(
+      <>
+        <HomeCampaignHero
+          schedule={SYNTHETIC_SCHEDULE}
+          now={postCutoffMs}
+          initialNowMs={preCutoffMs}
+        />
+        <HomeFeaturedPromotions
+          schedule={SYNTHETIC_SCHEDULE}
+          now={postCutoffMs}
+          initialNowMs={preCutoffMs}
+        />
+      </>,
+    );
+    const secondary = screen.getByRole('region', { name: '重点品牌专场' });
+    expect(secondary.textContent).not.toContain('SYNTH-BRAND-B');
+    expect(secondary.textContent).toContain('SYNTH-BRAND-C');
   });
 });

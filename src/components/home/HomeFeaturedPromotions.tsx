@@ -15,12 +15,14 @@ import { uiSurfaces } from '@/lib/ui-surfaces';
 type HomeFeaturedPromotionsProps = {
   schedule?: HomeHeroScheduleConfig;
   now?: Date | string | number;
+  initialNowMs?: number;
   previewId?: string | null;
 };
 
 export default function HomeFeaturedPromotions({
   schedule = HOME_HERO_SCHEDULE,
   now,
+  initialNowMs,
   previewId,
 }: HomeFeaturedPromotionsProps = {}) {
   const [clientClock, setClientClock] = useState<{
@@ -47,7 +49,7 @@ export default function HomeFeaturedPromotions({
   }, [now]);
 
   const resolved = resolveActiveHomeHero(schedule, {
-    now: now ?? clientClock.nowMs ?? undefined,
+    now: now ?? clientClock.nowMs ?? initialNowMs,
     previewId: previewId ?? clientClock.urlPreviewId,
   });
 
@@ -111,7 +113,7 @@ export default function HomeFeaturedPromotions({
                       {offer.shortTitle ? <span> · {offer.shortTitle}</span> : null}
                     </h3>
                     <p
-                      className={`mt-1 line-clamp-2 text-xs leading-[1.5] ${uiSurfaces.textSecondary}`}
+                      className={`mt-1 line-clamp-2 text-xs leading-[1.5] tabular-nums ${uiSurfaces.textSecondary}`}
                     >
                       {offer.benefitLine}
                     </p>

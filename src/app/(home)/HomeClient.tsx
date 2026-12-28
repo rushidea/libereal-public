@@ -29,7 +29,11 @@ type SortOption = 'relevance' | 'price-low' | 'price-high' | 'name';
 const homeProductGridClass = 'grid grid-cols-1 gap-3 min-[740px]:grid-cols-2 min-[900px]:grid-cols-3 lg:grid-cols-5 sm:gap-5';
 
 
-export default function HomeClient() {
+export default function HomeClient({
+  initialNowMs,
+}: {
+  initialNowMs?: number;
+} = {}) {
   const [showQuickOrder, setShowQuickOrder] = useState(false);
   const [results, setResults] = useState<Product[]>([]);
   const [hasSearched, setHasSearched] = useState(false);
@@ -77,9 +81,9 @@ export default function HomeClient() {
         <p className="sr-only">{SITE_HOME_DESCRIPTION}</p>
         {!hasSearched ? (
         <>
-          <HomeCampaignHero />
+          <HomeCampaignHero initialNowMs={initialNowMs} />
 
-          <HomeFeaturedPromotions />
+          <HomeFeaturedPromotions initialNowMs={initialNowMs} />
 
           <ApplicationScenes />
 

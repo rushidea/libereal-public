@@ -14,12 +14,14 @@ import { uiSurfaces } from '@/lib/ui-surfaces';
 type HomeCampaignHeroProps = {
   schedule?: HomeHeroScheduleConfig;
   now?: Date | string | number;
+  initialNowMs?: number;
   previewId?: string | null;
 };
 
 export default function HomeCampaignHero({
   schedule = HOME_HERO_SCHEDULE,
   now,
+  initialNowMs,
   previewId,
 }: HomeCampaignHeroProps = {}) {
   const [clientClock, setClientClock] = useState<{
@@ -46,7 +48,7 @@ export default function HomeCampaignHero({
   }, [now]);
 
   const hero = resolveActiveHomeHero(schedule, {
-    now: now ?? clientClock.nowMs ?? undefined,
+    now: now ?? clientClock.nowMs ?? initialNowMs,
     previewId: previewId ?? clientClock.urlPreviewId,
   });
 
@@ -112,7 +114,7 @@ export default function HomeCampaignHero({
               </p>
 
               {hero.keywords.length > 0 ? (
-                <div className="mt-3.5 sm:hidden lg:mt-4 lg:block">
+                <div className="mt-3.5 sm:hidden xl:mt-4 xl:block">
                   <ul
                     className="flex flex-wrap gap-1.5"
                     aria-label="当期高频实验选型"
@@ -121,7 +123,7 @@ export default function HomeCampaignHero({
                       <li key={keyword.href + keyword.label}>
                         <Link
                           href={keyword.href}
-                          className={`inline-flex min-h-11 items-center px-3 py-1.5 text-xs lg:min-h-8 lg:py-1 ${uiSurfaces.ghostPill} ${uiSurfaces.focusRing}`}
+                          className={`inline-flex min-h-11 items-center px-3! py-1.5! text-xs! xl:min-h-8! xl:px-3! xl:py-1! ${uiSurfaces.ghostPill} ${uiSurfaces.focusRing}`}
                         >
                           {keyword.label}
                         </Link>
@@ -131,10 +133,10 @@ export default function HomeCampaignHero({
                 </div>
               ) : null}
 
-              <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2 sm:mt-2 md:mt-3 lg:mt-5">
+              <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2 sm:mt-2 sm:gap-x-2.5 md:mt-3 md:gap-x-4 lg:mt-5">
                 <Link
                   href={hero.href}
-                  className={`relative inline-flex min-h-11 items-center gap-1.5 rounded-brand px-4 py-2.5 text-xs font-medium transition active:translate-y-px sm:min-h-0 sm:px-3 sm:py-1.5 sm:after:absolute sm:after:-inset-y-2.5 sm:after:inset-x-0 md:px-3.5 md:py-2 lg:min-h-10 lg:px-4 lg:py-2 lg:after:hidden xl:min-h-11 xl:py-2.5 ${uiSurfaces.buttonPrimary} ${uiSurfaces.focusRing}`}
+                  className={`relative inline-flex min-h-11 items-center gap-1.5 rounded-brand px-4! py-2.5! text-xs! font-medium transition active:translate-y-px sm:min-h-8! sm:px-3! sm:py-1! sm:text-xs! sm:after:absolute sm:after:-inset-y-2 sm:after:inset-x-0 md:min-h-9! md:px-3.5! md:py-1.5! lg:min-h-10! lg:px-4! lg:py-2! lg:text-[13px]! lg:after:hidden xl:min-h-11! xl:py-2.5! ${uiSurfaces.buttonPrimary} ${uiSurfaces.focusRing}`}
                 >
                   {hero.cta}
                   <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
@@ -143,7 +145,7 @@ export default function HomeCampaignHero({
                 {secondaryAction ? (
                   <Link
                     href={secondaryAction.href}
-                    className={`relative inline-flex min-h-11 items-center gap-1 text-xs font-medium sm:min-h-0 sm:py-1 sm:text-[11px] sm:after:absolute sm:after:-inset-y-2.5 sm:after:inset-x-0 md:text-xs lg:min-h-10 lg:py-2 lg:after:hidden ${uiSurfaces.textInteractive} ${uiSurfaces.textInteractiveHover} ${uiSurfaces.focusRing}`}
+                    className={`relative inline-flex min-h-11 items-center gap-1 text-xs font-medium sm:hidden md:inline-flex md:min-h-9 md:py-1.5 lg:min-h-10 lg:py-2 ${uiSurfaces.textInteractive} ${uiSurfaces.textInteractiveHover} ${uiSurfaces.focusRing}`}
                   >
                     {secondaryAction.label}
                     <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
@@ -158,7 +160,7 @@ export default function HomeCampaignHero({
                 src={hero.image}
                 alt={hero.alt}
                 fill
-                priority
+                preload
                 sizes="(max-width: 639px) 100vw, 60vw"
                 className={`${mediaObjectFit} ${mediaObjectPos} ${
                   hero.darkImage
@@ -172,7 +174,7 @@ export default function HomeCampaignHero({
                   src={hero.darkImage}
                   alt={hero.alt}
                   fill
-                  priority
+                  loading="eager"
                   sizes="(max-width: 639px) 100vw, 60vw"
                   className={`${mediaObjectFit} ${mediaObjectPos} ${uiSurfaces.lightDualNight}`}
                 />
