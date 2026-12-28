@@ -16,10 +16,17 @@ import ProductImage from '@/components/ProductImage';
 import { CheckCircle, Plus, Package } from 'lucide-react';
 import type { Product } from '@/types/Product';
 import Breadcrumb from '@/components/Breadcrumb';
-import LegalConsentModal from '@/components/legal/LegalConsentModal';
+import LegalConsentModal, { type OrderSubmitPreview } from '@/components/legal/LegalConsentModal';
 import { getEffectiveProductPrice, isPricedProduct } from '@/lib/product-pricing';
 import { isThirdPartyPaymentMethod, normalizeOrderPaymentMethod, ORDER_PAYMENT_METHODS } from '@/data/payment-methods';
-import { CORPORATE_INVOICE_REMINDER, validateCorporateInvoiceInput } from '@/lib/order-invoice';
+import {
+  isFullyPaidByBluePointsOrder,
+  normalizeInvoiceTaxId,
+  normalizeInvoiceTitle,
+  requiresOrderInvoice,
+  validateCorporateInvoiceInput,
+} from '@/lib/order-invoice';
+import InvoiceProfileSelector from '@/components/checkout/InvoiceProfileSelector';
 import PricingBreakdown from '@/components/order/PricingBreakdown';
 import OrganizationContextSelect from '@/components/account/OrganizationContextSelect';
 import { KeyValueList, LoadingButton, Modal, StepIndicator } from '@/components/ui';
@@ -534,6 +541,16 @@ export default function OrderCheckoutPage() {
   const totalBeforePointsCents = pricingPreview
     ? Math.max(0, Math.round((pricingPreview.totalBeforePoints ?? pricingPreview.subtotal) * 100))
     : fallbackBeforePointsCents;
+  const isFullyPaidByBluePoints = isFullyPaidByBluePointsOrder({
+    cashWalletCentsUsed: isDualWalletMode
+      ? (pricingPreview?.dualWallet?.totals.cashWalletCentsUsed ?? parsedCashWalletCents)
+      : 0,
+    totalYuan: pricingConfirmed ? total : null,
+  });
+  const needsOrderInvoice = requiresOrderInvoice({
+    paymentMethod,
+    fullyPaidByBluePoints: isFullyPaidByBluePoints,
+  });
 
   const handleWalletSourceChange = (nextSource: DualWalletSource) => {
     if (nextSource === walletSource) return;
@@ -620,6 +637,13 @@ export default function OrderCheckoutPage() {
       setError('请选择或添加收货地址');
       return;
     }
+    const addrCandidate = showNewAddress
+      ? newAddress
+      : addresses.find((a) => a.id === selectedAddressId);
+    if (!addrCandidate || !addrCandidate.name || !addrCandidate.phone || !addrCandidate.address) {
+      setError('请填写收货人、手机和收货地址');
+      return;
+    }
     if (!paymentMethod) {
       setError('请选择付款方式');
       return;
@@ -629,6 +653,7 @@ export default function OrderCheckoutPage() {
       invoiceTitle,
       invoiceTaxId,
       required: true,
+      fullyPaidByBluePoints: isFullyPaidByBluePoints,
     });
     if (!invoiceCheck.ok) {
       setInvoiceFieldErrors({ [invoiceCheck.field]: invoiceCheck.error });
@@ -638,18 +663,13 @@ export default function OrderCheckoutPage() {
       return;
     }
     setInvoiceFieldErrors({});
+    setError('');
 
     const hasSpot = spotItems.length > 0;
     const hasInquiry = inquiryItems.length > 0;
 
-    if (hasSpot && hasInquiry) {
-      setPendingCheckoutAction('mixed');
-      setShowLegalModal(true);
-      return;
-    }
-
     if (hasSpot) {
-      setPendingCheckoutAction('spot');
+      setPendingCheckoutAction(hasInquiry ? 'mixed' : 'spot');
       setShowLegalModal(true);
       return;
     } else if (hasInquiry) {
@@ -658,12 +678,7 @@ export default function OrderCheckoutPage() {
   };
 
   const handleLegalConfirm = async (acceptedLegalIds: string[]) => {
-    if (pendingCheckoutAction === 'mixed') {
-      setCheckoutAcceptedLegalIds(acceptedLegalIds);
-      setShowLegalModal(false);
-      setShowInquiryModal(true);
-      return;
-    }
+    setCheckoutAcceptedLegalIds(acceptedLegalIds);
     setShowLegalModal(false);
     await createSpotOrder(acceptedLegalIds);
   };
@@ -689,6 +704,7 @@ export default function OrderCheckoutPage() {
       invoiceTitle,
       invoiceTaxId,
       required: true,
+      fullyPaidByBluePoints: isFullyPaidByBluePoints,
     });
     if (!invoiceCheck.ok) {
       setInvoiceFieldErrors({ [invoiceCheck.field]: invoiceCheck.error });
@@ -1100,68 +1116,36 @@ export default function OrderCheckoutPage() {
                 </div>
               )}
 
-              {normalizeOrderPaymentMethod(paymentMethod) === 'bank_transfer' && (
-                <div className="mt-4 space-y-3 border-t border-[var(--brand-color-hairline)] pt-4">
-                  <div className="rounded-[var(--brand-border-radius)] border border-[var(--brand-color-warning-border)] bg-[var(--brand-color-warning-bg)] p-3">
-                    <p className="text-[length:var(--type-meta)] leading-5 text-[var(--brand-color-warning-text)]">
-                      {CORPORATE_INVOICE_REMINDER}
-                    </p>
-                  </div>
-                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                    <label htmlFor="checkout-invoice-title" className="block space-y-1.5">
-                      <span className="block text-[length:var(--type-meta)] font-medium text-[var(--brand-color-text)]">
-                        发票抬头 <span className="text-[var(--brand-color-error-text)]">*</span>
-                      </span>
-                      <input
-                        id="checkout-invoice-title"
-                        ref={invoiceTitleRef}
-                        type="text"
-                        value={invoiceTitle}
-                        onChange={(event) => {
-                          setInvoiceTitle(event.target.value);
-                          if (invoiceFieldErrors.invoiceTitle) {
-                            setInvoiceFieldErrors((prev) => ({ ...prev, invoiceTitle: undefined }));
-                          }
-                        }}
-                        placeholder="请填写完整的单位、学校或公司全称"
-                        aria-invalid={Boolean(invoiceFieldErrors.invoiceTitle)}
-                        className={`min-h-[44px] w-full px-3 text-[length:var(--type-body)] ${uiSurfaces.input}`}
-                      />
-                      {invoiceFieldErrors.invoiceTitle && (
-                        <span className="block text-[length:var(--type-meta)] text-[var(--brand-color-error-text)]" role="alert">
-                          {invoiceFieldErrors.invoiceTitle}
-                        </span>
-                      )}
-                    </label>
-                    <label htmlFor="checkout-invoice-tax-id" className="block space-y-1.5">
-                      <span className="block text-[length:var(--type-meta)] font-medium text-[var(--brand-color-text)]">
-                        统一社会信用代码（税号） <span className="text-[var(--brand-color-error-text)]">*</span>
-                      </span>
-                      <input
-                        id="checkout-invoice-tax-id"
-                        ref={invoiceTaxIdRef}
-                        type="text"
-                        value={invoiceTaxId}
-                        onChange={(event) => {
-                          setInvoiceTaxId(event.target.value);
-                          if (invoiceFieldErrors.invoiceTaxId) {
-                            setInvoiceFieldErrors((prev) => ({ ...prev, invoiceTaxId: undefined }));
-                          }
-                        }}
-                        placeholder="例如：91320114339293690A"
-                        aria-invalid={Boolean(invoiceFieldErrors.invoiceTaxId)}
-                        className={`min-h-[44px] w-full px-3 font-mono text-[length:var(--type-body)] uppercase tabular-nums ${uiSurfaces.input}`}
-                      />
-                      <span className="block text-[length:var(--type-card-meta)] text-[var(--brand-color-text-tertiary)]">
-                        请填写 18 位统一社会信用代码（纳税人识别号 / 税号）
-                      </span>
-                      {invoiceFieldErrors.invoiceTaxId && (
-                        <span className="block text-[length:var(--type-meta)] text-[var(--brand-color-error-text)]" role="alert">
-                          {invoiceFieldErrors.invoiceTaxId}
-                        </span>
-                      )}
-                    </label>
-                  </div>
+              {needsOrderInvoice && (
+                <div className="mt-4 border-t border-[var(--brand-color-hairline)] pt-4">
+                  <InvoiceProfileSelector
+                    invoiceTitle={invoiceTitle}
+                    invoiceTaxId={invoiceTaxId}
+                    onInvoiceTitleChange={(value) => {
+                      setInvoiceTitle(value);
+                      if (invoiceFieldErrors.invoiceTitle) {
+                        setInvoiceFieldErrors((prev) => ({ ...prev, invoiceTitle: undefined }));
+                      }
+                    }}
+                    onInvoiceTaxIdChange={(value) => {
+                      setInvoiceTaxId(value);
+                      if (invoiceFieldErrors.invoiceTaxId) {
+                        setInvoiceFieldErrors((prev) => ({ ...prev, invoiceTaxId: undefined }));
+                      }
+                    }}
+                    fieldErrors={invoiceFieldErrors}
+                    requireInvoice
+                    titleInputId="checkout-invoice-title"
+                    taxIdInputId="checkout-invoice-tax-id"
+                    titleInputRef={invoiceTitleRef}
+                    taxIdInputRef={invoiceTaxIdRef}
+                  />
+                </div>
+              )}
+
+              {Boolean(normalizeOrderPaymentMethod(paymentMethod)) && isFullyPaidByBluePoints && (
+                <div className="mt-4 rounded-[var(--brand-border-radius)] border border-[var(--brand-color-hairline)] bg-[var(--brand-color-bg-subtle)] p-3 text-[length:var(--type-meta)] tabular-nums text-[var(--brand-color-text-secondary)]">
+                  本单由蓝色积分全额抵扣（应付 ¥0.00），无需填写发票抬头。
                 </div>
               )}
             </section>
@@ -1703,6 +1687,56 @@ export default function OrderCheckoutPage() {
         }}
         onConfirm={handleLegalConfirm}
         submitting={submitting}
+        orderPreview={(() => {
+          const previewAddr = showNewAddress
+            ? newAddress
+            : addresses.find((a) => a.id === selectedAddressId) ?? null;
+          const preview: OrderSubmitPreview = {
+            paymentMethod,
+            fullyPaidByBluePoints: isFullyPaidByBluePoints,
+            invoiceTitle: isFullyPaidByBluePoints ? null : normalizeInvoiceTitle(invoiceTitle),
+            invoiceTaxId: isFullyPaidByBluePoints ? null : normalizeInvoiceTaxId(invoiceTaxId),
+            recipient: previewAddr && previewAddr.name && previewAddr.address
+              ? {
+                  name: previewAddr.name,
+                  phone: previewAddr.phone,
+                  address: previewAddr.address,
+                  institution: previewAddr.institution || null,
+                }
+              : null,
+            lines: spotItems.map((item, idx) => {
+              const previewItem = pricingPreview?.items[idx];
+              const fallbackUnit = getEffectiveProductPrice(item.product);
+              const finalLineTotal = previewItem?.finalLineTotal ?? fallbackUnit * item.quantity;
+              const unitPrice = previewItem?.finalUnitPrice ?? finalLineTotal / item.quantity;
+              return {
+                key: `${getCartItemKey(item)}:${item.addon ? 'addon' : 'regular'}`,
+                name: item.product.name,
+                brand: item.product.brand,
+                catalogNumber: item.product.catalogNumber,
+                spec: item.product.spec || null,
+                quantity: item.quantity,
+                unitPrice,
+                finalLineTotal,
+                isAddon: Boolean(item.addon),
+              };
+            }),
+            inquiryLines: pendingCheckoutAction === 'mixed' ? inquiryItems : [],
+            summary: {
+              subtotal: spotSubtotal,
+              promoDiscount,
+              couponLabel: pricingPreview?.coupon?.label ?? null,
+              couponAmount: pricingPreview?.coupon?.amount ?? 0,
+              shippingEnabled: Boolean(shippingInfo?.enabled),
+              shippingFee,
+              platformFee,
+              transferFee,
+              pointsDiscount,
+              total,
+            },
+          };
+          return preview;
+        })()}
       />
     </div>
   );

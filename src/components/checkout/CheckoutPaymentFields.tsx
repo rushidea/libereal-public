@@ -6,7 +6,8 @@ import { useEffect, useState } from 'react';
 import Image from 'next/image';
 import { Coins, CreditCard } from 'lucide-react';
 import { isThirdPartyPaymentMethod, normalizeOrderPaymentMethod, ORDER_PAYMENT_METHODS } from '@/data/payment-methods';
-import { CORPORATE_INVOICE_REMINDER } from '@/lib/order-invoice';
+import { requiresOrderInvoice } from '@/lib/order-invoice';
+import InvoiceProfileSelector from '@/components/checkout/InvoiceProfileSelector';
 import { InputAffix } from '@/components/ui';
 import { formatBluePointsFromCents, parseBluePointsToCents } from '@/lib/points';
 import type { DualWalletSource } from '@/lib/points-tier-engine';
@@ -95,6 +96,7 @@ export function CheckoutPaymentFields({
   onInvoiceTaxIdChange,
   invoiceError,
   requireCorporateInvoice = true,
+  fullyPaidByBluePoints = false,
   compact = false,
   showPointsSection = true,
   showPaymentSection = true,
@@ -116,6 +118,7 @@ export function CheckoutPaymentFields({
   onInvoiceTaxIdChange?: (value: string) => void;
   invoiceError?: string;
   requireCorporateInvoice?: boolean;
+  fullyPaidByBluePoints?: boolean;
   compact?: boolean;
   /** 管理员代客接受报价时关闭。客户结算默认展示。 */
   showPointsSection?: boolean;
@@ -367,48 +370,24 @@ export function CheckoutPaymentFields({
             </p>
           </div>
         )}
-        {normalizeOrderPaymentMethod(paymentMethod) === 'bank_transfer' && onInvoiceTitleChange && onInvoiceTaxIdChange && (
-          <div className="mt-4 space-y-3 rounded-brand-lg border border-[var(--brand-color-border)] bg-[var(--surface-panel-muted)] p-4">
-            <div className="rounded-lg border border-[var(--brand-color-warning-border)] bg-[var(--brand-color-warning-bg)] p-3">
-              <p className="text-[length:var(--type-meta)] leading-5 text-[var(--brand-color-warning-text)]">
-                {CORPORATE_INVOICE_REMINDER}
-              </p>
-            </div>
-            <div className="grid gap-3 sm:grid-cols-2">
-              <label className="grid gap-1 text-[length:var(--type-meta)] text-[var(--brand-color-text-secondary)]">
-                <span>
-                  发票抬头
-                  {requireCorporateInvoice && <span className="ml-0.5 text-[var(--brand-color-error-text)]">*</span>}
-                </span>
-                <input
-                  type="text"
-                  value={invoiceTitle ?? ''}
-                  onChange={(event) => onInvoiceTitleChange(event.target.value)}
-                  placeholder="请填写完整的单位、学校或公司全称"
-                  aria-label="发票抬头"
-                  className={`min-h-11 w-full px-3 text-[length:var(--type-body)] ${uiSurfaces.input}`}
-                />
-              </label>
-              <label className="grid gap-1 text-[length:var(--type-meta)] text-[var(--brand-color-text-secondary)]">
-                <span>
-                  统一社会信用代码（税号）
-                  {requireCorporateInvoice && <span className="ml-0.5 text-[var(--brand-color-error-text)]">*</span>}
-                </span>
-                <input
-                  type="text"
-                  value={invoiceTaxId ?? ''}
-                  onChange={(event) => onInvoiceTaxIdChange(event.target.value)}
-                  placeholder="18 位统一社会信用代码（税号）"
-                  aria-label="统一社会信用代码（税号）"
-                  className={`min-h-11 w-full px-3 font-mono text-[length:var(--type-body)] uppercase ${uiSurfaces.input}`}
-                />
-              </label>
-            </div>
-            {invoiceError && (
-              <p className="text-[length:var(--type-meta)] text-[var(--brand-color-error-text)]" role="alert">
-                {invoiceError}
-              </p>
-            )}
+        {requiresOrderInvoice({ paymentMethod, fullyPaidByBluePoints }) && onInvoiceTitleChange && onInvoiceTaxIdChange && (
+          <div className="mt-4 rounded-brand-lg border border-[var(--brand-color-border)] bg-[var(--surface-panel-muted)] p-4">
+            <InvoiceProfileSelector
+              invoiceTitle={invoiceTitle ?? ''}
+              invoiceTaxId={invoiceTaxId ?? ''}
+              onInvoiceTitleChange={onInvoiceTitleChange}
+              onInvoiceTaxIdChange={onInvoiceTaxIdChange}
+              invoiceError={invoiceError}
+              requireInvoice={requireCorporateInvoice}
+              enableSavedProfiles={requireCorporateInvoice}
+              titleInputId="quote-checkout-invoice-title"
+              taxIdInputId="quote-checkout-invoice-tax-id"
+            />
+          </div>
+        )}
+        {Boolean(normalizeOrderPaymentMethod(paymentMethod)) && fullyPaidByBluePoints && (
+          <div className="mt-4 rounded-brand border border-[var(--brand-color-border)] bg-[var(--surface-panel-muted)] p-3 text-[length:var(--type-meta)] tabular-nums text-[var(--brand-color-text-secondary)]">
+            本单由蓝色积分全额抵扣（应付 ¥0.00），无需填写发票抬头。
           </div>
         )}
       </div>}

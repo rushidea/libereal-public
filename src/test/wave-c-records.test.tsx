@@ -39,8 +39,25 @@ vi.mock('@/components/account/InquiryFeedbackSection', () => ({
 }));
 vi.mock('@/components/checkout/CheckoutPaymentFields', () => ({
   useCheckoutPointsBalance: () => null,
-  CheckoutPaymentFields: ({ onPaymentMethodChange }: { onPaymentMethodChange: (method: string) => void }) => (
-    <button type="button" onClick={() => onPaymentMethodChange('alipay')}>选择支付宝</button>
+  CheckoutPaymentFields: ({
+    onPaymentMethodChange,
+    onInvoiceTitleChange,
+    onInvoiceTaxIdChange,
+  }: {
+    onPaymentMethodChange: (method: string) => void;
+    onInvoiceTitleChange?: (value: string) => void;
+    onInvoiceTaxIdChange?: (value: string) => void;
+  }) => (
+    <button
+      type="button"
+      onClick={() => {
+        onPaymentMethodChange('alipay');
+        onInvoiceTitleChange?.('合成核对机构');
+        onInvoiceTaxIdChange?.('91110000000000001X');
+      }}
+    >
+      选择支付宝
+    </button>
   ),
 }));
 

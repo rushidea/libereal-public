@@ -17,7 +17,11 @@ import { isOrderIdUniqueConflict, ORDER_NUMBER_BUSY_ERROR, withAllocatedOrderNum
 import { calculateCheckoutSettlementAdjustments } from '@/lib/checkout-fees';
 import { loadShippingItemsMetadata } from '@/lib/checkout-shipping-loader';
 import { isPostDeliveryPaymentMethod, isThirdPartyPaymentMethod, normalizeOrderPaymentMethod } from '@/data/payment-methods';
-import { validateCorporateInvoiceInput } from '@/lib/order-invoice';
+import {
+  isFullyPaidByBluePointsOrder,
+  saveUserInvoiceProfileIfPresent,
+  validateCorporateInvoiceInput,
+} from '@/lib/order-invoice';
 import { getAlipayPaymentSummary } from '@/data/alipay-payment';
 import { calculateOrderAmounts, initialOrderStatus } from '@/lib/order-domain';
 import { orderAutoCloseAt } from '@/lib/order-auto-close';
@@ -437,11 +441,14 @@ async function post(req: NextRequest, dependencies: UnifiedOrderDependencies) {
     }
     if (promotionPreference && !dependencies.ready) throw new Error('PROMOTION_UNIFIED_RUNTIME_REQUIRED');
 
-    const invoiceCheck = validateCorporateInvoiceInput({
+    const mightBeFullyBluePoints =
+      dualIntent.mode === 'dual_wallet' && dualIntent.requestedCashWalletCents > 0;
+    let invoiceCheck = validateCorporateInvoiceInput({
       paymentMethod: normalizedPaymentMethod,
       invoiceTitle: typedBody.invoiceTitle,
       invoiceTaxId: typedBody.invoiceTaxId,
-      required: true,
+      required: !mightBeFullyBluePoints,
+      fullyPaidByBluePoints: false,
     });
     if (!invoiceCheck.ok) {
       return NextResponse.json(
@@ -775,6 +782,24 @@ async function post(req: NextRequest, dependencies: UnifiedOrderDependencies) {
       adjustments,
     );
 
+    const isFullyPaidByBluePoints = isFullyPaidByBluePointsOrder({
+      cashWalletCentsUsed: dualPreview?.allocation.totals.cashWalletCentsUsed,
+      totalYuan: amounts.total,
+    });
+    invoiceCheck = validateCorporateInvoiceInput({
+      paymentMethod: normalizedPaymentMethod,
+      invoiceTitle: typedBody.invoiceTitle,
+      invoiceTaxId: typedBody.invoiceTaxId,
+      required: true,
+      fullyPaidByBluePoints: isFullyPaidByBluePoints,
+    });
+    if (!invoiceCheck.ok) {
+      return NextResponse.json(
+        { error: invoiceCheck.error, field: invoiceCheck.field, code: 'CORPORATE_INVOICE_REQUIRED' },
+        { status: 400 },
+      );
+    }
+
     if (checkoutRevision) {
       const currentRevision = buildCheckoutRevision({
         items: verifiedItems,
@@ -1062,6 +1087,14 @@ async function post(req: NextRequest, dependencies: UnifiedOrderDependencies) {
         }
       }
       throw error;
+    }
+
+    if (invoiceCheck.invoiceTitle && invoiceCheck.invoiceTaxId) {
+      await saveUserInvoiceProfileIfPresent(prisma, {
+        userId: session.user!.id as string,
+        invoiceTitle: invoiceCheck.invoiceTitle,
+        invoiceTaxId: invoiceCheck.invoiceTaxId,
+      });
     }
 
     await prisma.notification.create({

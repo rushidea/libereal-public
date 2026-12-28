@@ -13,7 +13,11 @@ import { ORDER_NUMBER_BUSY_ERROR } from '@/data/order-number';
 import { inquiryQuoteAcceptBlock } from '@/lib/inquiry-status';
 import { verifiedEmailMatches } from '@/lib/verified-email-access';
 import { normalizeOrderPaymentMethod } from '@/data/payment-methods';
-import { validateCorporateInvoiceInput } from '@/lib/order-invoice';
+import {
+  isFullyPaidByBluePointsOrder,
+  saveUserInvoiceProfileIfPresent,
+  validateCorporateInvoiceInput,
+} from '@/lib/order-invoice';
 import { adminActingPointsError } from '@/lib/admin-acting-points';
 import { checkoutSettlementAdjustments, type CheckoutAdjustment } from '@/lib/checkout-payment';
 import { loadShippingItemsMetadata } from '@/lib/checkout-shipping-loader';
@@ -422,11 +426,16 @@ export async function POST(
       }
 
       const orderPaymentMethod = dualPreview ? normalizedPayment : (settled?.paymentMethod ?? inquiry.paymentMethod);
+      const isFullyPaidByBluePoints = isFullyPaidByBluePointsOrder({
+        cashWalletCentsUsed: dualPreview?.allocation.totals.cashWalletCentsUsed,
+        totalYuan: dualPreview?.amounts.total,
+      });
       const invoiceCheck = validateCorporateInvoiceInput({
         paymentMethod: orderPaymentMethod,
         invoiceTitle,
         invoiceTaxId,
         required: !isAdmin,
+        fullyPaidByBluePoints: isFullyPaidByBluePoints,
       });
       if (!invoiceCheck.ok) {
         return NextResponse.json(
@@ -733,6 +742,14 @@ export async function POST(
         });
       } catch (notifyErr) {
         console.error('[confirm-items notification error]', notifyErr);
+      }
+
+      if (!isAdmin && invoiceCheck.invoiceTitle && invoiceCheck.invoiceTaxId && pointsUserId) {
+        await saveUserInvoiceProfileIfPresent(prisma, {
+          userId: pointsUserId,
+          invoiceTitle: invoiceCheck.invoiceTitle,
+          invoiceTaxId: invoiceCheck.invoiceTaxId,
+        });
       }
 
       const order = await prisma.order.findUnique({

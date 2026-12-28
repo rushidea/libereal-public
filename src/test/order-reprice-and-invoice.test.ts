@@ -113,7 +113,7 @@ describe('Order dual-wallet repricing & corporate invoice contract', () => {
     });
   });
 
-  it('requires invoiceTitle and invoiceTaxId on bank_transfer checkout, ignores them on alipay, and allows admin edits', async () => {
+  it('requires invoiceTitle and invoiceTaxId across bank_transfer, third-party platforms, and alipay, exempts 100% Blue Points orders, and allows admin edits', async () => {
     asUser(buyer);
 
     const missingTitle = await ordersPOST(
@@ -126,6 +126,19 @@ describe('Order dual-wallet repricing & corporate invoice contract', () => {
     );
     expect(missingTitle.status).toBe(400);
     expect(await missingTitle.json()).toMatchObject({
+      code: 'CORPORATE_INVOICE_REQUIRED',
+      field: 'invoiceTitle',
+    });
+
+    const rjmartMissingTitle = await ordersPOST(
+      req('http://localhost:3000/api/orders', {
+        items: [{ productId: 'prod-ri-1', quantity: 1 }],
+        paymentMethod: 'rjmart',
+        acceptedLegalIds: [],
+      }),
+    );
+    expect(rjmartMissingTitle.status).toBe(400);
+    expect(await rjmartMissingTitle.json()).toMatchObject({
       code: 'CORPORATE_INVOICE_REQUIRED',
       field: 'invoiceTitle',
     });
@@ -150,7 +163,7 @@ describe('Order dual-wallet repricing & corporate invoice contract', () => {
         items: [{ productId: 'prod-ri-1', quantity: 1 }],
         paymentMethod: 'bank_transfer',
         invoiceTitle: ' 合成测试大学 ',
-        invoiceTaxId: ' 91320114339293690a ',
+        invoiceTaxId: ' 91000000000000001a ',
         acceptedLegalIds: [],
       }),
     );
@@ -158,13 +171,27 @@ describe('Order dual-wallet repricing & corporate invoice contract', () => {
     const { orderId: bankOrderId } = await bankOk.json();
     const bankOrder = await prisma.order.findUniqueOrThrow({ where: { id: bankOrderId } });
     expect(bankOrder.invoiceTitle).toBe('合成测试大学');
-    expect(bankOrder.invoiceTaxId).toBe('91320114339293690A');
+    expect(bankOrder.invoiceTaxId).toBe('91000000000000001A');
+
+    // Alipay with payable > 0 also requires corporate invoice fields
+    const alipayMissing = await ordersPOST(
+      req('http://localhost:3000/api/orders', {
+        items: [{ productId: 'prod-ri-1', quantity: 1 }],
+        paymentMethod: 'alipay',
+        acceptedLegalIds: [],
+      }),
+    );
+    expect(alipayMissing.status).toBe(400);
+    expect(await alipayMissing.json()).toMatchObject({
+      code: 'CORPORATE_INVOICE_REQUIRED',
+      field: 'invoiceTitle',
+    });
 
     const alipayOk = await ordersPOST(
       req('http://localhost:3000/api/orders', {
         items: [{ productId: 'prod-ri-1', quantity: 1 }],
         paymentMethod: 'alipay',
-        invoiceTitle: '不应保留的抬头',
+        invoiceTitle: '合成医科大学',
         invoiceTaxId: '91110000000000001X',
         acceptedLegalIds: [],
       }),
@@ -172,19 +199,49 @@ describe('Order dual-wallet repricing & corporate invoice contract', () => {
     expect(alipayOk.status).toBe(200);
     const { orderId: alipayOrderId } = await alipayOk.json();
     const alipayOrder = await prisma.order.findUniqueOrThrow({ where: { id: alipayOrderId } });
-    expect(alipayOrder.invoiceTitle).toBeNull();
-    expect(alipayOrder.invoiceTaxId).toBeNull();
+    expect(alipayOrder.invoiceTitle).toBe('合成医科大学');
+    expect(alipayOrder.invoiceTaxId).toBe('91110000000000001X');
 
-    // Admin can update corporate invoice info on bank_transfer, but not on alipay
+    // 100% Blue Points order is exempt from invoice fields and stores null
+    await prisma.user.update({ where: { id: buyer.id }, data: { cashWalletCents: 150000 } });
+    const fullBlueOk = await ordersPOST(
+      req('http://localhost:3000/api/orders', {
+        items: [{ productId: 'prod-ri-1', quantity: 1 }],
+        paymentMethod: 'alipay',
+        pointsMode: 'dual_wallet',
+        requestedRebatePoints: 0,
+        requestedCashWalletCents: 100000,
+        invoiceTitle: '不应写入全额蓝分单的抬头',
+        invoiceTaxId: '91110000000000001X',
+        acceptedLegalIds: [],
+      }),
+    );
+    expect(fullBlueOk.status).toBe(200);
+    const { orderId: fullBlueOrderId } = await fullBlueOk.json();
+    const fullBlueOrder = await prisma.order.findUniqueOrThrow({ where: { id: fullBlueOrderId } });
+    expect(fullBlueOrder.total).toBe(0);
+    expect(fullBlueOrder.invoiceTitle).toBeNull();
+    expect(fullBlueOrder.invoiceTaxId).toBeNull();
+
+    // Admin can update corporate invoice info on non-zero orders, but not on 100% Blue Points orders
     asUser(admin);
-    const editAlipayInvoice = await orderPATCH(
-      req(`http://localhost:3000/api/orders/${alipayOrderId}`, {
+    const editFullBlueInvoice = await orderPATCH(
+      req(`http://localhost:3000/api/orders/${fullBlueOrderId}`, {
         invoiceTitle: '合成大学',
         invoiceTaxId: '91110000000000001X',
       }, 'PATCH'),
+      { params: Promise.resolve({ id: fullBlueOrderId }) },
+    );
+    expect(editFullBlueInvoice.status).toBe(400);
+
+    const editAlipayInvoice = await orderPATCH(
+      req(`http://localhost:3000/api/orders/${alipayOrderId}`, {
+        invoiceTitle: '合成大学附属医院',
+        invoiceTaxId: '91110000000000003Z',
+      }, 'PATCH'),
       { params: Promise.resolve({ id: alipayOrderId }) },
     );
-    expect(editAlipayInvoice.status).toBe(400);
+    expect(editAlipayInvoice.status).toBe(200);
 
     const editBankInvoice = await orderPATCH(
       req(`http://localhost:3000/api/orders/${bankOrderId}`, {

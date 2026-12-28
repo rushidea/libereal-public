@@ -97,6 +97,8 @@ describe('POST /api/orders/[id]/confirm-items customer points', () => {
         acceptanceAttemptId: 'customer-accept-points',
         acceptedLegalIds: ['site-sales-terms', 'customer-purchase'],
         paymentMethod: 'alipay',
+        invoiceTitle: '合成测试大学',
+        invoiceTaxId: '91110000000000001X',
         personalPoints: 40,
       }),
     }), { params: Promise.resolve({ id: 'i1' }) });
@@ -219,6 +221,7 @@ describe('POST /api/orders/[id]/confirm-items customer points', () => {
         itemIndices: [0], quantities: { 0: 1 }, quoteId, quoteVersion: 1,
         acceptanceAttemptId: 'historical-catalog-success',
         acceptedLegalIds: ['site-sales-terms', 'customer-purchase'], paymentMethod: 'alipay',
+        invoiceTitle: '合成测试大学', invoiceTaxId: '91110000000000001X',
       }),
     }), { params: Promise.resolve({ id: 'i1' }) });
 
@@ -245,6 +248,7 @@ describe('POST /api/orders/[id]/confirm-items customer points', () => {
         itemIndices: [0], quantities: { 0: 1 }, quoteId, quoteVersion: 1,
         acceptanceAttemptId: 'historical-catalog-empty',
         acceptedLegalIds: ['site-sales-terms', 'customer-purchase'], paymentMethod: 'alipay',
+        invoiceTitle: '合成测试大学', invoiceTaxId: '91110000000000001X',
       }),
     }), { params: Promise.resolve({ id: 'i1' }) });
 
@@ -267,6 +271,7 @@ describe('POST /api/orders/[id]/confirm-items customer points', () => {
         itemIndices: [0], quantities: { 0: 1 }, quoteId, quoteVersion: 1,
         acceptanceAttemptId: 'historical-manual-line',
         acceptedLegalIds: ['site-sales-terms', 'customer-purchase'], paymentMethod: 'alipay',
+        invoiceTitle: '合成测试大学', invoiceTaxId: '91110000000000001X',
       }),
     }), { params: Promise.resolve({ id: 'i1' }) });
 
@@ -294,6 +299,7 @@ describe('POST /api/orders/[id]/confirm-items customer points', () => {
       method: 'POST', body: JSON.stringify({
         itemIndices: [0], quantities: { 0: 1 }, quoteId, quoteVersion: 1, acceptanceAttemptId: 'check-catalog-state',
         acceptedLegalIds: ['site-sales-terms', 'customer-purchase'], paymentMethod: 'alipay',
+        invoiceTitle: '合成测试大学', invoiceTaxId: '91110000000000001X',
       }),
     }), { params: Promise.resolve({ id: 'i1' }) });
     expect(response.status).toBe(400);

@@ -13,6 +13,7 @@ import { hasEncryptedInvoiceFile } from '@/lib/invoice-storage';
 import { ORDER_APPROVAL_INCLUDE, merchantOrderApprovalPreview } from '@/lib/order-approval';
 import { jsonObject } from '@/lib/order-catalog-repricing';
 import { receivableOccupiesCredit } from '@/lib/order-finance-access';
+import { isFullyPaidByBluePointsOrder, requiresOrderInvoice } from '@/lib/order-invoice';
 import { resolveTaxInclusiveUnitCostCents } from '@/lib/points-tier-engine';
 import { pricingContentHash } from '@/lib/pricing-adjustment-approval';
 import { prisma } from '@/lib/prisma';
@@ -1448,7 +1449,13 @@ export function readBrainV2Order(id: string, page: Page) {
           action: 'order.update_invoice_profile',
           enabled: !order.archivedAt
             && !['completed', 'cancelled', 'closed'].includes(order.status)
-            && normalizeOrderPaymentMethod(order.paymentMethod) === 'bank_transfer',
+            && requiresOrderInvoice({
+              paymentMethod: order.paymentMethod,
+              fullyPaidByBluePoints: isFullyPaidByBluePointsOrder({
+                cashWalletCentsUsed: order.cashWalletCentsUsed,
+                totalYuan: order.total,
+              }),
+            }),
           expectedVersion: invoiceExpectedVersion,
         },
         {
