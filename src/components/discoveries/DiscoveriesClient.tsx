@@ -120,10 +120,17 @@ function formatJournalDisplayName(journal: DiscoveryJournal): string {
 }
 
 function JournalCover({ journal }: { journal: DiscoveryJournal }) {
-  const candidates = [journal.coverUrl, journal.coverFallbackUrl].filter((url): url is string => Boolean(url));
+  const proxyUrl = `/api/discoveries/cover/${journal.id}`;
+  const candidates = [
+    proxyUrl,
+    journal.coverUrl && journal.coverUrl !== proxyUrl ? journal.coverUrl : undefined,
+    journal.coverFallbackUrl,
+  ].filter((url): url is string => Boolean(url));
   const [attemptIndex, setAttemptIndex] = useState(0);
   const currentUrl = candidates[attemptIndex];
-  const useContain = Boolean(currentUrl) && (attemptIndex > 0 || journal.coverFit === 'contain');
+  const useContain =
+    Boolean(currentUrl) &&
+    (currentUrl === journal.coverFallbackUrl || journal.coverFit === 'contain');
 
   return (
     <a
