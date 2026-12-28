@@ -19,7 +19,15 @@ export const SUPPLIER_WRITE_PERMISSIONS = ['purchases.write', 'pricing.write'] a
 export const SUPPLIER_TYPES = ['manufacturer', 'authorized_agent', 'distributor', 'platform'] as const;
 export const SUPPLIER_STATUSES = ['active', 'inactive'] as const;
 export const SUPPLY_SCOPES = ['full', 'partial'] as const;
+export const PROCUREMENT_MODES = ['quote_outreach', 'protocol_stock_check', 'portal_self_service'] as const;
+export type ProcurementMode = (typeof PROCUREMENT_MODES)[number];
 export const COST_TAX_BASES = ['included', 'excluded'] as const;
+
+export const PROCUREMENT_MODE_LABELS: Record<ProcurementMode, string> = {
+  quote_outreach: '常规询价（QQ/邮件）',
+  protocol_stock_check: '协议核货（仅问库存与交期）',
+  portal_self_service: '官网账号直采（免询价）',
+};
 
 export const SUPPLIER_TYPE_LABELS: Record<string, string> = {
   manufacturer: '原厂',
@@ -47,6 +55,30 @@ export function isSafeHttpUrl(value: string): boolean {
   }
 }
 
+export function isSafePublicHttpsUrl(value: string): boolean {
+  try {
+    const parsed = new URL(value);
+    const host = parsed.hostname.toLowerCase();
+    return (
+      parsed.protocol === 'https:'
+      && !parsed.username
+      && !parsed.password
+      && host.includes('.')
+      && !/^(?:localhost|127\.|10\.|192\.168\.|169\.254\.|0\.|172\.(?:1[6-9]|2\d|3[01])\.)/i.test(host)
+      && !/\.(?:local|internal|localhost)$/i.test(host)
+      && !/^\[?(?:fe80|fc|fd|::1)/i.test(host)
+    );
+  } catch {
+    return false;
+  }
+}
+
+export function normalizeProcurementMode(raw: unknown): ProcurementMode {
+  return typeof raw === 'string' && (PROCUREMENT_MODES as readonly string[]).includes(raw)
+    ? (raw as ProcurementMode)
+    : 'quote_outreach';
+}
+
 const optionalText = (max: number) =>
   z.preprocess(
     (v) => (typeof v === 'string' ? v.trim() || null : v === undefined ? undefined : v === null ? null : v),
@@ -56,6 +88,11 @@ const optionalText = (max: number) =>
 const optionalHttpUrl = z.preprocess(
   (v) => (typeof v === 'string' ? v.trim() || null : v === undefined ? undefined : v === null ? null : v),
   z.string().max(1000).refine(isSafeHttpUrl, '仅允许 http:// 或 https:// 链接').nullable().optional(),
+);
+
+const optionalHttpsPublicUrl = z.preprocess(
+  (v) => (typeof v === 'string' ? v.trim() || null : v === undefined ? undefined : v === null ? null : v),
+  z.string().max(1000).refine(isSafePublicHttpsUrl, '直采商城网址仅允许不含账号密码的公网 https:// 链接').nullable().optional(),
 );
 
 const optionalDate = z.preprocess(
@@ -88,6 +125,8 @@ const agreementBaseSchema = z.object({
   priorityOrder: z.number().int().min(1).max(99).default(1),
   status: z.enum(SUPPLIER_STATUSES).default('active'),
   supplyScope: z.enum(SUPPLY_SCOPES).default('full'),
+  procurementMode: z.enum(PROCUREMENT_MODES).default('quote_outreach'),
+  portalOrderUrl: optionalHttpsPublicUrl,
   scopeNote: optionalText(500),
   regularCostDiscountRate: z.preprocess(
     (v) => (v === '' ? null : v === undefined ? undefined : v === null ? null : Number(v)),

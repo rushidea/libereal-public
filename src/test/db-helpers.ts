@@ -620,6 +620,8 @@ export function getTestDb(): Database.Database {
       priorityOrder INTEGER NOT NULL DEFAULT 1,
       status TEXT NOT NULL DEFAULT 'active',
       supplyScope TEXT NOT NULL DEFAULT 'full',
+      procurementMode TEXT NOT NULL DEFAULT 'quote_outreach',
+      portalOrderUrl TEXT,
       scopeNote TEXT,
       regularCostDiscountRate REAL,
       costTaxBasis TEXT NOT NULL DEFAULT 'included',

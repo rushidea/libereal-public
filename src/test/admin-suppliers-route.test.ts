@@ -428,4 +428,101 @@ describe('Supply Chain & Brand Agreements API + Harness V2 read', () => {
       where: { supplierId: sOem.id, brandKey: 'Thermo Fisher > Fisher BioReagents' },
     }))?.isPrimary).toBe(true);
   });
+
+  it('persists portal_self_service procurementMode and safe HTTPS portalOrderUrl, preserves them on partial PUT, and projects them into Harness supplyMeta without changing contact version', async () => {
+    const db = getTestDb();
+    db.prepare(`INSERT INTO Brand (id, name, isActive, updatedAt) VALUES ('brand-labgic', 'Biosharp', 1, datetime('now'))`).run();
+
+    const sRes = await suppliersPOST(new NextRequest('http://localhost/api/admin/suppliers', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: '兰杰柯科技', supplierType: 'manufacturer' }),
+    }));
+    expect(sRes.status).toBe(200);
+    const s = (await sRes.json()).supplier;
+
+    const ctRes = await contactPOST(
+      new NextRequest(`http://localhost/api/admin/suppliers/${s.id}/contacts`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ contactName: '商城渠道', email: 'mall@example.test', enabled: true }),
+      }),
+      { params: Promise.resolve({ id: s.id }) },
+    );
+    expect(ctRes.status).toBe(200);
+    const contact = (await ctRes.json()).contact;
+    const versionBefore = brainV2ContactVersion(contact);
+
+    // Reject http://, credentialed URL, and localhost
+    for (const badUrl of ['http://mall.labgic-ljk.com', 'https://user:pass@mall.labgic-ljk.com', 'https://127.0.0.1/mall']) {
+      const badRes = await agreementPOST(
+        new NextRequest(`http://localhost/api/admin/suppliers/${s.id}/agreements`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            brandKey: 'Biosharp',
+            isPrimary: true,
+            procurementMode: 'portal_self_service',
+            portalOrderUrl: badUrl,
+          }),
+        }),
+        { params: Promise.resolve({ id: s.id }) },
+      );
+      expect(badRes.status).toBe(400);
+    }
+
+    // purchase_operator (without pricing.write) can configure procurementMode and portalOrderUrl
+    vi.spyOn(userPerms, 'getAdminPermissions').mockResolvedValueOnce(['admin.access', 'purchases.read', 'purchases.write']);
+    const createRes = await agreementPOST(
+      new NextRequest(`http://localhost/api/admin/suppliers/${s.id}/agreements`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          brandKey: 'Biosharp',
+          isPrimary: true,
+          procurementMode: 'portal_self_service',
+          portalOrderUrl: 'https://mall.labgic-ljk.com',
+        }),
+      }),
+      { params: Promise.resolve({ id: s.id }) },
+    );
+    expect(createRes.status).toBe(200);
+    const created = (await createRes.json()).agreement;
+    expect(created.procurementMode).toBe('portal_self_service');
+    expect(created.portalOrderUrl).toBe('https://mall.labgic-ljk.com');
+
+    // Partial PUT omitting procurementMode/portalOrderUrl preserves them
+    vi.spyOn(userPerms, 'getAdminPermissions').mockResolvedValueOnce(['admin.access', 'purchases.read', 'purchases.write']);
+    const putRes = await agreementPUT(
+      new NextRequest(`http://localhost/api/admin/suppliers/${s.id}/agreements/${created.id}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          isPrimary: true,
+          leadTimeNote: '现货次日达',
+        }),
+      }),
+      { params: Promise.resolve({ id: s.id, agreementId: created.id }) },
+    );
+    expect(putRes.status).toBe(200);
+    const updated = (await putRes.json()).agreement;
+    expect(updated.procurementMode).toBe('portal_self_service');
+    expect(updated.portalOrderUrl).toBe('https://mall.labgic-ljk.com');
+    expect(updated.leadTimeNote).toBe('现货次日达');
+
+    // Harness V2 read exposes procurementMode & portalOrderUrl in supplyMeta + serialized suppliers without altering contact version
+    const readRes = await readBrainV2Suppliers({ q: '兰杰柯', page: 1, limit: 20 });
+    expect(readRes.contacts.rows[0]?.expectedVersion).toBe(versionBefore);
+    expect(readRes.contacts.rows[0]?.supplyMeta?.agreements[0]).toMatchObject({
+      brandKey: 'Biosharp',
+      isPrimary: true,
+      procurementMode: 'portal_self_service',
+      portalOrderUrl: 'https://mall.labgic-ljk.com',
+    });
+    expect(readRes.suppliers.rows[0]?.agreements[0]).toMatchObject({
+      brandKey: 'Biosharp',
+      procurementMode: 'portal_self_service',
+      portalOrderUrl: 'https://mall.labgic-ljk.com',
+    });
+  });
 });
