@@ -233,7 +233,8 @@ describe('Kuayue Express (KYE) adapter', () => {
     const order = await prisma.order.findUniqueOrThrow({ where: { id: orderId } });
     const shipment = await prisma.shipment.findUniqueOrThrow({ where: { id: shipmentId } });
     expect(order.status).toBe('shipped');
-    expect(shipment.deliveredAt).toBeNull();
+    expect(shipment.status).toBe('delivered');
+    expect(shipment.deliveredAt).not.toBeNull();
 
     const logs = await prisma.sfApiLog.findMany({ where: { carrierCode: 'KYE' } });
     expect(logs.some((l) => l.serviceCode === KYE_METHOD_PHONE_ROUTE && l.isSuccess)).toBe(true);

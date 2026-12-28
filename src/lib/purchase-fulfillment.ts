@@ -87,9 +87,10 @@ export async function purchaseFulfillmentReview(tx: Db, order: SourceOrder, acti
       delivered.push(line);
       historicalDelivered.push(line);
       supplierDispatched.push(line);
-      if (receipt?.received === target.quantity && receipt.shipment.deliveredAt && receipt.shipment.status !== 'shipped'
-        && receipt.shipment.shippedAt && receipt.shipment.deliveredAt >= receipt.shipment.shippedAt
-        && receipt.shipment.deliveredAt.getTime() <= Date.now()) {
+      const deliveredAt = receipt?.effectiveDeliveredAt ?? (receipt?.shipment.status !== 'shipped' ? receipt?.shipment.deliveredAt : null);
+      if (receipt?.received === target.quantity && deliveredAt
+        && receipt.shipment.shippedAt && deliveredAt >= receipt.shipment.shippedAt
+        && deliveredAt.getTime() <= Date.now()) {
         customerReceived.push(line);
         supplierReceived.push(line);
       }

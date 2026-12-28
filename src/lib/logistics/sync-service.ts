@@ -1,6 +1,9 @@
 import { createHash } from 'node:crypto';
 import type { Prisma } from '@prisma/client';
 import { getEphemeralStore } from '@/lib/ephemeral-store';
+import { confirmedCustomerDelivery, syncCustomerParcelDelivery } from '@/lib/fulfillment-accounting';
+import { dispatchHoldFacts } from '@/lib/fulfillment-holds';
+import { parcelInclude, parcelKeys, parcelLineBalance, parcelProgress } from '@/lib/fulfillment-records';
 import { prisma } from '@/lib/prisma';
 import {
   getSfConfig,
@@ -17,7 +20,7 @@ import {
   normalizePhoneLast4,
   normalizeWaybillNo,
 } from './carrier-registry';
-import { resolveCarrierTrackingSummary } from './status-dictionary';
+import { defaultClassifyRouteNode, resolveCarrierTrackingSummary } from './status-dictionary';
 import type {
   AdapterBatchResult,
   AdminTrackingDiagnosticView,
@@ -464,6 +467,229 @@ async function notifyCustomerOnTrackingStageChange(
   }
 }
 
+type SignedOutboundTrackingSignal = {
+  id: string;
+  orderId: string;
+  shipmentId: string | null;
+  fulfillmentParcelId: string | null;
+  direction: string;
+  carrierCode: string;
+  waybillNo: string;
+  displayStage: string;
+  isFinalStatus: boolean;
+  latestAcceptTime: Date | null;
+  lastSyncAt?: Date | null;
+  updatedAt?: Date;
+};
+
+function clampSignedAt(rawSignedAt: Date, minAt: Date, now: Date): Date {
+  const hi = now.getTime();
+  const lo = Math.min(minAt.getTime(), hi);
+  return new Date(Math.min(Math.max(rawSignedAt.getTime(), lo), hi));
+}
+
+async function runSignedDeliveryReconciliationInTx(
+  tx: Prisma.TransactionClient,
+  tracking: SignedOutboundTrackingSignal,
+  now: Date,
+  signedNodeTime?: Date | null,
+): Promise<boolean> {
+  const rawSignedAt = signedNodeTime ?? tracking.latestAcceptTime ?? tracking.lastSyncAt ?? tracking.updatedAt ?? now;
+  let parcelId = tracking.fulfillmentParcelId;
+  if (!parcelId && tracking.shipmentId) {
+    const linked = await tx.fulfillmentParcel.findFirst({
+      where: { shipmentId: tracking.shipmentId },
+      select: { id: true },
+    });
+    parcelId = linked?.id ?? null;
+  }
+
+  if (parcelId) {
+    const parcel = await tx.fulfillmentParcel.findUnique({ where: { id: parcelId }, include: parcelInclude });
+    if (!parcel || parcel.route === 'supplier_to_libereal' || ['cancelled', 'exception'].includes(parcel.status)) {
+      return false;
+    }
+    if (dispatchHoldFacts(parcel.events).some(h => h.pending > 0)) {
+      return false;
+    }
+    const shipment = parcel.shipmentId
+      ? await tx.shipment.findUnique({
+          where: { id: parcel.shipmentId },
+          select: { id: true, status: true, shippedAt: true, deliveredAt: true },
+        })
+      : null;
+    const minAt = shipment?.shippedAt && shipment.shippedAt > parcel.dispatchedAt ? shipment.shippedAt : parcel.dispatchedAt;
+    const effectiveSignedAt = clampSignedAt(rawSignedAt, minAt, now);
+    const pendingLines = parcel.lines
+      .map(line => ({ line, pending: parcelLineBalance(line).pending }))
+      .filter(entry => entry.pending > 0);
+    let mutated = false;
+    if (pendingLines.length > 0) {
+      const keys = parcelKeys(
+        'carrier_tracking_delivery',
+        parcel.orderId,
+        `tracking-signed:${tracking.id}`,
+        { parcelId: parcel.id, trackingId: tracking.id },
+        { parcelId: parcel.id, trackingId: tracking.id, waybillNo: tracking.waybillNo },
+      );
+      const existing = await tx.fulfillmentEvent.findFirst({
+        where: { businessKey: keys.businessKey },
+        select: { id: true },
+      });
+      if (!existing) {
+        await tx.fulfillmentEvent.create({
+          data: {
+            ...keys,
+            parcelId: parcel.id,
+            kind: 'customer_delivery',
+            source: 'carrier_tracking',
+            status: 'applied',
+            occurredAt: effectiveSignedAt,
+            reference: `物流签收:${tracking.carrierCode}:${tracking.waybillNo}`,
+            evidenceSha256: createHash('sha256')
+              .update(`carrier-signed:${tracking.id}:${tracking.waybillNo}:${effectiveSignedAt.toISOString()}`)
+              .digest('hex'),
+            evidenceRow: 1,
+            details: JSON.stringify({
+              lines: pendingLines.map(({ line, pending }) => ({ parcelLineId: line.id, quantity: pending })),
+              source: 'logistics_tracking',
+              trackingId: tracking.id,
+              carrierCode: tracking.carrierCode,
+              waybillNo: tracking.waybillNo,
+            }),
+          },
+        });
+        for (const { line, pending } of pendingLines) {
+          await tx.fulfillmentParcelLine.update({
+            where: { id: line.id },
+            data: { receivedQuantity: { increment: pending } },
+          });
+        }
+        mutated = true;
+      }
+    }
+    const reloaded = await tx.fulfillmentParcel.findUniqueOrThrow({ where: { id: parcel.id }, include: parcelInclude });
+    const nextStatus = parcelProgress(reloaded);
+    if (nextStatus !== reloaded.status) {
+      await tx.fulfillmentParcel.update({ where: { id: parcel.id }, data: { status: nextStatus } });
+      mutated = true;
+    }
+    await syncCustomerParcelDelivery(tx, reloaded, nextStatus);
+    return mutated;
+  }
+
+  if (!tracking.shipmentId) return false;
+  const shipment = await tx.shipment.findUnique({
+    where: { id: tracking.shipmentId },
+    select: { id: true, orderId: true, status: true, shippedAt: true, deliveredAt: true },
+  });
+  if (!shipment || !shipment.shippedAt) return false;
+
+  let mutated = false;
+  if (shipment.status === 'shipped' && !shipment.deliveredAt) {
+    const effectiveDeliveredAt = clampSignedAt(rawSignedAt, shipment.shippedAt, now);
+    const updatedShipment = await tx.shipment.updateMany({
+      where: { id: shipment.id, status: 'shipped', deliveredAt: null },
+      data: { status: 'delivered', deliveredAt: effectiveDeliveredAt },
+    });
+    if (updatedShipment.count > 0) mutated = true;
+  }
+
+  if (await confirmedCustomerDelivery(tx, shipment.orderId)) {
+    const order = await tx.order.findUnique({ where: { id: shipment.orderId }, select: { status: true } });
+    if (order?.status === 'shipped') {
+      await tx.order.update({
+        where: { id: shipment.orderId },
+        data: {
+          status: 'completed',
+          statusHistory: {
+            create: {
+              fromStatus: 'shipped',
+              toStatus: 'completed',
+              reason: 'customer_delivery_confirmed',
+            },
+          },
+          events: {
+            create: {
+              type: 'customer_delivery_confirmed',
+              message: '物流签收已确认订单交付',
+              metadata: JSON.stringify({
+                shipmentId: shipment.id,
+                trackingId: tracking.id,
+                waybillNo: tracking.waybillNo,
+              }),
+            },
+          },
+        },
+      });
+      mutated = true;
+    }
+  }
+  return mutated;
+}
+
+export async function reconcileSignedOutboundDelivery(
+  db: DbClient,
+  tracking: SignedOutboundTrackingSignal,
+  now: Date,
+  signedNodeTime?: Date | null,
+): Promise<boolean> {
+  if (tracking.direction !== 'outbound' || tracking.displayStage !== 'signed' || !tracking.isFinalStatus) {
+    return false;
+  }
+  if ('$transaction' in db && typeof db.$transaction === 'function') {
+    return db.$transaction(tx => runSignedDeliveryReconciliationInTx(tx, tracking, now, signedNodeTime));
+  }
+  return runSignedDeliveryReconciliationInTx(db, tracking, now, signedNodeTime);
+}
+
+export async function reconcileAlreadySignedOutboundShipments(
+  db: DbClient,
+  options: { orderId?: string; now?: Date; limit?: number } = {},
+): Promise<{ checked: number; reconciled: number; failed: number }> {
+  const now = options.now ?? new Date();
+  const rows = await db.shipmentTracking.findMany({
+    where: {
+      direction: 'outbound',
+      displayStage: 'signed',
+      isFinalStatus: true,
+      ...(options.orderId ? { orderId: options.orderId } : {}),
+      OR: [
+        { shipment: { status: 'shipped' } },
+        { fulfillmentParcel: { status: { in: ['dispatched', 'in_transit', 'partially_received'] } } },
+      ],
+    },
+    select: {
+      id: true,
+      orderId: true,
+      shipmentId: true,
+      fulfillmentParcelId: true,
+      direction: true,
+      carrierCode: true,
+      waybillNo: true,
+      displayStage: true,
+      isFinalStatus: true,
+      latestAcceptTime: true,
+      lastSyncAt: true,
+      updatedAt: true,
+    },
+    orderBy: [{ updatedAt: 'asc' }, { id: 'asc' }],
+    take: options.limit ?? 100,
+  });
+
+  let reconciled = 0;
+  let failed = 0;
+  for (const row of rows) {
+    try {
+      const changed = await reconcileSignedOutboundDelivery(db, row, now);
+      if (changed) reconciled += 1;
+    } catch {
+      failed += 1;
+    }
+  }
+  return { checked: rows.length, reconciled, failed };
+}
+
 /**
  * Shared idempotent route-node ingestion used by pull sync and push webhooks.
  */
@@ -574,6 +800,35 @@ export async function applyCarrierRouteNodes(
       nodes: { orderBy: [{ acceptTime: 'desc' }, { id: 'desc' }] },
     },
   });
+
+  if (direction === 'outbound' && summary.displayStage === 'signed' && summary.isFinalStatus) {
+    const classify = adapter?.classifyNode.bind(adapter) ?? ((node: Parameters<typeof defaultClassifyRouteNode>[0]) => defaultClassifyRouteNode(node));
+    let signedNodeTime: Date | null = null;
+    for (let i = allNodes.length - 1; i >= 0; i -= 1) {
+      const n = allNodes[i]!;
+      const classified = classify({
+        opCode: n.opCode,
+        remark: n.remark,
+        firstStatusCode: n.firstStatusCode,
+        secondaryStatusCode: n.secondaryStatusCode,
+        reasonCode: n.reasonCode,
+      });
+      if (classified.stage === 'signed' && classified.isFinalStatus) {
+        signedNodeTime = n.acceptTime;
+        break;
+      }
+    }
+    try {
+      await reconcileSignedOutboundDelivery(
+        db,
+        updated,
+        now,
+        signedNodeTime ?? summary.latestAcceptTime,
+      );
+    } catch {
+      // Delivery reconciliation failure must not abort route node persistence.
+    }
+  }
 
   if (direction === 'outbound') {
     await notifyCustomerOnTrackingStageChange(db, {
@@ -767,6 +1022,8 @@ export async function syncTrackingRecords(
     }
   }
 
+  await reconcileAlreadySignedOutboundShipments(prisma, { now });
+
   return {
     processed,
     updated,
@@ -826,6 +1083,8 @@ export async function syncDueTrackings(
     dueRows.map((r) => r.id),
     { ...options, now },
   );
+
+  await reconcileAlreadySignedOutboundShipments(prisma, { now });
 
   const cutoff = new Date(now.getTime() - SF_LOG_RETENTION_DAYS * 24 * 60 * 60 * 1000);
   const purged = await prisma.sfApiLog.deleteMany({

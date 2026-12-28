@@ -40,29 +40,107 @@ export function customerLineReturnableAt(parcel: FulfillmentParcelRecord, line: 
   return Math.max(0,available);
 }
 
+type TrackingDeliverySignal = {
+  direction: string;
+  displayStage: string;
+  isFinalStatus: boolean;
+  latestAcceptTime: Date | null;
+  lastSyncAt: Date | null;
+  updatedAt: Date;
+};
+
+function resolveEffectiveShipmentDelivery(params: {
+  shipment: { status: string; shippedAt: Date | null; deliveredAt: Date | null; tracking: TrackingDeliverySignal | null };
+  parcel: { status: string; tracking: TrackingDeliverySignal | null } | null;
+  commercialPending: boolean;
+}): { effectiveDeliveredAt: Date | null; trackingConfirmedDelivery: boolean } {
+  const { shipment, parcel, commercialPending } = params;
+  if (shipment.status !== 'shipped' && shipment.deliveredAt) {
+    return { effectiveDeliveredAt: shipment.deliveredAt, trackingConfirmedDelivery: false };
+  }
+  if (
+    !commercialPending
+    && shipment.shippedAt
+    && (!parcel || !['cancelled', 'exception'].includes(parcel.status))
+  ) {
+    const tracking = shipment.tracking ?? parcel?.tracking ?? null;
+    if (
+      tracking
+      && tracking.direction === 'outbound'
+      && tracking.displayStage === 'signed'
+      && tracking.isFinalStatus === true
+    ) {
+      const rawAt = tracking.latestAcceptTime ?? tracking.lastSyncAt ?? tracking.updatedAt;
+      const effectiveDeliveredAt = rawAt.getTime() < shipment.shippedAt.getTime() ? shipment.shippedAt : rawAt;
+      return { effectiveDeliveredAt, trackingConfirmedDelivery: true };
+    }
+  }
+  return { effectiveDeliveredAt: null, trackingConfirmedDelivery: false };
+}
+
+const trackingDeliverySelect = {
+  direction: true,
+  displayStage: true,
+  isFinalStatus: true,
+  latestAcceptTime: true,
+  lastSyncAt: true,
+  updatedAt: true,
+} as const;
+
 export async function customerShipmentRows(tx: Db, orderId: string | string[]) {
   const rows = await tx.shipmentItem.findMany({
     where: { shipment: { orderId: typeof orderId === 'string' ? orderId : { in: orderId }, shippedAt: { not: null }, status: { in: ['shipped','delivered','completed'] } } },
-    include: { shipment: { include: { fulfillmentParcel: { select: { route: true,
-      events: { where: { kind: {in:['backfill_legacy','dispatch','review_dispatch_hold']} }, select: {kind:true,status:true,details:true,createdAt:true} }, lines: { select: {
-      id: true, orderItemId: true, purchaseOrderId: true, quantity: true, receivedQuantity: true, resolutions: true, afterSaleApprovalId: true,
-    } } } } } } }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+    include: { shipment: { include: {
+      tracking: { select: trackingDeliverySelect },
+      fulfillmentParcel: { select: { route: true, status: true, tracking: { select: trackingDeliverySelect },
+        events: { where: { kind: {in:['backfill_legacy','dispatch','review_dispatch_hold']} }, select: {kind:true,status:true,details:true,createdAt:true} }, lines: { select: {
+        id: true, orderItemId: true, purchaseOrderId: true, quantity: true, receivedQuantity: true, resolutions: true, afterSaleApprovalId: true,
+      } } } } } } }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
   });
   return rows.map(row => {
     const parcel = row.shipment.fulfillmentParcel;
-    if (!parcel) return { ...row, effectiveQuantity: row.quantity, received: row.shipment.deliveredAt ? row.quantity : 0,
-      sources: [], commercialPending:false, historicalAttributionId: null };
+    if (!parcel) {
+      const { effectiveDeliveredAt, trackingConfirmedDelivery } = resolveEffectiveShipmentDelivery({
+        shipment: row.shipment,
+        parcel: null,
+        commercialPending: false,
+      });
+      return {
+        ...row,
+        effectiveQuantity: row.quantity,
+        received: trackingConfirmedDelivery ? row.quantity : (row.shipment.deliveredAt ? row.quantity : 0),
+        effectiveDeliveredAt,
+        trackingConfirmedDelivery,
+        sources: [],
+        commercialPending: false,
+        historicalAttributionId: null,
+      };
+    }
     const lines = parcel.lines.filter(line => !line.afterSaleApprovalId && line.orderItemId === row.orderItemId);
     if (lines.reduce((sum, line) => sum + line.quantity, 0) !== row.quantity) {
       throw new PurchaseError('采购包裹与客户发货行数量不一致，请核对原记录');
     }
     const sources = lines.map(line => ({ ...line, balance: parcelLineBalance(line) }));
+    const effectiveQuantity = sources.reduce((sum, source) => sum + source.balance.shipped, 0);
+    const explicitReceived = sources.reduce((sum, source) => sum + source.balance.received, 0);
+    const commercialPending = dispatchHoldFacts(parcel.events).some(hold => hold.pending > 0 && lines.some(line => line.id === hold.parcelLineId));
+    const { effectiveDeliveredAt, trackingConfirmedDelivery } = resolveEffectiveShipmentDelivery({
+      shipment: row.shipment,
+      parcel,
+      commercialPending,
+    });
     const original=parcel.events.find(row=>row.kind==='backfill_legacy');
     const history = original ? JSON.parse(original.details) as { lines?: { orderItemId: string; historicalAttributionId?: string }[] } : null;
-    return { ...row, effectiveQuantity: sources.reduce((sum, source) => sum + source.balance.shipped, 0),
-      received: sources.reduce((sum, source) => sum + source.balance.received, 0), sources,
-      commercialPending:dispatchHoldFacts(parcel.events).some(hold=>hold.pending>0 && lines.some(line=>line.id===hold.parcelLineId)),
-      historicalAttributionId: history?.lines?.find(line => line.orderItemId === row.orderItemId)?.historicalAttributionId ?? null };
+    return {
+      ...row,
+      effectiveQuantity,
+      received: trackingConfirmedDelivery ? Math.max(explicitReceived, effectiveQuantity) : explicitReceived,
+      effectiveDeliveredAt,
+      trackingConfirmedDelivery,
+      sources,
+      commercialPending,
+      historicalAttributionId: history?.lines?.find(line => line.orderItemId === row.orderItemId)?.historicalAttributionId ?? null,
+    };
   });
 }
 
@@ -80,8 +158,9 @@ export function confirmedFromShipmentRows(items: { id: string; quantity: number 
     if (!items.some(item => item.id === row.orderItemId) || row.quantity <= 0) return false;
     if (!row.effectiveQuantity) continue;
     const { shipment } = row;
-    if (row.commercialPending || row.received !== row.effectiveQuantity || shipment.status === 'shipped' || !shipment.shippedAt || !shipment.deliveredAt
-      || shipment.deliveredAt < shipment.shippedAt || shipment.deliveredAt.getTime() > now) return false;
+    const deliveredAt = row.effectiveDeliveredAt ?? (shipment.status !== 'shipped' ? shipment.deliveredAt : null);
+    if (row.commercialPending || row.received !== row.effectiveQuantity || !shipment.shippedAt || !deliveredAt
+      || deliveredAt < shipment.shippedAt || deliveredAt.getTime() > now) return false;
     quantities.set(row.orderItemId, (quantities.get(row.orderItemId) ?? 0) + row.received);
   }
   return items.every(item => quantities.get(item.id) === item.quantity);

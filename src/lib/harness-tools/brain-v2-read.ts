@@ -8,7 +8,7 @@ import { orderItemView } from '@/lib/commerce-records';
 import { isAdminEmail } from '@/lib/auth-helpers';
 import { userSearch } from '@/lib/admin-user-query';
 import { creditLimitForAccount, evaluatePostDeliveryCredit, retentionProgress, spend24mByUser } from '@/lib/customer-credit';
-import { type FinanceWorkspace, invoiceStatus } from '@/lib/finance-workspace';
+import { type FinanceWorkspace, type InvoiceTrigger, invoiceStatus } from '@/lib/finance-workspace';
 import { hasEncryptedInvoiceFile } from '@/lib/invoice-storage';
 import { ORDER_APPROVAL_INCLUDE, merchantOrderApprovalPreview } from '@/lib/order-approval';
 import { jsonObject } from '@/lib/order-catalog-repricing';
@@ -29,6 +29,14 @@ import { previewInquiryQuoteForHarness } from './inquiry-tools-service';
 import { brainV2BrandId, brainV2Id, brainV2PageNumber, brainV2Pagination, brainV2QueryText, BrainV2Error } from './brain-v2-route';
 import { brainV2Privacy } from './brain-v2-redaction';
 
+const CUSTOMER_INVOICE_TRIGGER_WAITING_REASONS: Record<InvoiceTrigger, string> = {
+  delivered: '等待客户签收后开票（物流签收后自动放行）',
+  dispatched: '等待订单全部发货后开票',
+  accepted: '等待确认接单后开票',
+  paid: '等待客户付清货款后开票',
+  manual: '等待经办人核验书面约定后开票',
+};
+
 export function computeCustomerInvoiceEligibility(financeView: FinanceWorkspace, asOfMs = Date.now()) {
   const eligibleExistingPlans = Number.isFinite(asOfMs)
     ? financeView.invoicePlans.filter(p =>
@@ -46,16 +54,88 @@ export function computeCustomerInvoiceEligibility(financeView: FinanceWorkspace,
   const plannedUnscoped = financeView.invoicePlans
     .filter(p => p.side === 'customer' && p.invoiceScopeId === null)
     .reduce((sum, p) => sum + p.usedCents + p.scheduledRemainingCents, 0);
-  const newPlanRoomCents = newPlanScopeId !== null
+  const rawNewPlanRoomCents = newPlanScopeId !== null
     ? Math.max(0, financeView.customerInvoiceScopes[0]?.roomCents ?? 0)
     : Math.max(0, financeView.principalCents - plannedUnscoped);
+  const defaultDeliveredAt = financeView.shipmentDates?.delivered ?? null;
+  const defaultDeliveredReady = Boolean(
+    defaultDeliveredAt
+    && Number.isFinite(Date.parse(defaultDeliveredAt))
+    && Date.parse(defaultDeliveredAt) <= asOfMs,
+  );
+  const newPlanRoomCents = newPlanScopeId !== null
+    ? rawNewPlanRoomCents
+    : (defaultDeliveredReady ? rawNewPlanRoomCents : 0);
   const remainingInvoiceableCents = Math.max(maxExistingPlanIssuableCents, newPlanRoomCents);
   return {
     eligibleExistingPlans,
     maxExistingPlanIssuableCents,
     newPlanScopeId,
+    rawNewPlanRoomCents,
+    defaultDeliveredAt,
+    defaultDeliveredReady,
     newPlanRoomCents,
     remainingInvoiceableCents,
+  };
+}
+
+export function describeCustomerInvoiceCondition(financeView: FinanceWorkspace, asOfMs = Date.now()) {
+  const customerPlans = financeView.invoicePlans.filter(p => p.side === 'customer');
+  const activePlans = customerPlans.filter(p => !p.closed && p.scheduledRemainingCents > 0);
+  const customerInvoicedCents = customerPlans.reduce((sum, p) => sum + p.usedCents, 0);
+  const eligibility = computeCustomerInvoiceEligibility(financeView, asOfMs);
+  const shipmentDates = {
+    dispatched: financeView.shipmentDates?.dispatched ?? null,
+    delivered: financeView.shipmentDates?.delivered ?? null,
+  };
+
+  if (activePlans.length > 0) {
+    const triggers = [...new Set(activePlans.map(p => p.trigger as InvoiceTrigger))];
+    const effectiveTrigger: InvoiceTrigger = triggers[0] ?? 'delivered';
+    const satisfied = eligibility.eligibleExistingPlans.length > 0;
+    const readyAt = eligibility.eligibleExistingPlans[0]?.readyAt ?? activePlans.map(p => p.readyAt).find(Boolean) ?? null;
+    return {
+      source: 'plan' as const,
+      effectiveTrigger,
+      triggers,
+      activePlanId: activePlans.length === 1 ? activePlans[0].id : null,
+      activePlanCount: activePlans.length,
+      satisfied,
+      readyAt,
+      waitingReason: satisfied ? null : CUSTOMER_INVOICE_TRIGGER_WAITING_REASONS[effectiveTrigger],
+      shipmentDates,
+    };
+  }
+
+  if (financeView.principalCents > 0 && customerInvoicedCents >= financeView.principalCents) {
+    const lastPlan = customerPlans.at(-1);
+    const effectiveTrigger: InvoiceTrigger = (lastPlan?.trigger as InvoiceTrigger) ?? 'delivered';
+    return {
+      source: (customerPlans.length > 0 ? 'plan' : 'default') as 'plan' | 'default',
+      effectiveTrigger,
+      triggers: [effectiveTrigger],
+      activePlanId: null,
+      activePlanCount: 0,
+      satisfied: true,
+      readyAt: lastPlan?.readyAt ?? eligibility.defaultDeliveredAt,
+      waitingReason: null,
+      shipmentDates,
+    };
+  }
+
+  const satisfied = eligibility.newPlanScopeId !== null
+    ? eligibility.rawNewPlanRoomCents > 0
+    : eligibility.defaultDeliveredReady;
+  return {
+    source: 'default' as const,
+    effectiveTrigger: 'delivered' as const,
+    triggers: ['delivered'] as InvoiceTrigger[],
+    activePlanId: null,
+    activePlanCount: 0,
+    satisfied,
+    readyAt: eligibility.defaultDeliveredAt,
+    waitingReason: satisfied ? null : '默认签收后开票，等待物流签收确认',
+    shipmentDates,
   };
 }
 
@@ -1086,7 +1166,7 @@ export function readBrainV2Order(id: string, page: Page) {
       tx.orderAdjustment.findMany({ ...take(page), where: { orderId: id }, orderBy: [...recent] }),
       tx.orderStatusHistory.findMany({ ...take(page), where: { orderId: id }, orderBy: [...recent] }),
       tx.shipment.findMany({ ...take(page), where: { orderId: id }, orderBy: [...recent], include: { items: { orderBy: { id: 'asc' } } } }),
-      tx.shipment.findMany({ where: { orderId: id }, select: { id: true } }),
+      tx.shipment.findMany({ where: { orderId: id }, select: { id: true, status: true } }),
       tx.fulfillmentParcel.findMany({ ...take(page), where: { orderId: id }, orderBy: [...recent] }),
       tx.fulfillmentParcelLine.findMany({ ...take(page), where: { parcel: { orderId: id } }, orderBy: [{ parcel: { createdAt: 'desc' } }, { id: 'asc' }] }),
       tx.fulfillmentReceipt.findMany({
@@ -1196,6 +1276,11 @@ export function readBrainV2Order(id: string, page: Page) {
       if (row.fulfillmentParcelId) trackingByParcelId.set(row.fulfillmentParcelId, summary);
       if (row.shipmentId) trackingByShipmentId.set(row.shipmentId, summary);
     }
+    const shipmentStatusById = new Map(allShipmentIdRows.map(s => [s.id, s.status]));
+    const shipmentsWithTracking = shipments.map(shipment => ({
+      ...shipment,
+      tracking: trackingByShipmentId.get(shipment.id) ?? null,
+    }));
     const parcelsWithTracking = parcels.map(parcel => ({
       ...parcel,
       tracking: trackingByParcelId.get(parcel.id) ?? (parcel.shipmentId ? trackingByShipmentId.get(parcel.shipmentId) ?? null : null),
@@ -1205,7 +1290,13 @@ export function readBrainV2Order(id: string, page: Page) {
       const tracking = trackingByParcelId.get(parcel.id) ?? (parcel.shipmentId ? trackingByShipmentId.get(parcel.shipmentId) : undefined);
       return !(tracking && (tracking.isFinalStatus || tracking.displayStage === 'signed'));
     });
-    const canSyncTracking = !order.archivedAt && orderTrackings.some(row => !row.isFinalStatus && row.displayStage !== 'signed');
+    const canSyncTracking = !order.archivedAt && orderTrackings.some(row => {
+      if (!row.isFinalStatus && row.displayStage !== 'signed') return true;
+      if (row.direction === 'outbound' && row.displayStage === 'signed' && row.isFinalStatus && row.shipmentId) {
+        if (shipmentStatusById.get(row.shipmentId) === 'shipped') return true;
+      }
+      return false;
+    });
     const canInboundReceipt = !order.archivedAt && allInboundLines.some(line => line.receivedQuantity < line.quantity);
     const canWarehouseDispatch = !order.archivedAt && ['confirmed', 'partially_shipped'].includes(order.status) && (
       allReceipts.some(row => row.quantity - row.forwardedQuantity - row.releasedQuantity > 0)
@@ -1290,7 +1381,14 @@ export function readBrainV2Order(id: string, page: Page) {
     const customerInvoicedCents = financeView.invoicePlans
       .filter(p => p.side === 'customer')
       .reduce((sum, p) => sum + p.usedCents, 0);
-    const customerRemainingInvoiceableCents = computeCustomerInvoiceEligibility(financeView).remainingInvoiceableCents;
+    const customerInvoiceEligibility = computeCustomerInvoiceEligibility(financeView);
+    const customerRemainingInvoiceableCents = customerInvoiceEligibility.remainingInvoiceableCents;
+    const customerInvoiceCondition = describeCustomerInvoiceCondition(financeView);
+    const canSetCustomerInvoiceCondition = !order.archivedAt
+      && !['cancelled', 'closed'].includes(order.status)
+      && Boolean(financeView.acceptanceId)
+      && customerInvoiceCondition.activePlanCount <= 1
+      && (customerInvoiceCondition.activePlanCount === 1 || customerInvoiceEligibility.rawNewPlanRoomCents > 0);
     const financePurchases = financeView.purchases.map(po => ({
       id: po.id,
       status: po.agreedCents === null ? 'review' : po.pendingInvoiceCents === 0 && po.reconciled ? 'reconciled' : 'open',
@@ -1341,7 +1439,7 @@ export function readBrainV2Order(id: string, page: Page) {
         matchedSuppliersHasMore: suppliers.hasMore,
       },
       fulfillment: {
-        shipments: resultPage(shipments, page),
+        shipments: resultPage(shipmentsWithTracking, page),
         parcels: resultPage(parcelsWithTracking, page),
         parcelLines: resultPage(parcelLines, page),
         receipts: resultPage(receiptRows, page),
@@ -1352,6 +1450,7 @@ export function readBrainV2Order(id: string, page: Page) {
         postingOutstandingCents: financeView.postingOutstandingCents,
         customerInvoicedCents,
         customerRemainingInvoiceableCents,
+        customerInvoiceCondition,
         purchases: financePurchases,
         events: resultPage(financialEvents, page),
         cashPostings: resultPage(cashPostings, page),
@@ -1430,6 +1529,11 @@ export function readBrainV2Order(id: string, page: Page) {
         {
           action: 'finance.record_supplier_invoice',
           enabled: !order.archivedAt && financeView.purchases.some(po => (po.pendingInvoiceCents ?? 0) > 0),
+          expectedVersion: financeExpectedVersion,
+        },
+        {
+          action: 'finance.set_customer_invoice_condition',
+          enabled: canSetCustomerInvoiceCondition,
           expectedVersion: financeExpectedVersion,
         },
         {

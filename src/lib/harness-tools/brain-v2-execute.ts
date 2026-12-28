@@ -33,7 +33,9 @@ import { previewLetterContact, readContact, saveLetterContact } from '@/lib/busi
 import { bankTraceKey } from '@/lib/bank-document';
 import { reviewCommerceLinesWithCatalog } from '@/lib/commerce-line-catalog';
 import { applyFinanceAction, canMatchSupplierFinance, previewFinanceAction, type FinanceInput } from '@/lib/finance-actions';
-import { financeIdentity, financeWorkspace } from '@/lib/finance-workspace';
+import { financeIdentity, financeWorkspace, invoiceTriggers } from '@/lib/finance-workspace';
+import { invoicePlanStartsAt } from '@/lib/finance-invoice-timeline';
+import { SITE_LEGAL_NAME } from '@/lib/seo/site-identity';
 import { previewParcelEvent, recordParcelEvent } from '@/lib/fulfillment-events';
 import { ensureLocalStockShipment } from '@/lib/fulfillment-legacy';
 import { dispatchParcel, previewDispatchParcel, updateParcelTracking } from '@/lib/fulfillment-parcels';
@@ -44,7 +46,7 @@ import { currentCatalogRepricingDraft, InquiryQuotePublishRejected, persistInqui
 import { adjustInventoryBatch, receiveInventoryBatch, shipOrderInventory } from '@/lib/inventory';
 import { isApiTrackingSupported } from '@/lib/logistics/adapters';
 import { normalizePhoneLast4 } from '@/lib/logistics/carrier-registry';
-import { ensureShipmentTracking, syncTrackingRecords } from '@/lib/logistics/sync-service';
+import { ensureShipmentTracking, reconcileAlreadySignedOutboundShipments, syncTrackingRecords } from '@/lib/logistics/sync-service';
 import { acceptMerchantOrder } from '@/lib/merchant-order-acceptance';
 import { applyOrderAmountAdjustment } from '@/lib/order-amount-adjustment';
 import { orderApprovalConflict } from '@/lib/order-approval';
@@ -383,6 +385,13 @@ const l2Schemas = [
     issuedAt: z.string().trim().min(1).max(64),
     reference: note,
     sha256: brainV2Version,
+    description: note.optional() }),
+  z.strictObject({ ...common, action: z.literal('finance.set_customer_invoice_condition'), orderId: brainV2Id,
+    trigger: z.enum(invoiceTriggers),
+    confirmManualNow: z.boolean().optional(),
+    effectiveAt: z.string().trim().min(1).max(64).optional(),
+    issuer: note.optional(),
+    recipient: note.optional(),
     description: note.optional() }),
   z.strictObject({ ...common, action: z.literal('supplier.upsert_contact'), contactId: brainV2Id.optional(), contact: contactInput }),
   z.strictObject({ ...common, action: z.literal('supplier.upsert_profile'), supplierId: brainV2Id.optional(),
@@ -785,6 +794,7 @@ const permissions = {
   'fulfillment.sync_tracking': ['orders.read', 'orders.write'],
   'finance.record_cash_posting': ['finance.read', 'finance.write'],
   'finance.record_supplier_invoice': ['finance.read', 'finance.write'],
+  'finance.set_customer_invoice_condition': ['finance.read', 'finance.write'],
   'finance.record_customer_invoice': ['finance.read', 'finance.write'],
   'supplier.upsert_contact': ['inquiries.write'],
   'supplier.upsert_profile': ['admin.access'],
@@ -840,7 +850,7 @@ const receiptData = z.strictObject({
     'purchase.record_offline_or_manual', 'purchase.approve', 'purchase.confirm_and_pay', 'purchase.record_payment',
     'fulfillment.record_dispatch', 'fulfillment.confirm_inbound_receipt', 'fulfillment.dispatch_from_warehouse',
     'fulfillment.update_parcel_tracking', 'fulfillment.sync_tracking',
-    'finance.record_cash_posting', 'finance.record_supplier_invoice', 'finance.record_customer_invoice',
+    'finance.record_cash_posting', 'finance.record_supplier_invoice', 'finance.set_customer_invoice_condition', 'finance.record_customer_invoice',
     'supplier.upsert_contact', 'supplier.upsert_profile',
     'order.update_invoice_profile', 'user.update_profile',
     'organization.review', 'research_group.review', 'inquiry.record_supplier_quote',
@@ -910,7 +920,8 @@ const receiptData = z.strictObject({
   linkedUndispatchedPurchaseOrderIds: z.array(brainV2Id).optional(),
   inquiryId: brainV2Id.optional(), inquiryItemId: brainV2Id.optional(),
   reviewId: brainV2Id.optional(), replyHash: brainV2Version.optional(), readyToPublish: z.boolean().optional(),
-  postingId: brainV2Id.optional(), invoiceId: brainV2Id.optional(), caseId: brainV2Id.optional(),
+  postingId: brainV2Id.optional(), invoiceId: brainV2Id.optional(), planId: brainV2Id.optional(),
+  trigger: z.enum(invoiceTriggers).optional(), caseId: brainV2Id.optional(),
   adjustmentId: brainV2Id.optional(),
   deliveryRoute: deliveryRouteEnum.optional(),
   reconciled: z.boolean().optional(),
@@ -1082,6 +1093,7 @@ function authorization(input: AnyActionInput, identity: BrainV2Identity) {
       break;
     case 'finance.record_cash_posting':
     case 'finance.record_supplier_invoice':
+    case 'finance.set_customer_invoice_condition':
     case 'finance.record_customer_invoice':
       allowed = Boolean(policy.financeExecute || policy.orderIds?.includes(input.orderId));
       break;
@@ -3383,6 +3395,207 @@ async function recordSupplierInvoice(
   };
 }
 
+async function setCustomerInvoiceCondition(
+  tx: Db,
+  input: Extract<AnyActionInput, { action: 'finance.set_customer_invoice_condition' }>,
+  actor: PurchaseActor,
+  identity: BrainV2Identity,
+  requestKey: string,
+): Promise<Effect> {
+  await brainV2OrderBounds(tx, input.orderId);
+  const initial = await getFinanceSnapshotForBrainV2(tx, input.orderId);
+  version(initial.objectVersion, input.expectedVersion);
+
+  let currentView = initial.view;
+  if (currentView.archived || ['cancelled', 'closed'].includes(currentView.status)) {
+    throw new BrainV2Error(409, 'BRAIN_V2_ORDER_LOCKED');
+  }
+  if (!currentView.acceptanceId) {
+    throw new BrainV2Error(409, 'BRAIN_V2_PURCHASE_REVIEW_REQUIRED');
+  }
+
+  const orderRow = await tx.order.findUniqueOrThrow({
+    where: { id: input.orderId },
+    select: { invoiceTitle: true },
+  });
+  const activePlans = currentView.invoicePlans.filter(
+    p => p.side === 'customer' && !p.closed && p.scheduledRemainingCents > 0,
+  );
+  if (activePlans.length > 1) {
+    throw new BrainV2Error(409, 'BRAIN_V2_PURCHASE_REVIEW_REQUIRED');
+  }
+
+  const auth = buildAdminAuthorization('finance.write', actor.id, identity.client.clientId);
+  const nowMs = Date.now();
+  const nowIso = new Date(nowMs).toISOString();
+  const refBase = `HARNESS-INVOICE-CONDITION:${input.orderId}:${input.trigger}`;
+  const shaBase = sha256Hex(`set-invoice-condition:${input.orderId}:${input.idempotencyKey}:${input.trigger}`);
+  const previousTrigger = activePlans[0]?.trigger ?? 'delivered';
+  let targetPlanId: string;
+
+  if (activePlans.length === 0) {
+    const eligibility = computeCustomerInvoiceEligibility(currentView, nowMs);
+    if (eligibility.rawNewPlanRoomCents <= 0) {
+      throw new BrainV2Error(409, 'BRAIN_V2_INVOICE_AMOUNT_EXCEEDS_ORDER');
+    }
+    const issuer = input.issuer?.trim() || SITE_LEGAL_NAME;
+    const recipient = input.recipient?.trim() || orderRow.invoiceTitle?.trim() || '';
+    if (!recipient) {
+      throw new BrainV2Error(409, 'BRAIN_V2_PURCHASE_REVIEW_REQUIRED');
+    }
+    identity.assertCurrent();
+    const planEventId = await runFinanceStep(tx, {
+      orderId: input.orderId,
+      action: 'create_plan',
+      requestId: `${requestKey}:create_plan`,
+      version: currentView.version,
+      data: {
+        side: 'customer',
+        issuer,
+        recipient,
+        trigger: input.trigger,
+        grossCents: eligibility.rawNewPlanRoomCents,
+        ...(eligibility.newPlanScopeId ? { invoiceScopeId: eligibility.newPlanScopeId } : {}),
+        reference: refBase,
+        sha256: shaBase,
+        description: input.description ?? input.reason ?? `同步设置客户开票条件：${input.trigger}`,
+      },
+    }, actor, auth);
+    const planEvent = await tx.financeEvent.findUniqueOrThrow({ where: { id: planEventId }, select: { planId: true } });
+    if (!planEvent.planId) throw new BrainV2Error(409, 'BRAIN_V2_PURCHASE_REVIEW_REQUIRED');
+    targetPlanId = planEvent.planId;
+    currentView = await financeWorkspace(tx, input.orderId);
+
+    if (input.trigger === 'manual' && input.confirmManualNow) {
+      const requestedMs = input.effectiveAt && Number.isFinite(Date.parse(input.effectiveAt))
+        ? Date.parse(input.effectiveAt)
+        : nowMs;
+      const confirmAt = new Date(Math.min(nowMs, requestedMs)).toISOString();
+      identity.assertCurrent();
+      await runFinanceStep(tx, {
+        orderId: input.orderId,
+        action: 'confirm_condition',
+        requestId: `${requestKey}:confirm_condition`,
+        version: currentView.version,
+        data: {
+          planId: targetPlanId,
+          occurredAt: confirmAt,
+          reference: refBase,
+          sha256: sha256Hex(`${shaBase}:confirm`),
+          description: input.description ?? input.reason ?? '经办人核验放行客户开票',
+        },
+      }, actor, auth);
+    }
+  } else {
+    const existing = activePlans[0]!;
+    if (existing.trigger === input.trigger) {
+      targetPlanId = existing.id;
+      if (input.trigger === 'manual' && input.confirmManualNow && !existing.manualAt) {
+        const minStartMs = (() => {
+          const s = invoicePlanStartsAt(existing);
+          return s && Number.isFinite(Date.parse(s)) ? Date.parse(s) : 0;
+        })();
+        const requestedMs = input.effectiveAt && Number.isFinite(Date.parse(input.effectiveAt))
+          ? Date.parse(input.effectiveAt)
+          : nowMs;
+        const confirmMs = Math.min(nowMs, Math.max(Math.min(nowMs, minStartMs), requestedMs));
+        identity.assertCurrent();
+        await runFinanceStep(tx, {
+          orderId: input.orderId,
+          action: 'confirm_condition',
+          requestId: `${requestKey}:confirm_condition`,
+          version: currentView.version,
+          data: {
+            planId: existing.id,
+            occurredAt: new Date(confirmMs).toISOString(),
+            reference: refBase,
+            sha256: sha256Hex(`${shaBase}:confirm`),
+            description: input.description ?? input.reason ?? '经办人核验放行客户开票',
+          },
+        }, actor, auth);
+      }
+    } else {
+      const minStartMs = (() => {
+        const s = invoicePlanStartsAt(existing);
+        return s && Number.isFinite(Date.parse(s)) ? Date.parse(s) : 0;
+      })();
+      const latestAllocMs = existing.allocations
+        .filter(a => a.status !== 'voided')
+        .reduce((m, a) => Math.max(m, Date.parse(a.issuedAt) || 0), 0);
+      const acceptedMs = currentView.acceptedAt ? Date.parse(currentView.acceptedAt) || 0 : 0;
+      const floorMs = Math.min(nowMs, Math.max(minStartMs, latestAllocMs > 0 ? latestAllocMs + 1_000 : 0, acceptedMs));
+      const requestedMs = input.effectiveAt && Number.isFinite(Date.parse(input.effectiveAt))
+        ? Date.parse(input.effectiveAt)
+        : floorMs;
+      const effectiveMs = Math.min(nowMs, Math.max(floorMs, requestedMs));
+      const effectiveAt = new Date(effectiveMs).toISOString();
+      const retroactiveReference = effectiveMs < nowMs
+        ? (input.reason?.trim() || input.description?.trim() || `经办人同步调整开票条件：${input.trigger}`)
+        : undefined;
+
+      identity.assertCurrent();
+      const amendEventId = await runFinanceStep(tx, {
+        orderId: input.orderId,
+        action: 'amend_plan',
+        requestId: `${requestKey}:amend_plan`,
+        version: currentView.version,
+        data: {
+          planId: existing.id,
+          amountCents: existing.scheduledRemainingCents,
+          trigger: input.trigger,
+          occurredAt: nowIso,
+          effectiveAt,
+          ...(retroactiveReference ? { retroactiveReference } : {}),
+          reference: refBase,
+          sha256: shaBase,
+          description: input.description ?? input.reason ?? `同步变更客户开票条件：${input.trigger}`,
+        },
+      }, actor, auth);
+      const amendEvent = await tx.financeEvent.findUniqueOrThrow({ where: { id: amendEventId }, select: { detail: true } });
+      const amendDetail = jsonObject(amendEvent.detail);
+      currentView = await financeWorkspace(tx, input.orderId);
+      const replacementId = typeof amendDetail.replacementPlanId === 'string'
+        ? amendDetail.replacementPlanId
+        : currentView.invoicePlans.find(p => p.amendedFromPlanId === existing.id && !p.closed)?.id;
+      if (!replacementId) throw new BrainV2Error(409, 'BRAIN_V2_PURCHASE_REVIEW_REQUIRED');
+      targetPlanId = replacementId;
+
+      if (input.trigger === 'manual' && input.confirmManualNow) {
+        const confirmMs = Math.min(nowMs, Math.max(effectiveMs, requestedMs));
+        identity.assertCurrent();
+        await runFinanceStep(tx, {
+          orderId: input.orderId,
+          action: 'confirm_condition',
+          requestId: `${requestKey}:confirm_condition`,
+          version: currentView.version,
+          data: {
+            planId: targetPlanId,
+            occurredAt: new Date(confirmMs).toISOString(),
+            reference: refBase,
+            sha256: sha256Hex(`${shaBase}:confirm`),
+            description: input.description ?? input.reason ?? '经办人核验放行客户开票',
+          },
+        }, actor, auth);
+      }
+    }
+  }
+
+  const afterSnapshot = await getFinanceSnapshotForBrainV2(tx, input.orderId);
+  return {
+    result: {
+      action: input.action,
+      subjectId: input.orderId,
+      orderId: input.orderId,
+      planId: targetPlanId,
+      trigger: input.trigger,
+      status: 'updated',
+      newVersion: afterSnapshot.objectVersion,
+    },
+    before: { expectedVersion: initial.objectVersion, trigger: previousTrigger },
+    after: { planId: targetPlanId, trigger: input.trigger },
+  };
+}
+
 async function recordCustomerInvoice(
   tx: Db,
   input: Extract<AnyActionInput, { action: 'finance.record_customer_invoice' }>,
@@ -3411,9 +3624,11 @@ async function recordCustomerInvoice(
     if (eligibility.newPlanRoomCents < input.amountCents) {
       throw new BrainV2Error(409, 'BRAIN_V2_INVOICE_AMOUNT_EXCEEDS_ORDER');
     }
-    const trigger = currentView.acceptedAt && Number.isFinite(issuedAtMs) && issuedAtMs >= Date.parse(currentView.acceptedAt)
-      ? 'accepted'
-      : 'paid';
+    const trigger = scopeId !== null
+      ? (currentView.acceptedAt && Number.isFinite(issuedAtMs) && issuedAtMs >= Date.parse(currentView.acceptedAt)
+          ? 'accepted'
+          : 'paid')
+      : 'delivered';
 
     identity.assertCurrent();
     const planEventId = await runFinanceStep(tx, {
@@ -4136,6 +4351,7 @@ async function executeSyncTrackingAction(
   // IMPORTANT: Perform outbound carrier HTTP calls outside any Serializable DB transaction.
   identity.assertCurrent();
   const syncSummary = await syncTrackingRecords(prep.trackingIds);
+  await reconcileAlreadySignedOutboundShipments(prisma, { orderId: cleanActionInput.orderId });
 
   const persistReceipt = () => prisma.$transaction(async tx => {
     const actor = await serviceActor(tx, cleanActionInput, identity);
@@ -5483,6 +5699,7 @@ export async function executeBrainV2(raw: unknown, identity: BrainV2Identity) {
         case 'fulfillment.update_parcel_tracking': effect = await updateParcelTrackingAction(tx, cleanActionInput, actor, identity, auditId); break;
         case 'finance.record_cash_posting': effect = await recordCashPosting(tx, cleanActionInput, actor, identity, auditId, yubikeyAuthenticatorId!); break;
         case 'finance.record_supplier_invoice': effect = await recordSupplierInvoice(tx, cleanActionInput, actor, identity, auditId); break;
+        case 'finance.set_customer_invoice_condition': effect = await setCustomerInvoiceCondition(tx, cleanActionInput, actor, identity, auditId); break;
         case 'finance.record_customer_invoice': effect = await recordCustomerInvoice(tx, cleanActionInput, actor, identity, auditId, yubikeyAuthenticatorId!); break;
         case 'purchase.record_offline_or_manual': effect = await recordManualPurchase(tx, cleanActionInput, actor, identity, auditId); break;
         case 'user.approve':

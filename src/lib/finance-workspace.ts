@@ -316,7 +316,7 @@ function invoiceShipmentDates(items: SourceOrder['orderItems'], physical: Awaite
     movement.filter(row => row.orderItemId === item.id).reduce((sum, row) => sum + row.effectiveQuantity, 0) === item.quantity);
   const signed = confirmedFromShipmentRows(items, physical, now.getTime());
   return { dispatched: allDispatched ? lastDate(movement.map(row => row.shipment.shippedAt)) : null,
-    delivered: signed ? lastDate(movement.map(row => row.shipment.deliveredAt)) : null };
+    delivered: signed ? lastDate(movement.map(row => row.effectiveDeliveredAt ?? row.shipment.deliveredAt)) : null };
 }
 
 // Batches use the same receipt, acceptance, shipping, invoice timeline and supplier-contract readers as a single order.

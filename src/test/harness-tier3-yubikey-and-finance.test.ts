@@ -1222,7 +1222,55 @@ describe('Harness Stage 1B-4A: Tier-3 YubiKey, Finance, Warehouse & After-Sale',
     const pdfBytes = Buffer.from('%PDF-1.7\n1 0 obj\n<< /Type /Catalog >>\nendobj\ntrailer\n<<>>\n%%EOF\n', 'utf8');
     const pdfSha256 = createHash('sha256').update(pdfBytes).digest('hex');
 
+    // Default invoicing condition is `delivered` -> blocked before delivery confirmation
+    const blockedBeforeCond = await readV2Order();
+    expect(blockedBeforeCond.data.finance.customerRemainingInvoiceableCents).toBe(0);
+    expect(blockedBeforeCond.data.finance.customerInvoiceCondition).toMatchObject({
+      source: 'default',
+      effectiveTrigger: 'delivered',
+      satisfied: false,
+    });
+    const blockedInv = await tier3WithYubiKey({
+      action: 'finance.record_customer_invoice',
+      orderId: fixture.orderId,
+      number: 'CUST-INV-2026-BLOCKED',
+      issuer: 'Libereal Bio',
+      recipient: fixture.institution,
+      grossCents: 15000,
+      amountCents: 15000,
+      issuedAt: new Date().toISOString(),
+      reference: 'CUST-INV-REF-BLOCKED',
+      sha256: pdfSha256,
+      idempotencyKey: 'cust-inv-4a-blocked',
+      expectedVersion: blockedBeforeCond.data.financeExpectedVersion,
+    }, 409);
+    expect(blockedInv.code).toBe('BRAIN_V2_INVOICE_AMOUNT_EXCEEDS_ORDER');
+
+    // Explicitly switch synced invoice condition to `paid` (customer already paid in full)
+    const condRes = await execV2({
+      action: 'finance.set_customer_invoice_condition',
+      orderId: fixture.orderId,
+      trigger: 'paid',
+      issuer: 'Libereal Bio',
+      recipient: fixture.institution,
+      reason: '客户已付全款申请提前开票',
+      idempotencyKey: 'cond-paid-4a',
+      expectedVersion: blockedBeforeCond.data.financeExpectedVersion,
+    }, 200);
+    expect(condRes.data).toMatchObject({
+      action: 'finance.set_customer_invoice_condition',
+      orderId: fixture.orderId,
+      trigger: 'paid',
+      status: 'updated',
+    });
+
     const beforeCustInv = await readV2Order();
+    expect(beforeCustInv.data.finance.customerRemainingInvoiceableCents).toBe(20000);
+    expect(beforeCustInv.data.finance.customerInvoiceCondition).toMatchObject({
+      source: 'plan',
+      effectiveTrigger: 'paid',
+      satisfied: true,
+    });
     const custInv = await tier3WithYubiKey({
       action: 'finance.record_customer_invoice',
       orderId: fixture.orderId,
@@ -2048,6 +2096,17 @@ describe('Harness Stage 1B-4A: Tier-3 YubiKey, Finance, Warehouse & After-Sale',
       expectedVersion: orderAfterAccept.data.financeExpectedVersion,
     }, 200);
 
+    await execV2({
+      action: 'finance.set_customer_invoice_condition',
+      orderId: fixture.orderId,
+      trigger: 'paid',
+      issuer: 'Libereal Bio',
+      recipient: fixture.institution,
+      reason: '客户已付全款申请提前开票',
+      idempotencyKey: 'cond-paid-r2',
+      expectedVersion: (await readV2Order()).data.financeExpectedVersion,
+    }, 200);
+
     // 1) Two customer invoices where number "1001" is a prefix of "10010" both get distinct notifications,
     //    and pre-saved encrypted file recovery writes missing AuditLog & Notification on retry.
     const pdf1 = Buffer.from('%PDF-1.7\n% inv 10010\n%%EOF\n', 'utf8');
@@ -2416,6 +2475,7 @@ describe('Harness Stage 1B-4A: Tier-3 YubiKey, Finance, Warehouse & After-Sale',
     const makeFinanceView = (overrides: {
       principalCents: number;
       scopes?: Array<{ id: string; roomCents: number | null }>;
+      shipmentDates?: { dispatched: string | null; delivered: string | null };
       plans?: Array<{
         id: string;
         side?: 'customer' | 'supplier';
@@ -2428,6 +2488,7 @@ describe('Harness Stage 1B-4A: Tier-3 YubiKey, Finance, Warehouse & After-Sale',
       }>;
     }) => ({
       principalCents: overrides.principalCents,
+      shipmentDates: overrides.shipmentDates ?? { dispatched: null, delivered: null },
       customerInvoiceScopes: (overrides.scopes ?? []).map(s => ({ id: s.id, roomCents: s.roomCents })),
       invoicePlans: (overrides.plans ?? []).map(p => ({
         id: p.id,
@@ -2477,6 +2538,18 @@ describe('Harness Stage 1B-4A: Tier-3 YubiKey, Finance, Warehouse & After-Sale',
       ],
     }), Date.parse(nowIso)).remainingInvoiceableCents).toBe(4200);
 
+    // Scenario 6: no plans, principal 2,000, dispatched only (not delivered) -> 0 (default delivered rule)
+    expect(computeCustomerInvoiceEligibility(makeFinanceView({
+      principalCents: 2000,
+      shipmentDates: { dispatched: pastIso, delivered: null },
+    }), Date.parse(nowIso)).remainingInvoiceableCents).toBe(0);
+
+    // Scenario 7: no plans, principal 2,000, delivered -> 2,000
+    expect(computeCustomerInvoiceEligibility(makeFinanceView({
+      principalCents: 2000,
+      shipmentDates: { dispatched: pastIso, delivered: pastIso },
+    }), Date.parse(nowIso)).remainingInvoiceableCents).toBe(2000);
+
     // Concurrent/sequential upload dedupe + stockLines batchId conflict rejection
     const { orderAfterAccept } = await setupQuotedAndAcceptedOrder();
     await tier3WithYubiKey({
@@ -2490,6 +2563,17 @@ describe('Harness Stage 1B-4A: Tier-3 YubiKey, Finance, Warehouse & After-Sale',
       sha256: sha256Hex('bank-r3-reg'),
       idempotencyKey: 'cash-r3-reg',
       expectedVersion: orderAfterAccept.data.financeExpectedVersion,
+    }, 200);
+
+    await execV2({
+      action: 'finance.set_customer_invoice_condition',
+      orderId: fixture.orderId,
+      trigger: 'paid',
+      issuer: 'Libereal Bio',
+      recipient: fixture.institution,
+      reason: '客户已付全款申请提前开票',
+      idempotencyKey: 'cond-paid-r3',
+      expectedVersion: (await readV2Order()).data.financeExpectedVersion,
     }, 200);
 
     const pdf = Buffer.from('%PDF-1.7\n1 0 obj\n<<>>\nendobj\n%%EOF\n', 'utf8');
