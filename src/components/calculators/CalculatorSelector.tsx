@@ -1,19 +1,27 @@
 'use client';
 
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
+import Link from 'next/link';
 import {
+  ArrowDown,
+  ArrowUp,
+  ArrowUpDown,
+  ArrowUpToLine,
   Atom,
   Beaker,
+  Check,
   ChevronDown,
   Dna,
   Droplet,
   FlaskConical,
   Gauge,
   Grid2X2,
+  GripVertical,
   Layers,
   LineChart,
   Pill,
   Pipette,
+  RotateCcw,
   Scale,
   Scissors,
   Search,
@@ -23,39 +31,20 @@ import {
   Timer,
   X,
 } from 'lucide-react';
+import {
+  CALCULATOR_GROUPS,
+  isCalculatorType,
+  isCustomCalculatorOrder,
+  moveCalculatorInOrder,
+  normalizeCalculatorOrder,
+  reorderCalculatorList,
+  type CalculatorGroupId,
+  type CalculatorType,
+} from '@/lib/calculator-preferences';
 import { uiSurfaces } from '@/lib/ui-surfaces';
 
-export type CalculatorType =
-  | 'dilution'
-  | 'buffer'
-  | 'mw'
-  | 'unit'
-  | 'solution'
-  | 'elisa'
-  | 'serial-dilution'
-  | 'centrifuge'
-  | 'nucleic-acid'
-  | 'pcr-mastermix'
-  | 'primer-tools'
-  | 'ligation'
-  | 'sds-page'
-  | 'protein-calc'
-  | 'antibody-dilution'
-  | 'cell-seeding'
-  | 'animal-dosing'
-  | 'antibiotics'
-  | 'culture-vessels'
-  | 'lab-timer';
-
-export type CalculatorGroupId = 'all' | 'solution' | 'molecular' | 'protein' | 'cell' | 'bench';
-
-export const CALCULATOR_GROUPS: readonly { id: Exclude<CalculatorGroupId, 'all'>; label: string }[] = [
-  { id: 'solution', label: '溶液与离心' },
-  { id: 'molecular', label: '分子与核酸' },
-  { id: 'protein', label: '蛋白与免疫' },
-  { id: 'cell', label: '细胞与体内' },
-  { id: 'bench', label: '速查与计时' },
-];
+export { CALCULATOR_GROUPS, isCalculatorType };
+export type { CalculatorGroupId, CalculatorType };
 
 export interface CalculatorMeta {
   type: CalculatorType;
@@ -93,26 +82,80 @@ export const calculators: CalculatorMeta[] = [
   { type: 'lab-timer', group: 'bench', name: '实验计时器', icon: <Timer size={18} />, desc: '多通道倒计时' },
 ];
 
-export function isCalculatorType(value: string | null): value is CalculatorType {
-  return calculators.some((calculator) => calculator.type === value);
-}
+const CALCULATOR_MAP = new Map<CalculatorType, CalculatorMeta>(
+  calculators.map((calc) => [calc.type, calc]),
+);
+
+const GROUP_LABEL_MAP = new Map<Exclude<CalculatorGroupId, 'all'>, string>(
+  CALCULATOR_GROUPS.map((group) => [group.id, group.label]),
+);
 
 interface CalculatorSelectorProps {
   activeType: CalculatorType;
   onSelect: (type: CalculatorType) => void;
+  orderedTypes?: readonly CalculatorType[];
+  activeGroup?: CalculatorGroupId;
+  onGroupChange?: (group: CalculatorGroupId) => void;
+  isAuthenticated?: boolean;
+  onOrderChange?: (nextOrder: CalculatorType[]) => void;
+  onResetOrder?: () => void;
+  orderSaveState?: 'idle' | 'saving' | 'saved' | 'error';
 }
 
-export default function CalculatorSelector({ activeType, onSelect }: CalculatorSelectorProps) {
-  const [group, setGroup] = useState<CalculatorGroupId>('all');
+const SAVE_STATE_LABELS: Record<'idle' | 'saving' | 'saved' | 'error', string> = {
+  idle: '',
+  saving: '保存中…',
+  saved: '已同步到账号',
+  error: '同步失败，已保留本地',
+};
+
+export default function CalculatorSelector({
+  activeType,
+  onSelect,
+  orderedTypes,
+  activeGroup,
+  onGroupChange,
+  isAuthenticated = false,
+  onOrderChange,
+  onResetOrder,
+  orderSaveState = 'idle',
+}: CalculatorSelectorProps) {
+  const [internalGroup, setInternalGroup] = useState<CalculatorGroupId>('all');
   const [mobileExpanded, setMobileExpanded] = useState(false);
   const [mobileQuery, setMobileQuery] = useState('');
+  const [isSorting, setIsSorting] = useState(false);
+  const [draggedType, setDraggedType] = useState<CalculatorType | null>(null);
+  const [dragOverType, setDragOverType] = useState<CalculatorType | null>(null);
 
-  const activeCalc = calculators.find((c) => c.type === activeType) ?? calculators[0];
-  const activeGroupLabel = CALCULATOR_GROUPS.find((g) => g.id === activeCalc.group)?.label ?? '';
+  const group = activeGroup ?? internalGroup;
+  const setGroup = (nextGroup: CalculatorGroupId) => {
+    if (onGroupChange) {
+      onGroupChange(nextGroup);
+    } else {
+      setInternalGroup(nextGroup);
+    }
+  };
+
+  const resolvedOrder = useMemo(
+    () => normalizeCalculatorOrder(orderedTypes),
+    [orderedTypes],
+  );
+
+  const orderedCalculators = useMemo(
+    () =>
+      resolvedOrder
+        .map((type) => CALCULATOR_MAP.get(type))
+        .filter((calc): calc is CalculatorMeta => Boolean(calc)),
+    [resolvedOrder],
+  );
+
+  const hasCustomOrder = isCustomCalculatorOrder(resolvedOrder);
+  const activeCalc = CALCULATOR_MAP.get(activeType) ?? calculators[0];
+  const activeGroupLabel = GROUP_LABEL_MAP.get(activeCalc.group) ?? '';
 
   const normalizedQuery = mobileQuery.trim().toLowerCase();
   const groupFiltered =
-    group === 'all' ? calculators : calculators.filter((c) => c.group === group);
+    group === 'all' ? orderedCalculators : orderedCalculators.filter((c) => c.group === group);
   const visibleCalculators = normalizedQuery
     ? groupFiltered.filter(
         (c) =>
@@ -127,6 +170,38 @@ export default function CalculatorSelector({ activeType, onSelect }: CalculatorS
     setMobileExpanded(false);
     setMobileQuery('');
   };
+
+  const handleEnterSort = () => {
+    setIsSorting(true);
+    setMobileExpanded(true);
+    setMobileQuery('');
+  };
+
+  const handleExitSort = () => {
+    setIsSorting(false);
+    setDraggedType(null);
+    setDragOverType(null);
+  };
+
+  const handleMove = (type: CalculatorType, direction: 'up' | 'down' | 'top') => {
+    if (!onOrderChange) return;
+    const nextOrder = moveCalculatorInOrder(resolvedOrder, type, direction);
+    onOrderChange(nextOrder);
+  };
+
+  const handleDrop = (targetType: CalculatorType) => {
+    if (!onOrderChange || !draggedType || draggedType === targetType) {
+      setDraggedType(null);
+      setDragOverType(null);
+      return;
+    }
+    const nextOrder = reorderCalculatorList(resolvedOrder, draggedType, targetType);
+    onOrderChange(nextOrder);
+    setDraggedType(null);
+    setDragOverType(null);
+  };
+
+  const saveLabel = SAVE_STATE_LABELS[orderSaveState];
 
   return (
     <div className="space-y-3">
@@ -166,60 +241,222 @@ export default function CalculatorSelector({ activeType, onSelect }: CalculatorS
         id="calculator-selector-panel"
         className={`${mobileExpanded ? 'block' : 'hidden'} space-y-3 sm:block`}
       >
-        {/* Mobile-only inline search */}
-        <div className="relative sm:hidden">
-          <Search
-            size={16}
-            className={`pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 ${uiSurfaces.mutedText}`}
-            aria-hidden="true"
-          />
-          <input
-            type="search"
-            value={mobileQuery}
-            onChange={(e) => setMobileQuery(e.target.value)}
-            placeholder="搜索计算器（如离心、PCR、抗体、计时）…"
-            aria-label="搜索计算器"
-            className={`min-h-[44px] w-full rounded-brand-sm pl-9 pr-10 text-sm ${uiSurfaces.input} ${uiSurfaces.focusRing}`}
-          />
-          {mobileQuery ? (
-            <button
-              type="button"
-              onClick={() => setMobileQuery('')}
-              aria-label="清空搜索"
-              className={`absolute right-1 top-1/2 flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-brand-sm ${uiSurfaces.mutedText} hover:text-[var(--brand-color-text)] ${uiSurfaces.focusRing}`}
-            >
-              <X size={16} aria-hidden="true" />
-            </button>
-          ) : null}
-        </div>
+        {/* Mobile-only inline search (hidden while sorting so all 20 tools stay visible) */}
+        {!isSorting ? (
+          <div className="relative sm:hidden">
+            <Search
+              size={16}
+              className={`pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 ${uiSurfaces.mutedText}`}
+              aria-hidden="true"
+            />
+            <input
+              type="search"
+              value={mobileQuery}
+              onChange={(e) => setMobileQuery(e.target.value)}
+              placeholder="搜索计算器（如离心、PCR、抗体、计时）…"
+              aria-label="搜索计算器"
+              className={`min-h-[44px] w-full rounded-brand-sm pl-9 pr-10 text-sm ${uiSurfaces.input} ${uiSurfaces.focusRing}`}
+            />
+            {mobileQuery ? (
+              <button
+                type="button"
+                onClick={() => setMobileQuery('')}
+                aria-label="清空搜索"
+                className={`absolute right-1 top-1/2 flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-brand-sm ${uiSurfaces.mutedText} hover:text-[var(--brand-color-text)] ${uiSurfaces.focusRing}`}
+              >
+                <X size={16} aria-hidden="true" />
+              </button>
+            ) : null}
+          </div>
+        ) : null}
 
-        {/* Category filter pills: single-row scroll on mobile */}
-        <div className="flex gap-2 overflow-x-auto pb-1 sm:flex-wrap sm:overflow-visible">
-          <button
-            type="button"
-            onClick={() => setGroup('all')}
-            className={`min-h-[44px] shrink-0 rounded-brand-sm px-3 text-[length:var(--type-button)] font-medium transition-colors ${uiSurfaces.focusRing} ${
-              group === 'all' ? uiSurfaces.buttonPrimary : uiSurfaces.buttonSecondary
-            }`}
-          >
-            全部 ({calculators.length})
-          </button>
-          {CALCULATOR_GROUPS.map((g) => (
+        {/* Category filter pills + sorting entry */}
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex gap-2 overflow-x-auto pb-1 sm:flex-wrap sm:overflow-visible sm:pb-0">
             <button
-              key={g.id}
               type="button"
-              onClick={() => setGroup(g.id)}
+              onClick={() => setGroup('all')}
               className={`min-h-[44px] shrink-0 rounded-brand-sm px-3 text-[length:var(--type-button)] font-medium transition-colors ${uiSurfaces.focusRing} ${
-                group === g.id ? uiSurfaces.buttonPrimary : uiSurfaces.buttonSecondary
+                group === 'all' ? uiSurfaces.buttonPrimary : uiSurfaces.buttonSecondary
               }`}
             >
-              {g.label}
+              全部 ({calculators.length})
             </button>
-          ))}
+            {CALCULATOR_GROUPS.map((g) => (
+              <button
+                key={g.id}
+                type="button"
+                onClick={() => setGroup(g.id)}
+                className={`min-h-[44px] shrink-0 rounded-brand-sm px-3 text-[length:var(--type-button)] font-medium transition-colors ${uiSurfaces.focusRing} ${
+                  group === g.id ? uiSurfaces.buttonPrimary : uiSurfaces.buttonSecondary
+                }`}
+              >
+                {g.label}
+              </button>
+            ))}
+          </div>
+
+          <div className="flex shrink-0 items-center gap-2">
+            {isAuthenticated ? (
+              isSorting ? (
+                <button
+                  type="button"
+                  onClick={handleExitSort}
+                  className={`inline-flex min-h-[44px] items-center gap-1.5 rounded-brand-sm px-3.5 text-[length:var(--type-button)] font-medium transition-colors ${uiSurfaces.buttonPrimary} ${uiSurfaces.focusRing}`}
+                >
+                  <Check size={16} aria-hidden="true" />
+                  <span>完成排序</span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={handleEnterSort}
+                  className={`inline-flex min-h-[44px] items-center gap-1.5 rounded-brand-sm px-3.5 text-[length:var(--type-button)] font-medium transition-colors ${uiSurfaces.buttonSecondary} ${uiSurfaces.focusRing}`}
+                >
+                  <ArrowUpDown size={16} aria-hidden="true" />
+                  <span>调整排序</span>
+                </button>
+              )
+            ) : (
+              <Link
+                href="/login?callbackUrl=%2Fresearch-tools%2Fcalculators"
+                className={`inline-flex min-h-[44px] items-center gap-1.5 rounded-brand-sm px-3.5 text-[length:var(--type-button)] font-medium transition-colors ${uiSurfaces.buttonSecondary} ${uiSurfaces.focusRing}`}
+              >
+                <ArrowUpDown size={16} aria-hidden="true" />
+                <span>登录自定义排序</span>
+              </Link>
+            )}
+          </div>
         </div>
 
-        {/* Tool grid: 2 columns on mobile so every tool is easy to tap one-handed */}
-        {visibleCalculators.length > 0 ? (
+        {/* Sort mode view */}
+        {isAuthenticated && isSorting ? (
+          <div className="space-y-3">
+            <div className={`flex flex-col gap-2 rounded-brand border px-3.5 py-3 sm:flex-row sm:items-center sm:justify-between ${uiSurfaces.panel}`}>
+              <div className="min-w-0">
+                <p className={`text-xs font-medium ${uiSurfaces.titleText}`}>
+                  拖拽卡片或点击按钮调整顺序，自动同步到当前账号
+                </p>
+                {saveLabel ? (
+                  <p className={`mt-0.5 text-[11px] ${orderSaveState === 'error' ? 'text-red-500' : uiSurfaces.mutedText}`}>
+                    {saveLabel}
+                  </p>
+                ) : null}
+              </div>
+              <div className="flex shrink-0 items-center gap-2">
+                <button
+                  type="button"
+                  disabled={!hasCustomOrder}
+                  onClick={() => onResetOrder?.()}
+                  className={`inline-flex min-h-[44px] items-center gap-1.5 rounded-brand-sm px-3 text-xs font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${uiSurfaces.buttonSecondary} ${uiSurfaces.focusRing}`}
+                >
+                  <RotateCcw size={14} aria-hidden="true" />
+                  <span>恢复默认</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleExitSort}
+                  className={`inline-flex min-h-[44px] items-center gap-1.5 rounded-brand-sm px-3.5 text-xs font-medium transition-colors ${uiSurfaces.buttonPrimary} ${uiSurfaces.focusRing}`}
+                >
+                  <Check size={14} aria-hidden="true" />
+                  <span>完成排序</span>
+                </button>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
+              {orderedCalculators.map((calc, idx) => {
+                const isFirst = idx === 0;
+                const isLast = idx === orderedCalculators.length - 1;
+                const isDragOver = dragOverType === calc.type && draggedType !== calc.type;
+                return (
+                  <div
+                    key={calc.type}
+                    draggable
+                    onDragStart={(e) => {
+                      setDraggedType(calc.type);
+                      e.dataTransfer.effectAllowed = 'move';
+                      e.dataTransfer.setData('text/plain', calc.type);
+                    }}
+                    onDragOver={(e) => {
+                      e.preventDefault();
+                      if (draggedType && draggedType !== calc.type) {
+                        setDragOverType(calc.type);
+                      }
+                    }}
+                    onDragLeave={() => {
+                      if (dragOverType === calc.type) {
+                        setDragOverType(null);
+                      }
+                    }}
+                    onDrop={(e) => {
+                      e.preventDefault();
+                      handleDrop(calc.type);
+                    }}
+                    onDragEnd={() => {
+                      setDraggedType(null);
+                      setDragOverType(null);
+                    }}
+                    className={`flex min-h-[56px] items-center justify-between gap-2 rounded-brand border px-2.5 py-2 transition-colors ${uiSurfaces.panel} ${
+                      isDragOver
+                        ? 'border-[var(--brand-color-primary)] bg-[var(--surface-hover)]'
+                        : ''
+                    } ${draggedType === calc.type ? 'opacity-60' : ''}`}
+                  >
+                    <div className="flex min-w-0 flex-1 items-center gap-2">
+                      <span className={`shrink-0 cursor-grab ${uiSurfaces.mutedText}`} aria-hidden="true">
+                        <GripVertical size={16} />
+                      </span>
+                      <span className={`w-6 shrink-0 text-center text-xs font-medium tabular-nums ${uiSurfaces.mutedText}`}>
+                        #{idx + 1}
+                      </span>
+                      <span className={`shrink-0 ${uiSurfaces.textInteractive}`}>{calc.icon}</span>
+                      <span className="min-w-0 flex-1">
+                        <span className={`block truncate text-xs font-medium ${uiSurfaces.titleText}`}>
+                          {calc.name}
+                        </span>
+                        <span className={`block truncate text-[11px] ${uiSurfaces.mutedText}`}>
+                          {GROUP_LABEL_MAP.get(calc.group) ?? ''}
+                        </span>
+                      </span>
+                    </div>
+
+                    <div className="flex shrink-0 items-center gap-1">
+                      <button
+                        type="button"
+                        disabled={isFirst}
+                        onClick={() => handleMove(calc.type, 'top')}
+                        aria-label={`将${calc.name}置顶`}
+                        className={`flex min-h-[44px] min-w-[44px] items-center justify-center rounded-brand-sm border border-transparent transition-colors hover:bg-[var(--surface-hover)] disabled:cursor-not-allowed disabled:opacity-35 ${uiSurfaces.textSecondary} ${uiSurfaces.focusRing}`}
+                      >
+                        <ArrowUpToLine size={15} aria-hidden="true" />
+                      </button>
+                      <button
+                        type="button"
+                        disabled={isFirst}
+                        onClick={() => handleMove(calc.type, 'up')}
+                        aria-label={`将${calc.name}上移`}
+                        className={`flex min-h-[44px] min-w-[44px] items-center justify-center rounded-brand-sm border border-transparent transition-colors hover:bg-[var(--surface-hover)] disabled:cursor-not-allowed disabled:opacity-35 ${uiSurfaces.textSecondary} ${uiSurfaces.focusRing}`}
+                      >
+                        <ArrowUp size={15} aria-hidden="true" />
+                      </button>
+                      <button
+                        type="button"
+                        disabled={isLast}
+                        onClick={() => handleMove(calc.type, 'down')}
+                        aria-label={`将${calc.name}下移`}
+                        className={`flex min-h-[44px] min-w-[44px] items-center justify-center rounded-brand-sm border border-transparent transition-colors hover:bg-[var(--surface-hover)] disabled:cursor-not-allowed disabled:opacity-35 ${uiSurfaces.textSecondary} ${uiSurfaces.focusRing}`}
+                      >
+                        <ArrowDown size={15} aria-hidden="true" />
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        ) : visibleCalculators.length > 0 ? (
+          /* Tool grid: 2 columns on mobile so every tool is easy to tap one-handed */
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">
             {visibleCalculators.map((calc) => {
               const isActive = activeType === calc.type;

@@ -9,10 +9,5 @@ export default function ResearchToolsCalculatorsClient() {
   const calculatorParam = searchParams.get('calculator');
   const initialCalculatorType = isCalculatorType(calculatorParam) ? calculatorParam : undefined;
 
-  return (
-    <CalculatorsPanel
-      key={initialCalculatorType ?? 'default'}
-      initialType={initialCalculatorType}
-    />
-  );
+  return <CalculatorsPanel initialType={initialCalculatorType} />;
 }
