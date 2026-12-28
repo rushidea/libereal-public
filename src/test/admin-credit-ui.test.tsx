@@ -60,6 +60,8 @@ const baseSummary: CustomerCreditSummary = {
   temporaryLimit: 0,
   temporaryUntil: null,
   activeTemporaryLimit: 0,
+  bluePointsTemporaryLimit: 0,
+  bluePointsCreditSource: 'none',
   effectiveLimit: 5000,
   usedAmount: 0,
   availableAmount: 5000,
@@ -326,6 +328,7 @@ describe('credit summary helpers and admin credit UI', () => {
       group: null,
       lastLoginAt: '2026-12-10T10:30:00.000Z',
       overdueBalance: 0,
+      bluePointsCredit: { limit: 0, source: 'none' },
       creditAccount: {
         id: 'credit_row_1',
         baseLimit: 5000,
@@ -342,6 +345,8 @@ describe('credit summary helpers and admin credit UI', () => {
         used: 0,
         availableAmount: 5000,
         overdueBalance: 0,
+        bluePointsTemporaryLimit: 0,
+        bluePointsCreditSource: 'none',
       },
     };
     const initialDetail: UserDetail = {
@@ -476,6 +481,7 @@ describe('credit summary helpers and admin credit UI', () => {
       group: null,
       lastLoginAt: '2026-12-10T10:30:00.000Z',
       overdueBalance: 0,
+      bluePointsCredit: { limit: 0, source: 'none' },
       creditAccount: {
         id: 'credit_target',
         baseLimit: 5000,
@@ -492,6 +498,8 @@ describe('credit summary helpers and admin credit UI', () => {
         used: 0,
         availableAmount: 5000,
         overdueBalance: 0,
+        bluePointsTemporaryLimit: 0,
+        bluePointsCreditSource: 'none',
       },
     };
     const updatedCreditAccount = {
@@ -806,5 +814,56 @@ describe('credit summary helpers and admin credit UI', () => {
       expect(screen.queryByText('待授信审核')).toBeNull();
     });
     expect(screen.queryByText(/订单已提交，待人工授信审核/)).toBeNull();
+  });
+
+  it('displays blue-points temporary credit breakdown, deducts it from shortfall fill, and warns on credit_limited > ¥5,000', () => {
+    render(
+      <CustomerCreditEditor
+        userId="u-bp-1"
+        userName="蓝分用户"
+        tier="standard"
+        summary={{
+          ...baseSummary,
+          baseLimit: 5000,
+          permanentLimit: 5000,
+          bluePointsTemporaryLimit: 10000,
+          bluePointsCreditSource: 'group',
+          effectiveLimit: 15000,
+          availableAmount: 15000,
+          hasAccount: true,
+        }}
+        canWriteCredit
+        suggestedMinTotal={18000}
+        onSaved={vi.fn()}
+      />,
+    );
+    expect(screen.getByText(/含蓝色积分默认临时授信/)).toBeInTheDocument();
+    expect(screen.getByText(/课题组共享蓝色积分/)).toBeInTheDocument();
+    // Shortfall should be 18000 - 5000 - 10000 = 3000 (not 13000)
+    expect(screen.getByRole('button', { name: /填入本单所需临时额度 \(\+¥3,000\)/ })).toBeInTheDocument();
+
+    // credit_limited warning when suggestedMinTotal > 5000
+    render(
+      <CustomerCreditEditor
+        userId="u-bp-2"
+        userName="限额用户"
+        tier="standard"
+        summary={{
+          ...baseSummary,
+          baseLimit: 5000,
+          permanentLimit: 5000,
+          bluePointsTemporaryLimit: 10000,
+          bluePointsCreditSource: 'personal',
+          effectiveLimit: 5000,
+          availableAmount: 5000,
+          status: 'credit_limited',
+          hasAccount: true,
+        }}
+        canWriteCredit
+        suggestedMinTotal={8000}
+        onSaved={vi.fn()}
+      />,
+    );
+    expect(screen.getByText(/逾期限额（¥5,000 封顶）/)).toBeInTheDocument();
   });
 });

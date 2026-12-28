@@ -241,10 +241,12 @@ export function UsersTable({
                       <StatusDotBadge tone={creditTone} title={`已用 ${formatUserMoney(account.usedAmount)} / 额度 ${formatUserMoney(account.effectiveLimit)}`}>
                         {userLabel(creditStatusLabels, account.status)}
                       </StatusDotBadge>
-                      <div className={`truncate tabular-nums ${secondary}`} title={`已用 ${formatUserMoney(account.usedAmount)} · 额度 ${formatUserMoney(account.effectiveLimit)}`}>
+                      <div className={`truncate tabular-nums ${secondary}`} title={`已用 ${formatUserMoney(account.usedAmount)} · 额度 ${formatUserMoney(account.effectiveLimit)}${(account.bluePointsTemporaryLimit ?? 0) > 0 ? `（含蓝分授信 ${formatUserMoney(account.bluePointsTemporaryLimit)}）` : ''}`}>
                         已用 {formatUserMoney(account.usedAmount)} / {formatUserMoney(account.effectiveLimit)}
                       </div>
                     </>
+                  ) : user.bluePointsCredit && user.bluePointsCredit.limit > 0 ? (
+                    <span className={`tabular-nums ${secondary}`}>蓝分临时授信 {formatUserMoney(user.bluePointsCredit.limit)}</span>
                   ) : <span className={secondary}>未开通</span>}
                   {canReadCredit && user.overdueBalance != null && user.overdueBalance > 0 && (
                     <div className="text-[11px] font-medium tabular-nums text-[var(--brand-color-error-text)]">

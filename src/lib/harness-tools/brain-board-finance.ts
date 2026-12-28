@@ -239,6 +239,41 @@ function profitReading(groups: ReturnType<typeof profitGroups>) {
 
 const arSpecs = [duration('dso', '应收周转天数'), rate('collection_rate', '当期回款率'), rate('overdue_rate', '逾期余额占比'),
   rate('credit_utilization', '现时授信使用率'), rate('default_rate', '违约率'), ...agingBrackets];
+function totalBoardCreditLimitCents(rows: FinanceData['credit'], now: Date): number | null {
+  let baseAndPersonalSum = 0;
+  const activeGroups = new Map<string, { cashWalletCents: number; extraCapacityCents: number }>();
+  for (const row of rows) {
+    const personalCents = Math.max(0, Math.round(row.user.cashWalletCents ?? 0));
+    const baseWithPersonal = decimalCents(creditLimitForAccount({
+      ...row,
+      bluePointsTemporaryLimit: personalCents / 100,
+    }, now));
+    if (baseWithPersonal === null) return null;
+    baseAndPersonalSum += baseWithPersonal;
+
+    const group = row.user.researchGroupMembership?.group;
+    if (group && group.status === 'active') {
+      const groupCents = Math.max(0, Math.round(group.cashWalletCents ?? 0));
+      if (groupCents > personalCents) {
+        const withGroup = decimalCents(creditLimitForAccount({
+          ...row,
+          bluePointsTemporaryLimit: groupCents / 100,
+        }, now));
+        if (withGroup === null) return null;
+        const extra = Math.max(0, withGroup - baseWithPersonal);
+        const existing = activeGroups.get(group.id);
+        if (existing) existing.extraCapacityCents += extra;
+        else activeGroups.set(group.id, { cashWalletCents: groupCents, extraCapacityCents: extra });
+      }
+    }
+  }
+  let groupAdditionSum = 0;
+  for (const group of activeGroups.values()) {
+    groupAdditionSum += Math.min(group.cashWalletCents, group.extraCapacityCents);
+  }
+  return baseAndPersonalSum + groupAdditionSum;
+}
+
 function arReading(data: FinanceData, facts: FinanceFacts, window: Window) {
   const opening = facts.outstanding(window.start);
   const closing = facts.outstanding(window.end);
@@ -265,7 +300,7 @@ function arReading(data: FinanceData, facts: FinanceFacts, window: Window) {
     }));
   const days = (window.end - window.start) / dayMilliseconds;
   const creditUsed = window.end > facts.currentTime ? sumCents(data.credit.map(row => decimalCents(row.usedAmount))) : null;
-  const creditLimit = window.end > facts.currentTime ? sumCents(data.credit.map(row => decimalCents(creditLimitForAccount(row, new Date(facts.currentTime))))) : null;
+  const creditLimit = window.end > facts.currentTime ? totalBoardCreditLimitCents(data.credit, new Date(facts.currentTime)) : null;
   return {
     dso: starting !== null && outstanding !== null && creditSales ? Math.round((starting + outstanding) / 2 / creditSales * days * 100) / 100 : null,
     collection_rate: percent(received, due), overdue_rate: percent(overdue, outstanding),

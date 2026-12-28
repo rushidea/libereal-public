@@ -6,7 +6,12 @@ import { calculateOrderPoints } from '@/lib/points';
 import { creditOrderPendingRebatePoints, settlePendingRebatePointsIfEligible } from '@/lib/points-dual-wallet-service';
 import { DEFAULT_TIER, TIERS } from '@/lib/discount';
 import { isPostDeliveryPaymentMethod } from '@/data/payment-methods';
-import { formatCreditDateForInput, type CustomerCreditSummary } from '@/lib/credit-summary';
+import { formatCreditDateForInput, type BluePointsCreditSource, type CustomerCreditSummary } from '@/lib/credit-summary';
+import {
+  permanentAndManualLimitCents,
+  resolveUserBluePointsCredit,
+  type PendingCashWalletDeduction,
+} from '@/lib/blue-points-credit';
 import { INACTIVE_ORDER_STATUSES } from '@/lib/order-domain';
 import { collectibleReceivableCents, receivableOrderBalance } from '@/lib/receivable-balance';
 import { recalculateUserTier } from '@/lib/customer-tiering';
@@ -79,7 +84,14 @@ export function creditStatusForOverdueReceivables(input: {
 }
 
 export function creditLimitForAccount(
-  account: { baseLimit: number; overrideLimit: number | null; temporaryLimit: number; temporaryUntil: Date | null; status?: string },
+  account: {
+    baseLimit: number;
+    overrideLimit: number | null;
+    temporaryLimit: number;
+    temporaryUntil: Date | null;
+    status?: string;
+    bluePointsTemporaryLimit?: number;
+  },
   now = new Date(),
 ): number {
   const limit = effectiveCreditLimit(account, now);
@@ -93,10 +105,14 @@ export function effectiveCreditLimit(account: {
   overrideLimit: number | null;
   temporaryLimit: number;
   temporaryUntil: Date | null;
+  bluePointsTemporaryLimit?: number;
 }, now = new Date()) {
   const permanent = account.overrideLimit ?? account.baseLimit;
   const temporary = account.temporaryUntil && account.temporaryUntil >= now ? account.temporaryLimit : 0;
-  return permanent + temporary;
+  const bluePoints = Number.isFinite(account.bluePointsTemporaryLimit) && (account.bluePointsTemporaryLimit ?? 0) > 0
+    ? (account.bluePointsTemporaryLimit as number)
+    : 0;
+  return roundCents(permanent + temporary + bluePoints);
 }
 
 export function defaultCreditLimitForTier(tierName: string | null | undefined): number {
@@ -117,6 +133,10 @@ export function summarizeCustomerCredit(
   user: { tier?: string | null },
   account: CreditAccountSnapshot | null | undefined,
   now = new Date(),
+  bluePoints?: {
+    bluePointsTemporaryLimit?: number;
+    bluePointsCreditSource?: BluePointsCreditSource;
+  } | null,
 ): CustomerCreditSummary {
   const tierDefaultLimit = defaultCreditLimitForTier(user.tier);
   const baseLimit = account ? account.baseLimit : tierDefaultLimit;
@@ -126,6 +146,12 @@ export function summarizeCustomerCredit(
   const rawTemporaryUntil = account?.temporaryUntil ? new Date(account.temporaryUntil) : null;
   const temporaryUntilDate = rawTemporaryUntil && !Number.isNaN(rawTemporaryUntil.getTime()) ? rawTemporaryUntil : null;
   const activeTemporaryLimit = temporaryUntilDate && temporaryUntilDate >= now ? temporaryLimit : 0;
+  const bluePointsTemporaryLimit = Number.isFinite(bluePoints?.bluePointsTemporaryLimit) && (bluePoints?.bluePointsTemporaryLimit ?? 0) > 0
+    ? roundCents(bluePoints!.bluePointsTemporaryLimit!)
+    : 0;
+  const bluePointsCreditSource: BluePointsCreditSource = bluePointsTemporaryLimit > 0
+    ? (bluePoints?.bluePointsCreditSource ?? 'personal')
+    : 'none';
   const status = account?.status ?? 'active';
   const effectiveLimit = creditLimitForAccount({
     baseLimit,
@@ -133,6 +159,7 @@ export function summarizeCustomerCredit(
     temporaryLimit,
     temporaryUntil: temporaryUntilDate,
     status,
+    bluePointsTemporaryLimit,
   }, now);
   const usedAmount = roundCents(account?.usedAmount ?? 0);
   const availableAmount = roundCents(effectiveLimit - usedAmount);
@@ -144,6 +171,8 @@ export function summarizeCustomerCredit(
     temporaryLimit,
     temporaryUntil: temporaryUntilDate ? temporaryUntilDate.toISOString() : null,
     activeTemporaryLimit,
+    bluePointsTemporaryLimit,
+    bluePointsCreditSource,
     effectiveLimit,
     usedAmount,
     availableAmount,
@@ -182,7 +211,13 @@ export function parseTemporaryUntilInput(
 
 export async function evaluatePostDeliveryCredit(
   db: CreditReader,
-  input: { userId: string | null; email: string; paymentMethod: string | null; total: number },
+  input: {
+    userId: string | null;
+    email: string;
+    paymentMethod: string | null;
+    total: number;
+    pendingCashWalletDeduction?: PendingCashWalletDeduction;
+  },
   now = new Date(),
 ) {
   if (!isPostDeliveryPaymentMethod(input.paymentMethod)) {
@@ -194,8 +229,11 @@ export async function evaluatePostDeliveryCredit(
   if (!user) {
     return { applicable: false as const };
   }
-  const account = await db.creditAccount.findUnique({ where: { userId: user.id } });
-  const summary = summarizeCustomerCredit(user, account, now);
+  const [account, bluePoints] = await Promise.all([
+    db.creditAccount.findUnique({ where: { userId: user.id } }),
+    resolveUserBluePointsCredit(db, user.id, { now, pendingDeduction: input.pendingCashWalletDeduction }),
+  ]);
+  const summary = summarizeCustomerCredit(user, account, now, bluePoints);
   const suspended = !['active', 'credit_limited'].includes(summary.status);
   const projectedUsed = roundCents(summary.usedAmount + input.total);
   const exceedsLimit = projectedUsed > summary.effectiveLimit;
@@ -230,10 +268,32 @@ export async function reserveOrderCredit(tx: Tx, orderId: string, actorId?: stri
   if (!user) throw new Error('CREDIT_USER_NOT_FOUND');
   const account = await ensureCreditAccount(tx, user.id, user.tier);
   if (!['active', 'credit_limited'].includes(account.status)) throw new Error('CREDIT_ACCOUNT_SUSPENDED');
-  const limit = roundCents(creditLimitForAccount(account));
+  const now = new Date();
+  const bluePoints = await resolveUserBluePointsCredit(tx, user.id, { now });
+  const limit = roundCents(creditLimitForAccount({
+    ...account,
+    bluePointsTemporaryLimit: bluePoints.bluePointsTemporaryLimit,
+  }, now));
   const orderAmount = roundCents(order.total);
   const usedAmount = roundCents(account.usedAmount + orderAmount);
   if (usedAmount > limit) throw new Error('CREDIT_LIMIT_EXCEEDED');
+  const permAndManualCents = permanentAndManualLimitCents(user.tier, account, now);
+  const newUsedCents = Math.round((usedAmount + Number.EPSILON) * 100);
+  const newBlueBackedCents = Math.max(0, newUsedCents - permAndManualCents);
+  const reliesOnGroupPool = bluePoints.groupActive
+    && bluePoints.groupId !== null
+    && newBlueBackedCents > bluePoints.personalCashWalletCents;
+  if (reliesOnGroupPool && bluePoints.groupId) {
+    const groupLocked = await tx.researchGroup.updateMany({
+      where: {
+        id: bluePoints.groupId,
+        status: 'active',
+        cashWalletCents: bluePoints.groupCashWalletCents,
+      },
+      data: { updatedAt: now },
+    });
+    if (groupLocked.count !== 1) throw new Error('CREDIT_LIMIT_EXCEEDED');
+  }
   const history = actorId && order.status === 'confirmed' ? await tx.orderStatusHistory.findFirst({
     where: { orderId, fromStatus: 'pending', toStatus: 'confirmed', actorId },
     orderBy: { createdAt: 'desc' }, select: { createdAt: true, metadata: true },
@@ -241,8 +301,12 @@ export async function reserveOrderCredit(tx: Tx, orderId: string, actorId?: stri
   const merchant = jsonObject(history?.metadata);
   const acceptedAt = history && merchant?.actorType === 'libereal_admin' && merchant.action === 'accept_order'
     && merchant.version === 2 ? history.createdAt : null;
-  const confirmedAt = acceptedAt ?? new Date();
-  await tx.creditAccount.update({ where: { id: account.id }, data: { usedAmount } });
+  const confirmedAt = acceptedAt ?? now;
+  const accountUpdated = await tx.creditAccount.updateMany({
+    where: { id: account.id, usedAmount: account.usedAmount },
+    data: { usedAmount },
+  });
+  if (accountUpdated.count !== 1) throw new Error('CREDIT_RESERVATION_CONFLICT');
   await tx.creditTransaction.create({ data: { userId: user.id, orderId, type: 'reserve', amount: orderAmount, balanceAfter: usedAmount, actorId } });
   await tx.order.update({ where: { id: orderId }, data: { customerId: user.id } });
   return tx.accountReceivable.create({
@@ -323,6 +387,7 @@ export async function syncUnsettledReceivableAmount(
   orderId: string,
   nextTotal: number,
   actorId?: string | null,
+  options?: { pendingCashWalletDeduction?: PendingCashWalletDeduction },
 ): Promise<UnsettledReceivableSync | null> {
   if (!Number.isFinite(nextTotal) || nextTotal < 0) throw new Error('INVALID_ORDER_AMOUNT');
   const receivable = await tx.accountReceivable.findUnique({ where: { orderId } });
@@ -345,7 +410,15 @@ export async function syncUnsettledReceivableAmount(
   if (usedAmount < 0) throw new Error('CREDIT_USED_INVALID');
   if (delta > 0) {
     if (!['active', 'credit_limited'].includes(account.status)) throw new Error('CREDIT_ACCOUNT_SUSPENDED');
-    if (usedAmount > creditLimitForAccount(account)) throw new Error('CREDIT_LIMIT_EXCEEDED');
+    const now = new Date();
+    const bluePoints = await resolveUserBluePointsCredit(tx, receivable.userId, {
+      now,
+      pendingDeduction: options?.pendingCashWalletDeduction,
+    });
+    if (usedAmount > creditLimitForAccount({
+      ...account,
+      bluePointsTemporaryLimit: bluePoints.bluePointsTemporaryLimit,
+    }, now)) throw new Error('CREDIT_LIMIT_EXCEEDED');
   }
 
   await tx.creditAccount.update({ where: { id: account.id }, data: { usedAmount } });

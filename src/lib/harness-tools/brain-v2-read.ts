@@ -8,6 +8,7 @@ import { orderItemView } from '@/lib/commerce-records';
 import { isAdminEmail } from '@/lib/auth-helpers';
 import { userSearch } from '@/lib/admin-user-query';
 import { creditLimitForAccount, evaluatePostDeliveryCredit, retentionProgress, spend24mByUser } from '@/lib/customer-credit';
+import { resolveBatchUsersBluePointsCredit } from '@/lib/blue-points-credit';
 import { type FinanceWorkspace, invoiceStatus } from '@/lib/finance-workspace';
 import { hasEncryptedInvoiceFile } from '@/lib/invoice-storage';
 import { ORDER_APPROVAL_INCLUDE, merchantOrderApprovalPreview } from '@/lib/order-approval';
@@ -1572,7 +1573,7 @@ async function enrichBrainUsers(tx: Db, rows: BrainUserRow[], now: Date) {
   if (!rows.length) return [];
   const ids = rows.map(row => row.id);
   const overdueWhere = { OR: [{ status: 'overdue' }, { status: 'open', dueAt: { lt: now } }] };
-  const [spend24m, overdueGroups, orgRequests, redemptions] = await Promise.all([
+  const [spend24m, overdueGroups, orgRequests, redemptions, bluePointsByUserId] = await Promise.all([
     spend24mByUser(tx, ids, now),
     tx.accountReceivable.groupBy({
       by: ['userId'],
@@ -1590,6 +1591,7 @@ async function enrichBrainUsers(tx: Db, rows: BrainUserRow[], now: Date) {
       where: { userId: { in: ids }, status: 'pending' },
       _count: { _all: true },
     }),
+    resolveBatchUsersBluePointsCredit(tx, ids, now),
   ]);
   const overdueMap = new Map(overdueGroups.map(row => [row.userId, { count: row._count._all, amount: row._sum.amount ?? 0 }]));
   const orgReqMap = new Map(orgRequests.map(row => [row.requesterUserId, row._count._all]));
@@ -1598,7 +1600,10 @@ async function enrichBrainUsers(tx: Db, rows: BrainUserRow[], now: Date) {
   return rows.map(({ creditAccount, ownedOrganizations, organizationMemberships, researchGroupMembership, ...row }) => {
     const expectedVersion = brainV2UserVersion(row);
     const { reviewSummary, availableActions } = userReviewState(row, expectedVersion);
-    const limit = creditAccount ? creditLimitForAccount(creditAccount, now) : null;
+    const bp = bluePointsByUserId.get(row.id);
+    const limit = creditAccount
+      ? creditLimitForAccount({ ...creditAccount, bluePointsTemporaryLimit: bp?.bluePointsTemporaryLimit ?? 0 }, now)
+      : null;
     const overdue = overdueMap.get(row.id) ?? { count: 0, amount: 0 };
     return {
       ...brainV2Privacy('business_sensitive', 'customer_contact', 'customer_institution'),
@@ -1618,8 +1623,10 @@ async function enrichBrainUsers(tx: Db, rows: BrainUserRow[], now: Date) {
         ...creditAccount,
         limit,
         effectiveLimit: limit,
-        availableAmount: limit - creditAccount.usedAmount,
+        availableAmount: Math.round(((limit - creditAccount.usedAmount) + Number.EPSILON) * 100) / 100,
         overdueBalance: overdue.amount,
+        bluePointsTemporaryLimit: bp?.bluePointsTemporaryLimit ?? 0,
+        bluePointsCreditSource: bp?.bluePointsCreditSource ?? 'none',
       } : null,
       reviewSummary,
       availableActions,

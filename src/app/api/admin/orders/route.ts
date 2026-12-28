@@ -21,6 +21,7 @@ import { adminOrderResolvedLineError, parseAdminOrderCreateCharges } from '@/lib
 import { reviewCommerceLinesWithCatalog } from '@/lib/commerce-line-catalog';
 import { isPostDeliveryPaymentMethod, normalizeOrderPaymentMethod } from '@/data/payment-methods';
 import { summarizeCustomerCredit } from '@/lib/customer-credit';
+import { resolveBatchUsersBluePointsCredit } from '@/lib/blue-points-credit';
 import type { OrderCreditReviewBadge } from '@/lib/credit-summary';
 import { orderAutoCloseAt } from '@/lib/order-auto-close';
 import { computeStagnationCategory } from '@/lib/sf-express/status-dictionary';
@@ -291,6 +292,7 @@ export async function GET(req: NextRequest) {
         ])
       : [[], []];
     const flaggedOrderIds = new Set(flaggedEvents.map((event) => event.orderId));
+    const bluePointsByUserId = await resolveBatchUsersBluePointsCredit(prisma, creditUsers.map((u) => u.id), now);
     const creditUserById = new Map(creditUsers.map((u) => [u.id, u]));
     const creditUserByEmail = new Map(creditUsers.map((u) => [u.email.toLowerCase(), u]));
 
@@ -311,7 +313,12 @@ export async function GET(req: NextRequest) {
           ?? creditUserByEmail.get(order.email.toLowerCase());
         const flaggedAtSubmission = flaggedOrderIds.has(order.id);
         if (creditUser) {
-          const creditSummary = summarizeCustomerCredit(creditUser, creditUser.creditAccount, now);
+          const creditSummary = summarizeCustomerCredit(
+            creditUser,
+            creditUser.creditAccount,
+            now,
+            bluePointsByUserId.get(creditUser.id),
+          );
           const suspended = !['active', 'credit_limited'].includes(creditSummary.status);
           const projectedUsed = Math.round((creditSummary.usedAmount + order.total + Number.EPSILON) * 100) / 100;
           const exceedsLimit = projectedUsed > creditSummary.effectiveLimit;

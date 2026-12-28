@@ -82,14 +82,10 @@ export default function CheckoutPointsInlineControls({
     const activeSource: DualWalletSource = walletSource === 'group' && groupUsable ? 'group' : 'personal';
     const sourceLabel = activeSource === 'group' ? '课题组账户' : '个人账户';
 
-    const availableCashCents =
-      activeSource === 'group' && dw.group
-        ? dw.group.cashWalletCents
-        : dw.personal.cashWalletCents;
-    const availableRebatePoints =
-      activeSource === 'group' && dw.group
-        ? dw.group.rebatePoints
-        : dw.personal.rebatePoints;
+    const activeWallet = activeSource === 'group' && dw.group ? dw.group : dw.personal;
+    const lockedCashCents = activeWallet.lockedCashWalletCents ?? 0;
+    const availableCashCents = activeWallet.spendableCashWalletCents ?? activeWallet.cashWalletCents;
+    const availableRebatePoints = activeWallet.rebatePoints;
 
     const maxOrderCap = pricingPreviewDualWallet
       ? (pricingPreviewDualWallet.totals.maxOrderRebateRedeemPoints
@@ -352,6 +348,11 @@ export default function CheckoutPointsInlineControls({
                   {sourceLabel}可用 {formatBluePointsFromCents(availableCashCents)} · 本单剩余可抵 {formatBluePointsFromCents(remainingAfterGreenCents)} 蓝分
                 </span>
               </div>
+              {lockedCashCents > 0 && (
+                <p className="text-[11px] text-[var(--brand-color-warning-text)]">
+                  其中 {formatBluePointsFromCents(lockedCashCents)} 蓝分正用于未结账期授信担保，回款结清后自动恢复可用。
+                </p>
+              )}
 
               <div className="flex items-center gap-2">
                 <input

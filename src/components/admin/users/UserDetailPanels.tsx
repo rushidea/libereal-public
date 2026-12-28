@@ -409,12 +409,27 @@ export function CreditTab({ user, draft, canEdit, canReadCredit, busy, asOf, onC
             <DetailValue label="可用额度" value={formatUserMoney(account.availableAmount)} />
             <DetailValue label="临时额度" value={formatUserMoney(account.temporaryLimit)} />
             <DetailValue label="临时额度截止" value={formatUserDate(account.temporaryUntil)} />
+            <DetailValue
+              label="蓝分临时授信"
+              value={(account.bluePointsTemporaryLimit ?? 0) > 0
+                ? `${formatUserMoney(account.bluePointsTemporaryLimit)}（${account.bluePointsCreditSource === 'group' ? '课题组共享蓝分' : '个人蓝分'}）`
+                : formatUserMoney(0)}
+            />
             <DetailValue label="账期" value={`${account.paymentTermDays} 天`} />
             <DetailValue label="授信状态" value={userLabel(creditStatusLabels, account.status)} />
             <DetailValue label="状态来源" value={userLabel({ system: '系统', manual: '人工' }, account.statusSource)} />
             <DetailValue label="人工解锁时间" value={formatUserDate(account.manuallyUnlockedAt)} />
           </dl>
-        ) : <p className={`text-sm ${uiSurfaces.textSecondary}`}>尚未建立授信账户。</p>}
+        ) : (
+          <div className="space-y-1.5">
+            <p className={`text-sm ${uiSurfaces.textSecondary}`}>尚未建立授信账户。</p>
+            {user.bluePointsCredit && user.bluePointsCredit.limit > 0 && (
+              <p className={`text-xs ${uiSurfaces.textSecondary}`}>
+                当前可享蓝色积分默认临时授信 <span className="font-medium tabular-nums text-[var(--brand-color-text)]">{formatUserMoney(user.bluePointsCredit.limit)}</span>（{user.bluePointsCredit.source === 'group' ? '课题组共享蓝分' : '个人蓝分'}，下单或接单时自动生效）。
+              </p>
+            )}
+          </div>
+        )}
       </Panel>
 
       {canEdit && (

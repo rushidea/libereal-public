@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { requireAdmin } from '@/lib/session';
 import { summarizeCustomerCredit } from '@/lib/customer-credit';
+import { resolveBatchUsersBluePointsCredit, type UserBluePointsCreditState } from '@/lib/blue-points-credit';
 
 export async function GET() {
   const admin = await requireAdmin('customers.read');
@@ -33,11 +34,14 @@ export async function GET() {
         _max: { lastSeenAt: true },
       });
     const now = new Date();
+    const bluePointsByUserId = users.length === 0
+      ? new Map<string, UserBluePointsCreditState>()
+      : await resolveBatchUsersBluePointsCredit(prisma, users.map(user => user.id), now);
     const lastLoginAtByUserId = new Map(lastSeen.map(row => [row.userId, row._max.lastSeenAt]));
     return NextResponse.json(users.map(user => ({
       ...user,
       lastLoginAt: lastLoginAtByUserId.get(user.id) ?? null,
-      creditSummary: summarizeCustomerCredit(user, user.creditAccount, now),
+      creditSummary: summarizeCustomerCredit(user, user.creditAccount, now, bluePointsByUserId.get(user.id)),
     })));
   } catch (err) {
     console.error('[users GET] error:', err);

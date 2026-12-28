@@ -2,6 +2,7 @@ import type { Prisma } from '@prisma/client';
 import { isPostDeliveryPaymentMethod, normalizeOrderPaymentMethod } from '@/data/payment-methods';
 import { customerCashProjection, postVerifiedCustomerCash } from '@/lib/customer-cash';
 import { creditLimitForAccount, orderCreditHeldCents } from '@/lib/customer-credit';
+import { resolveUserBluePointsCredit } from '@/lib/blue-points-credit';
 import { orderApprovalTerms } from '@/lib/order-approval';
 import { isActivePurchaseOrder, readPurchaseAcceptance } from '@/lib/purchase-acceptance';
 import { pricingContentHash } from '@/lib/pricing-adjustment-approval';
@@ -78,12 +79,23 @@ async function creditEvidence(tx: Db, order: SourceOrder, outstandingCents: numb
     .reduce((sum, row) => sum + cents(row.amount), 0);
   if (originalHeld !== cents(order.total) && held !== outstandingCents) return null;
   if (Math.round(ar.amount * 100) < outstandingCents) return null;
-  const account = await tx.creditAccount.findUnique({ where: { userId: ar.userId } });
+  const [account, bluePoints] = await Promise.all([
+    tx.creditAccount.findUnique({ where: { userId: ar.userId } }),
+    resolveUserBluePointsCredit(tx, ar.userId),
+  ]);
   if (!account || !['active', 'credit_limited'].includes(account.status) || cents(account.usedAmount) < outstandingCents) return null;
   const credit: PurchaseCreditEvidence = { receivableId: ar.id, reserveId: reserves[0].id, accountId: account.id, userId: ar.userId,
-    owedCents: outstandingCents, occupiedCents: cents(account.usedAmount), limitCents: cents(creditLimitForAccount(account)),
+    owedCents: outstandingCents, occupiedCents: cents(account.usedAmount),
+    limitCents: cents(creditLimitForAccount({ ...account, bluePointsTemporaryLimit: bluePoints.bluePointsTemporaryLimit })),
     paymentTermDays: ar.paymentTermDaysSnapshot, dueAt: ar.dueAt?.toISOString() ?? null };
-  return { credit, terms: creditLimitTerms(account) };
+  return {
+    credit,
+    terms: creditLimitTerms(
+      bluePoints.bluePointsTemporaryLimit > 0
+        ? { ...account, bluePointsTemporaryLimit: bluePoints.bluePointsTemporaryLimit }
+        : account,
+    ),
+  };
 }
 
 export function purchaseCreditVersion(orderId: string, termsVersion: string, accepted: unknown, plan: PaymentPlan | null,

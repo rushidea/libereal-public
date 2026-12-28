@@ -566,6 +566,12 @@ export async function POST(
           email: inquiry.email,
           paymentMethod: orderPaymentMethod ?? null,
           total: orderTotal,
+          pendingCashWalletDeduction: txDualPreview
+            ? {
+                personalCents: txDualPreview.allocation.totals.personalCashWalletCentsUsed,
+                groupCents: txDualPreview.allocation.totals.groupCashWalletCentsUsed,
+              }
+            : undefined,
         });
         if (creditEval.applicable && creditEval.suspended) {
           throw new Error('CREDIT_ACCOUNT_SUSPENDED');

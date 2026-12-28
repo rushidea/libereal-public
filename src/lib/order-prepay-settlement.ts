@@ -1231,6 +1231,10 @@ export async function applyOrderPrepaySettlement(actor: PrepaySettlementActor, o
       const quotedDual = await quoteDualWalletPrepayAmounts(tx, releasedOrder, dualParams, coupon.adjustment, false, coupon.couponRuleConfig);
 
       const receivable = await tx.accountReceivable.findUnique({ where: { orderId: releasedOrder.id } });
+      const pendingCashWalletDeduction = {
+        personalCents: quotedDual.allocation.totals.personalCashWalletCentsUsed,
+        groupCents: quotedDual.allocation.totals.groupCashWalletCentsUsed,
+      };
       try {
         if (!receivable && isPostDeliveryPaymentMethod(releasedOrder.paymentMethod)) {
           await assertQuoteAcceptanceCredit(tx, {
@@ -1238,10 +1242,13 @@ export async function applyOrderPrepaySettlement(actor: PrepaySettlementActor, o
             email: releasedOrder.email,
             paymentMethod: releasedOrder.paymentMethod,
             total: quotedDual.amounts.total,
+            pendingCashWalletDeduction,
           });
         }
         if (receivable) {
-          await syncUnsettledReceivableAmount(tx, releasedOrder.id, quotedDual.amounts.total, actor.id);
+          await syncUnsettledReceivableAmount(tx, releasedOrder.id, quotedDual.amounts.total, actor.id, {
+            pendingCashWalletDeduction,
+          });
         }
       } catch (error) {
         if (error instanceof PrepaySettlementError) throw error;

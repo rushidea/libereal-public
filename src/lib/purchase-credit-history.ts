@@ -1,5 +1,6 @@
 import type { Prisma } from '@prisma/client';
 import { creditLimitForAccount } from '@/lib/customer-credit';
+import { resolveUserBluePointsCredit } from '@/lib/blue-points-credit';
 import { jsonObject } from '@/lib/order-catalog-repricing';
 import { pricingContentHash } from '@/lib/pricing-adjustment-approval';
 import { purchaseObject } from '@/lib/purchase-activity';
@@ -13,12 +14,22 @@ function money(value: number) {
 
 export function creditLimitTerms(value: unknown) {
   const raw = purchaseObject(value);
-  const { baseLimit, overrideLimit, temporaryLimit, temporaryUntil, status } = raw;
+  const { baseLimit, overrideLimit, temporaryLimit, temporaryUntil, status, bluePointsTemporaryLimit } = raw;
   if (typeof baseLimit !== 'number' || !Number.isFinite(baseLimit) || typeof temporaryLimit !== 'number' || !Number.isFinite(temporaryLimit)
     || (overrideLimit !== null && (typeof overrideLimit !== 'number' || !Number.isFinite(overrideLimit))) || typeof status !== 'string') return null;
   const until = temporaryUntil === null ? null : typeof temporaryUntil === 'string' || temporaryUntil instanceof Date ? new Date(temporaryUntil) : null;
   if (temporaryUntil !== null && (!until || !Number.isFinite(until.getTime()))) return null;
-  return { baseLimit, overrideLimit, temporaryLimit, temporaryUntil: until?.toISOString() ?? null, status };
+  const blue = typeof bluePointsTemporaryLimit === 'number' && Number.isFinite(bluePointsTemporaryLimit) && bluePointsTemporaryLimit > 0
+    ? Math.round((bluePointsTemporaryLimit + Number.EPSILON) * 100) / 100
+    : 0;
+  return {
+    baseLimit,
+    overrideLimit,
+    temporaryLimit,
+    temporaryUntil: until?.toISOString() ?? null,
+    status,
+    ...(blue > 0 ? { bluePointsTemporaryLimit: blue } : {}),
+  };
 }
 
 type LimitTerms = NonNullable<ReturnType<typeof creditLimitTerms>>;
@@ -29,10 +40,26 @@ export type PurchaseCreditEvidence = {
 };
 
 function limitAt(terms: LimitTerms, time: number) {
-  return money(creditLimitForAccount({ ...terms, temporaryUntil: terms.temporaryUntil ? new Date(terms.temporaryUntil) : null }, new Date(time)));
+  return money(creditLimitForAccount({
+    ...terms,
+    temporaryUntil: terms.temporaryUntil ? new Date(terms.temporaryUntil) : null,
+    bluePointsTemporaryLimit: terms.bluePointsTemporaryLimit,
+  }, new Date(time)));
 }
 
-const sameTerms = (left: LimitTerms, right: LimitTerms) => pricingContentHash(left) === pricingContentHash(right);
+const sameTerms = (left: LimitTerms, right: LimitTerms) => pricingContentHash({
+  baseLimit: left.baseLimit,
+  overrideLimit: left.overrideLimit,
+  temporaryLimit: left.temporaryLimit,
+  temporaryUntil: left.temporaryUntil,
+  status: left.status,
+}) === pricingContentHash({
+  baseLimit: right.baseLimit,
+  overrideLimit: right.overrideLimit,
+  temporaryLimit: right.temporaryLimit,
+  temporaryUntil: right.temporaryUntil,
+  status: right.status,
+});
 
 export async function purchaseCreditAt(tx: Db, order: SourceOrder, approvedBasis: unknown, approvedAt: number, at: number, owedCents: number) {
   const unproven = (reason: string) => ({ status: 'unproven' as const, reason, credit: null, auditIds: [] as string[], balanceId: null });
@@ -47,8 +74,15 @@ export async function purchaseCreditAt(tx: Db, order: SourceOrder, approvedBasis
     || (signed.userId && signed.userId !== userId) || reserve.createdAt.getTime() > approvedAt || ar.confirmedAt.getTime() > approvedAt
     || !allowedAmounts.includes(money(ar.amount)) || !allowedAmounts.includes(money(reserve.amount))
     || order.creditTransactions.some(row => row.type === 'release' && row.createdAt.getTime() <= at)) return unproven('reservation_not_proven');
-  const account = await tx.creditAccount.findUnique({ where: { userId } });
-  const current = creditLimitTerms(account);
+  const [account, currentBluePoints] = await Promise.all([
+    tx.creditAccount.findUnique({ where: { userId } }),
+    resolveUserBluePointsCredit(tx, userId),
+  ]);
+  const current = creditLimitTerms(
+    account && currentBluePoints.bluePointsTemporaryLimit > 0
+      ? { ...account, bluePointsTemporaryLimit: currentBluePoints.bluePointsTemporaryLimit }
+      : account,
+  );
   if (!account || !current || account.createdAt.getTime() > approvedAt || (signed.accountId && signed.accountId !== account.id)) return unproven('account_not_proven');
 
   const audit = await tx.auditLog.findMany({ where: { resource: 'customers', targetType: 'CreditAccount', targetId: account.id,
@@ -63,7 +97,8 @@ export async function purchaseCreditAt(tx: Db, order: SourceOrder, approvedBasis
   let terms = current;
   const useCurrent = accountTime < at && !dated.some(change => change.row.createdAt.getTime() >= at);
   if (!useCurrent) {
-    let previous = creditLimitTerms(basis.creditTerms) ?? dated[0]?.before;
+    const basisTerms = creditLimitTerms(basis.creditTerms);
+    let previous = basisTerms ?? dated[0]?.before;
     if (!previous || (typeof signed.limitCents === 'number' && limitAt(previous, approvedAt) !== signed.limitCents)) return unproven('approval_limit_not_proven');
     terms = previous;
     for (const { row, before, after } of dated) {
@@ -74,6 +109,25 @@ export async function purchaseCreditAt(tx: Db, order: SourceOrder, approvedBasis
       previous = after;
     }
     if (!sameTerms(previous, current)) return unproven('limit_history_incomplete');
+    const basisBlue = basisTerms?.bluePointsTemporaryLimit ?? 0;
+    if (basisBlue > 0) {
+      const [personalWalletChange, groupWalletChange] = await Promise.all([
+        tx.pointsLog.findFirst({
+          where: { userId, walletType: 'cash_wallet', createdAt: { gte: new Date(approvedAt) } },
+          select: { id: true },
+        }),
+        currentBluePoints.groupId
+          ? tx.groupPointsLog.findFirst({
+              where: { groupId: currentBluePoints.groupId, walletType: 'cash_wallet', createdAt: { gte: new Date(approvedAt) } },
+              select: { id: true },
+            })
+          : Promise.resolve(null),
+      ]);
+      if (personalWalletChange || groupWalletChange || currentBluePoints.bluePointsTemporaryLimit !== basisBlue) {
+        return unproven('limit_history_incomplete');
+      }
+      terms = { ...terms, bluePointsTemporaryLimit: basisBlue };
+    }
   }
 
   const balances = await tx.creditTransaction.findMany({ where: { userId, createdAt: { gte: reserve.createdAt, lte: new Date(at) } },

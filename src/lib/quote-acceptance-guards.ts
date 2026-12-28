@@ -1,6 +1,7 @@
 import type { Prisma } from '@prisma/client';
 import { checkoutCustomer } from '@/lib/checkout-account';
 import { creditLimitForAccount } from '@/lib/customer-credit';
+import { resolveUserBluePointsCredit, type PendingCashWalletDeduction } from '@/lib/blue-points-credit';
 import { TIERS } from '@/lib/discount';
 import { isPostDeliveryPaymentMethod } from '@/data/payment-methods';
 import { assertVariantCheckoutStock, variantIdFromOrderLine } from '@/lib/inventory';
@@ -58,15 +59,40 @@ export async function assertQuoteAcceptanceStock(db: GuardDb, lines: QuoteLine[]
 
 export async function assertQuoteAcceptanceCredit(
   db: GuardDb,
-  input: { userId: string | null; email: string; paymentMethod: string | null; total: number },
+  input: {
+    userId: string | null;
+    email: string;
+    paymentMethod: string | null;
+    total: number;
+    pendingCashWalletDeduction?: PendingCashWalletDeduction;
+  },
 ) {
   if (!isPostDeliveryPaymentMethod(input.paymentMethod)) return;
   const user = await checkoutCustomer(db, input.userId, input.email);
   if (!user) return;
-  const account = await db.creditAccount.findUnique({ where: { userId: user.id } });
+  const now = new Date();
+  const [account, bluePoints] = await Promise.all([
+    db.creditAccount.findUnique({ where: { userId: user.id } }),
+    resolveUserBluePointsCredit(db, user.id, {
+      now,
+      pendingDeduction: input.pendingCashWalletDeduction,
+    }),
+  ]);
   if (account && !['active', 'credit_limited'].includes(account.status)) throw new Error('CREDIT_ACCOUNT_SUSPENDED');
   const tierLimit = TIERS.find((tier) => tier.name === user.tier)?.creditLimit ?? TIERS[TIERS.length - 1].creditLimit;
-  const limit = account ? creditLimitForAccount(account) : tierLimit;
+  const limit = account
+    ? creditLimitForAccount({
+        ...account,
+        bluePointsTemporaryLimit: bluePoints.bluePointsTemporaryLimit,
+      }, now)
+    : creditLimitForAccount({
+        baseLimit: tierLimit,
+        overrideLimit: null,
+        temporaryLimit: 0,
+        temporaryUntil: null,
+        status: 'active',
+        bluePointsTemporaryLimit: bluePoints.bluePointsTemporaryLimit,
+      }, now);
   const used = account?.usedAmount ?? 0;
   if (used + input.total > limit) throw new Error('CREDIT_LIMIT_EXCEEDED');
 }

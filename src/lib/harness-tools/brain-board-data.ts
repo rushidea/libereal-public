@@ -250,7 +250,17 @@ export async function readBoardFinance(tx: Db, commerce: Commerce, now: Date) {
         select: { action: true, detail: true, createdAt: true },
       } } } } }),
     tx.creditAccount.findMany({ where: { createdAt: cutoff }, ...bounds,
-      select: { status: true, baseLimit: true, overrideLimit: true, temporaryLimit: true, temporaryUntil: true, usedAmount: true } }),
+      select: {
+        status: true, baseLimit: true, overrideLimit: true, temporaryLimit: true, temporaryUntil: true, usedAmount: true,
+        user: {
+          select: {
+            cashWalletCents: true,
+            researchGroupMembership: {
+              select: { group: { select: { id: true, status: true, cashWalletCents: true } } },
+            },
+          },
+        },
+      } }),
     tx.creditTransaction.findMany({ where: { orderId, createdAt: cutoff, type: { in: ['reserve', 'amount_adjust', 'release'] } }, ...bounds,
       select: { orderId: true, type: true, amount: true, createdAt: true } }),
     tx.purchaseActivity.count({ where: { action: 'correct_payment_attribution' } }),
