@@ -1,8 +1,13 @@
 import { randomUUID } from 'node:crypto';
 import type { Prisma } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
-import { isHarnessDigest, sha256Hex } from './auth';
-import { approvedBrainCredential, consumeBrainApproval, issueBrainApproval } from './brain-approval';
+import { isHarnessDigest, sha256Hex, type BrainApprovalPolicy } from './auth';
+import {
+  approvedBrainCredential,
+  consumeBrainApproval,
+  issueBrainApproval,
+  type ResolvedApprovedCredential,
+} from './brain-approval';
 import { previewBrainDraftInTransaction } from './brain-drafts';
 import { assertBrainReviewPermission } from './brain-review';
 import { brainRequestBinding, BrainWriteError, type BrainWriteAuthority, type BrainWriteInput } from './brain-write-contract';
@@ -15,15 +20,15 @@ function approvalRequired(): never {
   throw new BrainWriteError(403, 'forbidden', 'BRAIN_YUBIKEY_REQUIRED', '请使用 YubiKey 核对此项操作并触碰确认。');
 }
 async function currentSigningAuthority(db: Prisma.TransactionClient, input: BrainWriteInput, identity: BrainWriteAuthority) {
-  const credential = await approvedBrainCredential(db, identity);
-  await assertBrainReviewPermission(db, input, credential.row.user);
+  const authority = await approvedBrainCredential(db, identity);
+  await assertBrainReviewPermission(db, input, authority.owner);
   identity.assertCurrent();
-  return credential;
+  return authority;
 }
 type SigningAuthority = Awaited<ReturnType<typeof currentSigningAuthority>>;
 
-function signingAuthorityFingerprint({ row, policy }: SigningAuthority) {
-  return sha256Hex(JSON.stringify([row.id, policy.ownerId, policy.credentialId, policy.publicKeySha256, policy.origin]));
+function signingAuthorityFingerprint(credential: ResolvedApprovedCredential, policy: BrainApprovalPolicy) {
+  return sha256Hex(JSON.stringify([credential.row.id, policy.ownerId, credential.credentialId, credential.publicKeySha256, policy.origin]));
 }
 function checkedDraft(db: Prisma.TransactionClient, input: BrainWriteInput, identity: BrainWriteAuthority) {
   identity.assertCurrent();
@@ -73,7 +78,7 @@ function idempotencyConflict(): never {
 }
 
 async function readReceipt(db: Prisma.TransactionClient, input: BrainWriteInput, identity: BrainWriteAuthority,
-  auditLogId: string, credential: SigningAuthority | null) {
+  auditLogId: string, authority: SigningAuthority | null) {
   identity.assertCurrent();
   const record = await db.auditLog.findUnique({ where: { id: auditLogId }, select: { id: true, createdAt: true, metadata: true, action: true } });
   identity.assertCurrent();
@@ -82,10 +87,15 @@ async function readReceipt(db: Prisma.TransactionClient, input: BrainWriteInput,
   const saved = JSON.parse(record.metadata) as Record<string, unknown>;
   if (saved.actorType !== 'harness_brain' || saved.actionHash !== input.actionHash
     || saved.binding !== brainRequestBinding(input, identity)) return idempotencyConflict();
-  if (credential && (saved.yubikeyCredentialId !== credential.row.id
-    || input.assertion?.credentialId !== credential.policy.credentialId
-    || saved.signingAuthorityFingerprint !== signingAuthorityFingerprint(credential))) {
-    throw new BrainWriteError(403, 'forbidden', 'BRAIN_YUBIKEY_FORBIDDEN', '原签批使用的 YubiKey 已变更，请到网站核对原回执。');
+  if (authority) {
+    const matched = input.assertion
+      ? authority.credentials.find(c => c.credentialId === input.assertion!.credentialId)
+      : undefined;
+    if (!matched
+      || saved.yubikeyCredentialId !== matched.row.id
+      || saved.signingAuthorityFingerprint !== signingAuthorityFingerprint(matched, authority.policy)) {
+      throw new BrainWriteError(403, 'forbidden', 'BRAIN_YUBIKEY_FORBIDDEN', '原签批使用的 YubiKey 已变更，请到网站核对原回执。');
+    }
   }
   if (input.assertion && saved.assertionFingerprint !== assertionFingerprint(input)) {
     throw new BrainWriteError(409, 'version_conflict', 'BRAIN_CHALLENGE_INVALID_OR_REPLAYED', '签批挑战与原回执不一致。');
@@ -112,14 +122,14 @@ export async function commitBrainAction(input: BrainWriteInput, identity: BrainW
   const auditLogId = 'hbrain_' + sha256Hex(JSON.stringify([identity.clientId, input.idempotencyKey]));
   try {
     return await prisma.$transaction(async db => {
-      const credential = signing ? await currentSigningAuthority(db, input, identity) : null;
-      const existing = await readReceipt(db, input, identity, auditLogId, credential);
+      const authority = signing ? await currentSigningAuthority(db, input, identity) : null;
+      const existing = await readReceipt(db, input, identity, auditLogId, authority);
       if (existing) return existing;
 
       const draft = await checkedDraft(db, input, identity);
       const effect = brainEffect(input);
-      const approval = credential
-        ? await consumeBrainApproval(db, input, identity, credential)
+      const approval = authority
+        ? await consumeBrainApproval(db, input, identity, authority)
         : null;
       identity.assertCurrent();
       const reviewTaskId = await effect.apply?.(db, input, identity, draft);
@@ -131,9 +141,9 @@ export async function commitBrainAction(input: BrainWriteInput, identity: BrainW
         ...(effect.isMemo && { afterData: JSON.stringify(draft.facts) }),
         metadata: JSON.stringify({
           ...data, actorType: 'harness_brain', machineIdentityId: identity.clientId, region: identity.region, riskTier: input.action.riskTier,
-          ...(approval && credential && {
+          ...(approval && authority && {
             yubikeyCredentialId: approval.credentialReference, assertionFingerprint: assertionFingerprint(input),
-            signingAuthorityFingerprint: signingAuthorityFingerprint(credential),
+            signingAuthorityFingerprint: signingAuthorityFingerprint(approval.credential, authority.policy),
           }),
           ...(reviewTaskId && { reviewTaskId }),
           actionCode: input.action.actionCode, actionHash: input.actionHash, objectVersion: input.objectVersion,
