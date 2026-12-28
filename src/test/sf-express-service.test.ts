@@ -176,11 +176,12 @@ describe('SF Express core service (TC-01..TC-07 + inbound)', () => {
     expect(updatedTracking.nextSyncAt).toBeNull();
     expect(updatedTracking.nodes).toHaveLength(4);
 
-    // Critical safeguard: SF signed status must NEVER auto-complete Order.status or overwrite Shipment.deliveredAt
+    // Outbound signed tracking now confirms Shipment delivery automatically; Order without items stays shipped
     const order = await prisma.order.findUniqueOrThrow({ where: { id: orderId } });
     const shipment = await prisma.shipment.findUniqueOrThrow({ where: { id: shipmentId } });
     expect(order.status).toBe('shipped');
-    expect(shipment.deliveredAt).toBeNull();
+    expect(shipment.status).toBe('delivered');
+    expect(shipment.deliveredAt).not.toBeNull();
   });
 
   it('TC-02: aggregates multi-package status prioritizing exception then slowest stage', () => {

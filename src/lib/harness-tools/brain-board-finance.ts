@@ -281,7 +281,11 @@ function shipmentSigned(order: BoardOrder, data: FinanceData, at: number) {
   const rows = data.deliveryByOrder.get(order.id) ?? [];
   const lines = order.confirmed?.lines.length ? order.confirmed.lines : order.lines;
   if (!confirmedFromShipmentRows(lines, rows, at - 1)) return null;
-  const delivered = rows.flatMap(row => row.effectiveQuantity && row.shipment.deliveredAt ? [row.shipment.deliveredAt.getTime()] : []);
+  const delivered = rows.flatMap(row => {
+    if (!row.effectiveQuantity) return [];
+    const at = row.effectiveDeliveredAt ?? row.shipment.deliveredAt;
+    return at ? [at.getTime()] : [];
+  });
   return delivered.length ? Math.max(...delivered) : null;
 }
 function invoiceAllocations(plan: FinanceData['invoices'][number], end: number) {

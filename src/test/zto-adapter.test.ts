@@ -189,11 +189,12 @@ describe('ZTO Express adapter (zto.merchant.waybill.track.query)', () => {
     expect(updated.nextSyncAt).toBeNull();
     expect(updated.nodes).toHaveLength(4);
 
-    // Order.status and Shipment.deliveredAt must remain untouched
+    // Outbound signed tracking confirms Shipment delivery automatically; Order without items stays shipped
     const order = await prisma.order.findUniqueOrThrow({ where: { id: orderId } });
     const shipment = await prisma.shipment.findUniqueOrThrow({ where: { id: shipmentId } });
     expect(order.status).toBe('shipped');
-    expect(shipment.deliveredAt).toBeNull();
+    expect(shipment.status).toBe('delivered');
+    expect(shipment.deliveredAt).not.toBeNull();
 
     const apiLogs = await prisma.sfApiLog.findMany({ where: { carrierCode: 'ZTO' } });
     expect(apiLogs).toHaveLength(1);
