@@ -445,20 +445,14 @@ function ProtocolsContent() {
       <div className={`min-h-screen overflow-x-clip pb-20 lg:pb-8 ${uiSurfaces.servicePage}`}>
         <main className="mx-auto max-w-6xl px-4 py-4 sm:px-6 sm:py-8">
           <Breadcrumb
+            className="mb-2"
             items={[
               { label: '首页', href: '/' },
               { label: '资源中心', href: '/resources' },
               { label: '标准实验方法' },
             ]}
           />
-
-          <header className="mb-3 sm:mb-5">
-            <h1
-              className={`libereal-heading-balance text-[length:var(--type-display-mobile)] font-medium leading-[var(--type-leading-display)] tracking-[var(--type-tracking-display)] sm:text-[length:var(--type-display)] ${uiSurfaces.titleText}`}
-            >
-              实验方案库
-            </h1>
-          </header>
+          <h1 className="sr-only">实验方案库</h1>
 
           {/* Primary 5 tabs: single-row horizontal scrollable underline strip on mobile (<640px), full underline bar on desktop */}
           <div

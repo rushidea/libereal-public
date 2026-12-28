@@ -58,10 +58,8 @@ export default function MyCouponsPage() {
         <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:gap-6">
           <AccountSidebar activeKey="coupons" />
           <section className="min-w-0 flex-1 space-y-5">
-            <header className="border-b border-[var(--brand-color-border)] pb-4 pt-1">
-              <h1 className="libereal-heading-balance text-[length:var(--type-display)] font-medium leading-[1.15] tracking-[-0.03em] text-[var(--brand-color-text)]">我的优惠券</h1>
-              <p className={`mt-1 text-[length:var(--type-meta)] ${uiSurfaces.mutedText}`}>下单时选择券码，抵扣仅作用于券的适用范围。</p>
-            </header>
+            <h1 className="sr-only">我的优惠券</h1>
+            <p className={`text-[length:var(--type-meta)] ${uiSurfaces.mutedText}`}>下单时选择券码，抵扣仅作用于券的适用范围。</p>
             {unauthorized && (
               <div className={`${uiSurfaces.panel} rounded-brand-lg px-5 py-4`}>
                 <p className={`text-[length:var(--type-body)] ${uiSurfaces.mutedText}`}>请先 <Link href="/login" className={`inline-flex min-h-[44px] items-center font-medium ${uiSurfaces.textInteractive} ${uiSurfaces.textInteractiveHover} ${uiSurfaces.focusRing}`}>登录</Link> 后查看优惠券。</p>

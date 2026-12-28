@@ -55,12 +55,7 @@ export default function FaqClient({ categories }: { categories: ExperimentFaqCat
               { label: '实验常见问题' },
             ]}
           />
-
-          <header className="mb-6 border-b border-[var(--brand-color-border)] pb-4 pt-1">
-            <h1 className="libereal-heading-balance text-[length:var(--type-display-mobile)] font-medium leading-[1.15] tracking-[-0.03em] text-[var(--brand-color-text)] sm:text-[length:var(--type-display)]">
-              常见实验问题与解决方案
-            </h1>
-          </header>
+          <h1 className="sr-only">常见实验问题与解决方案</h1>
 
           <div className="grid grid-cols-1 gap-6 lg:grid-cols-[220px_minmax(0,1fr)] lg:items-start">
             <nav

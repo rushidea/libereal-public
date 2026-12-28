@@ -288,9 +288,9 @@ function AddressList({ viewerId }: { viewerId: string | null }) {
         <div className="flex flex-col gap-6 lg:flex-row lg:items-start">
           <AccountSidebar activeKey="addresses" />
           <div className="min-w-0 flex-1">
-        <header className="mb-5 flex flex-wrap items-end justify-between gap-3 border-b border-[var(--brand-color-border)] pb-4 pt-1">
-          <h1 className="libereal-heading-balance text-[length:var(--type-display)] font-medium leading-[1.15] tracking-[-0.03em] text-[var(--brand-color-text)]">收货地址</h1>
-          {!showForm && !loading && !loadError && (
+        <h1 className="sr-only">收货地址</h1>
+        {!showForm && !loading && !loadError && (
+          <div className="mb-4 flex items-center justify-end">
             <button
               type="button"
               onClick={handleAdd}
@@ -299,8 +299,8 @@ function AddressList({ viewerId }: { viewerId: string | null }) {
             >
               <Plus className="h-4 w-4" /> 新增地址
             </button>
-          )}
-        </header>
+          </div>
+        )}
 
         {notice}
         {confirmation}

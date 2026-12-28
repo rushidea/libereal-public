@@ -29,14 +29,7 @@ export default function AcademicArticlesPage() {
             { label: '服务号文章' },
           ]}
         />
-
-        <header className="mb-6 border-b border-[var(--brand-color-border)] pb-5">
-          <h1
-            className={`libereal-heading-balance text-[length:var(--type-display-mobile)] font-medium leading-[var(--type-leading-display)] tracking-[var(--type-tracking-display)] sm:text-[length:var(--type-display)] ${uiSurfaces.titleText}`}
-          >
-            服务号文章
-          </h1>
-        </header>
+        <h1 className="sr-only">服务号文章</h1>
 
         <WechatArticleList articles={articles} />
       </main>

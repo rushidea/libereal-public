@@ -36,12 +36,7 @@ export default function HelpPage() {
             { label: '帮助与支持' },
           ]}
         />
-
-        <header className="mb-6 border-b border-[var(--brand-color-border)] pb-4 pt-1">
-          <h1 className="libereal-heading-balance text-[length:var(--type-display-mobile)] font-medium leading-[1.15] tracking-[-0.03em] text-[var(--brand-color-text)] sm:text-[length:var(--type-display)]">
-            帮助与支持
-          </h1>
-        </header>
+        <h1 className="sr-only">帮助与支持</h1>
 
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_300px] lg:items-start">
           <section className={`${uiSurfaces.panel} divide-y divide-[var(--brand-color-border)] overflow-hidden rounded-brand-lg`}>

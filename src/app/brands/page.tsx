@@ -5,7 +5,7 @@ import { uiSurfaces } from '@/lib/ui-surfaces';
 import { Suspense, useMemo, useState, useEffect, useRef } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
-import { BadgePercent, ChevronDown, Search, Tag, X } from 'lucide-react';
+import { BadgePercent, ChevronDown, Search, X } from 'lucide-react';
 import AdaptiveHeader from '@/components/AdaptiveHeader';
 import Breadcrumb from '@/components/Breadcrumb';
 import SiteFooter from '@/components/SiteFooter';
@@ -129,17 +129,31 @@ function BrandsPageContent() {
 
       <div className="min-h-screen libereal-service-page pb-16 lg:pb-0">
         <main className="mx-auto w-full max-w-7xl flex-1 px-4 pb-10 pt-2">
-          <Breadcrumb items={[{ label: '品牌中心' }]} />
+          <Breadcrumb items={[{ label: '首页', href: '/' }, { label: '品牌中心' }]} />
+          <h1 className="sr-only">品牌中心</h1>
 
-          {/* Header with inline brand filter search */}
-          <div className="mb-5 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-            <div className="flex items-center gap-3">
-              <div className={uiSurfaces.iconTile}>
-                <Tag aria-hidden="true" className="size-5" />
-              </div>
-              <h1 className="text-[var(--brand-color-text)] text-[length:var(--type-display-mobile)] sm:text-[length:var(--type-display)] leading-[var(--type-leading-display)] tracking-[var(--type-tracking-display)] font-medium libereal-heading-balance">
-                品牌中心
-              </h1>
+          {/* Single-row toolbar: filter pills + inline brand search */}
+          <div className="mb-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex flex-wrap items-center gap-2" role="tablist" aria-label="品牌筛选">
+              {filterOptions.map(({ key, label }) => {
+                const selected = activeFilter === key;
+                return (
+                  <button
+                    key={key}
+                    type="button"
+                    role="tab"
+                    aria-selected={selected}
+                    onClick={() => setActiveFilter(key)}
+                    className={`inline-flex min-h-[44px] items-center rounded-[var(--brand-border-radius)] border px-3.5 text-[length:var(--type-card-button)] font-medium transition-colors sm:min-h-[34px] ${uiSurfaces.focusRing} ${
+                      selected
+                        ? 'border-[var(--brand-color-primary-border)] bg-[var(--brand-color-primary-bg)] text-[var(--brand-color-text-interactive)]'
+                        : 'border-[var(--brand-color-border)] bg-[var(--brand-color-bg-container)] text-[var(--brand-color-text-secondary)] hover:border-[var(--brand-color-primary)] hover:text-[var(--brand-color-text)]'
+                    }`}
+                  >
+                    {label}
+                  </button>
+                );
+              })}
             </div>
 
             <div className="relative w-full sm:w-72">
@@ -163,29 +177,6 @@ function BrandsPageContent() {
                 </button>
               )}
             </div>
-          </div>
-
-          {/* Filter Pills */}
-          <div className="mb-6 flex flex-wrap items-center gap-2" role="tablist" aria-label="品牌筛选">
-            {filterOptions.map(({ key, label }) => {
-              const selected = activeFilter === key;
-              return (
-                <button
-                  key={key}
-                  type="button"
-                  role="tab"
-                  aria-selected={selected}
-                  onClick={() => setActiveFilter(key)}
-                  className={`inline-flex min-h-[44px] items-center rounded-[var(--brand-border-radius)] border px-3.5 text-[length:var(--type-card-button)] font-medium transition-colors sm:min-h-[34px] ${uiSurfaces.focusRing} ${
-                    selected
-                      ? 'border-[var(--brand-color-primary-border)] bg-[var(--brand-color-primary-bg)] text-[var(--brand-color-text-interactive)]'
-                      : 'border-[var(--brand-color-border)] bg-[var(--brand-color-bg-container)] text-[var(--brand-color-text-secondary)] hover:border-[var(--brand-color-primary)] hover:text-[var(--brand-color-text)]'
-                  }`}
-                >
-                  {label}
-                </button>
-              );
-            })}
           </div>
 
           {loading ? (

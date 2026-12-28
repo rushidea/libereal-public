@@ -23,9 +23,7 @@ export default async function OrganizationHistoryPage({ searchParams }: PageProp
         <div className="flex flex-col gap-6 lg:flex-row lg:items-start">
           <AccountSidebar activeKey="organizations" />
           <div className="min-w-0 flex-1">
-            <header className="mb-5 border-b border-[var(--brand-color-border)] pb-4 pt-1">
-              <h1 className={`libereal-heading-balance text-[length:var(--type-display)] font-medium leading-[1.15] tracking-[-0.03em] ${uiSurfaces.titleText}`}>组织历史记录</h1>
-            </header>
+            <h1 className="sr-only">组织历史记录</h1>
             <SessionOrganizationHistoryPanel key={`${organizationId}-${selectedView}`} organizationId={organizationId} view={selectedView} />
           </div>
         </div>

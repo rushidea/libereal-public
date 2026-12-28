@@ -248,11 +248,7 @@ function PointsPageContent() {
         <div className="flex flex-col gap-6 lg:flex-row lg:items-start">
           <AccountSidebar activeKey="points" />
           <div className="min-w-0 flex-1">
-        <header className="mb-4 pt-1">
-          <h1 className="libereal-heading-balance text-[length:var(--type-display)] font-medium leading-[1.15] tracking-[-0.03em] text-[var(--brand-color-text)]">
-            双钱包与积分账户
-          </h1>
-        </header>
+        <h1 className="sr-only">双钱包与积分账户</h1>
 
         <div className={`mb-5 flex items-center gap-2 rounded-brand px-4 py-2.5 text-[length:var(--type-meta)] text-[var(--brand-color-text-secondary)] ${uiSurfaces.panel}`}>
           <Info className="h-3.5 w-3.5 shrink-0" />
