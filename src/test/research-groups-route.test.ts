@@ -9,12 +9,16 @@ const mocks = vi.hoisted(() => ({
   memberCreate: vi.fn(),
   memberDelete: vi.fn(),
   userFindUnique: vi.fn(),
+  resolveGroupBluePointsLock: vi.fn(),
 }));
 
 vi.mock('@/lib/auth', () => ({ auth: mocks.auth }));
 vi.mock('@/lib/points-checkout-service', () => ({ getUserPointsBalance: mocks.getUserPointsBalance }));
-vi.mock('@/lib/prisma', () => ({
-  prisma: {
+vi.mock('@/lib/blue-points-credit', () => ({
+  resolveGroupBluePointsLock: mocks.resolveGroupBluePointsLock,
+}));
+vi.mock('@/lib/prisma', () => {
+  const tx = {
     researchGroupMember: {
       findUnique: mocks.memberFindUnique,
       findMany: mocks.memberFindMany,
@@ -22,8 +26,14 @@ vi.mock('@/lib/prisma', () => ({
       delete: mocks.memberDelete,
     },
     user: { findUnique: mocks.userFindUnique },
-  },
-}));
+  };
+  return {
+    prisma: {
+      ...tx,
+      $transaction: vi.fn(async (fn: (client: typeof tx) => unknown) => fn(tx)),
+    },
+  };
+});
 
 import { DELETE, PATCH } from '@/app/api/research-groups/route';
 import { GET as getBalance } from '@/app/api/points/balance/route';
@@ -46,6 +56,14 @@ describe('课题组成员管理', () => {
     vi.clearAllMocks();
     mocks.auth.mockResolvedValue({ user: { id: 'owner-1' } });
     mocks.getUserPointsBalance.mockResolvedValue(ownerBalance);
+    mocks.resolveGroupBluePointsLock.mockResolvedValue({
+      groupId: 'group-1',
+      status: 'active',
+      cashWalletCents: 0,
+      totalLockedCents: 0,
+      spendableCents: 0,
+      memberLocks: [],
+    });
     mocks.memberFindMany.mockResolvedValue([
       {
         id: 'membership-owner',
@@ -178,6 +196,7 @@ describe('课题组成员管理', () => {
       .mockResolvedValueOnce({ groupId: 'group-1', role: 'owner', group: { status: 'active' } })
       .mockResolvedValueOnce({
         id: 'membership-other',
+        userId: 'other-1',
         groupId: 'group-2',
         role: 'member',
         user: { email: 'other@example.com', name: '其他成员' },
@@ -190,6 +209,38 @@ describe('课题组成员管理', () => {
     }));
 
     expect(response.status).toBe(404);
+    expect(mocks.memberDelete).not.toHaveBeenCalled();
+  });
+
+  it('成员仍有未结账期订单占用课题组蓝分授信担保时拒绝移出', async () => {
+    mocks.memberFindUnique
+      .mockResolvedValueOnce({ groupId: 'group-1', role: 'owner', group: { status: 'active' } })
+      .mockResolvedValueOnce({
+        id: 'membership-member',
+        userId: 'member-1',
+        groupId: 'group-1',
+        role: 'member',
+        user: { email: 'member@example.com', name: '成员甲' },
+      });
+    mocks.resolveGroupBluePointsLock.mockResolvedValueOnce({
+      groupId: 'group-1',
+      status: 'active',
+      cashWalletCents: 1_000_000,
+      totalLockedCents: 700_000,
+      spendableCents: 300_000,
+      memberLocks: [{ userId: 'member-1', groupBackedCents: 700_000 }],
+    });
+
+    const response = await DELETE(new NextRequest('http://localhost/api/research-groups', {
+      method: 'DELETE',
+      body: JSON.stringify({ memberId: 'membership-member' }),
+      headers: { 'Content-Type': 'application/json' },
+    }));
+
+    expect(response.status).toBe(409);
+    await expect(response.json()).resolves.toMatchObject({
+      error: expect.stringContaining('¥7,000.00'),
+    });
     expect(mocks.memberDelete).not.toHaveBeenCalled();
   });
 });

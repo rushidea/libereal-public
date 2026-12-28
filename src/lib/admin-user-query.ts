@@ -1,6 +1,7 @@
 import type { Prisma } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
 import { creditLimitForAccount, retentionProgress, spend24mByUser } from '@/lib/customer-credit';
+import { resolveBatchUsersBluePointsCredit, type UserBluePointsCreditState } from '@/lib/blue-points-credit';
 
 const organizationSelect = { id: true, name: true, status: true } as const;
 const creditAccountSelect = {
@@ -121,17 +122,21 @@ async function enrich(rows: UserRow[], now: Date, options: AdminUserQueryOptions
   const { canReadFinance, canReadSpend } = options;
   const ids = rows.map(row => row.id);
   const templateIds = rows.flatMap(row => row.sourceTemplateId ? [row.sourceTemplateId] : []);
-  const [templates, spend, overdueAmounts] = await Promise.all([
+  const [templates, spend, overdueAmounts, bluePointsByUserId] = await Promise.all([
     prisma.discountTemplate.findMany({ where: { id: { in: templateIds } }, select: { id: true, name: true } }),
     canReadSpend ? spend24mByUser(prisma, ids, now) : Promise.resolve(new Map<string, number>()),
     canReadFinance ? prisma.accountReceivable.groupBy({
       by: ['userId'], where: { userId: { in: ids }, ...overdue(now) }, _sum: { amount: true },
     }) : Promise.resolve([]),
+    canReadFinance ? resolveBatchUsersBluePointsCredit(prisma, ids, now) : Promise.resolve(new Map<string, UserBluePointsCreditState>()),
   ]);
   const names = new Map(templates.map(t => [t.id, t.name]));
   const balances = new Map(overdueAmounts.map(r => [r.userId, r._sum.amount ?? 0]));
   return rows.map(({ creditAccount = null, organizationMemberships, ownedOrganizations, researchGroupMembership, securitySessions, ...row }) => {
-    const limit = canReadFinance && creditAccount ? creditLimitForAccount(creditAccount, now) : null;
+    const bp = canReadFinance ? bluePointsByUserId.get(row.id) : undefined;
+    const limit = canReadFinance && creditAccount
+      ? creditLimitForAccount({ ...creditAccount, bluePointsTemporaryLimit: bp?.bluePointsTemporaryLimit ?? 0 }, now)
+      : null;
     const overdueBalance = canReadFinance ? balances.get(row.id) ?? 0 : null;
     return {
       ...row, deactivated: row.deactivatedAt !== null, pointsBalance: row.points,
@@ -143,9 +148,19 @@ async function enrich(rows: UserRow[], now: Date, options: AdminUserQueryOptions
       group: researchGroupMembership?.group ?? null,
       groupRole: researchGroupMembership?.role ?? null,
       lastLoginAt: securitySessions[0]?.lastSeenAt ?? null, overdueBalance,
+      bluePointsCredit: canReadFinance && bp ? {
+        limit: bp.bluePointsTemporaryLimit,
+        source: bp.bluePointsCreditSource,
+      } : null,
       creditAccount: canReadFinance && creditAccount && limit !== null ? {
-        ...creditAccount, limit, effectiveLimit: limit, used: creditAccount.usedAmount,
-        availableAmount: limit - creditAccount.usedAmount, overdueBalance,
+        ...creditAccount,
+        limit,
+        effectiveLimit: limit,
+        used: creditAccount.usedAmount,
+        availableAmount: Math.round(((limit - creditAccount.usedAmount) + Number.EPSILON) * 100) / 100,
+        overdueBalance,
+        bluePointsTemporaryLimit: bp?.bluePointsTemporaryLimit ?? 0,
+        bluePointsCreditSource: bp?.bluePointsCreditSource ?? 'none',
       } : null,
     };
   });

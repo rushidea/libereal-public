@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { readAdminPointsMutation } from '@/lib/admin-points-step-up';
+import { resolveGroupBluePointsLock } from '@/lib/blue-points-credit';
+import { formatYuanFromCents } from '@/lib/points';
 
 export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const mutation = await readAdminPointsMutation(req);
@@ -87,12 +89,27 @@ async function patchGroup(id: string, body: Record<string, unknown>, adminEmail:
       return NextResponse.json({ error: '待审核课题组请使用通过或拒绝' }, { status: 409 });
     }
     const status = body.status === 'archived' ? 'archived' : 'active';
-    const updated = await prisma.researchGroup.update({
-      where: { id, status: group.status },
-      data: { status },
-      select: { id: true, name: true, points: true, status: true, locked: true },
+    const result = await prisma.$transaction(async (tx) => {
+      if (status === 'archived') {
+        const lock = await resolveGroupBluePointsLock(tx, id);
+        if (lock && lock.totalLockedCents > 0) {
+          return {
+            ok: false as const,
+            error: `该课题组仍有成员的未结清账期订单正在使用课题组蓝色积分授信担保（合计 ${formatYuanFromCents(lock.totalLockedCents)}），请先结清相关应收后再归档`,
+          };
+        }
+      }
+      const updated = await tx.researchGroup.update({
+        where: { id, status: group.status },
+        data: { status },
+        select: { id: true, name: true, points: true, status: true, locked: true },
+      });
+      return { ok: true as const, updated };
     });
-    return NextResponse.json(updated);
+    if (!result.ok) {
+      return NextResponse.json({ error: result.error }, { status: 409 });
+    }
+    return NextResponse.json(result.updated);
   }
 
   if (body.action === 'add_member') {
@@ -147,7 +164,21 @@ async function patchGroup(id: string, body: Record<string, unknown>, adminEmail:
     if (membership.role === 'owner') {
       return NextResponse.json({ error: '不能移除负责人，请先转让或归档' }, { status: 400 });
     }
-    await prisma.researchGroupMember.delete({ where: { id: membership.id } });
+    const removal = await prisma.$transaction(async (tx) => {
+      const lock = await resolveGroupBluePointsLock(tx, id);
+      const memberLock = lock?.memberLocks.find((m) => m.userId === userId);
+      if (memberLock && memberLock.groupBackedCents > 0) {
+        return {
+          ok: false as const,
+          error: `该成员仍有未结清账期订单正在使用课题组蓝色积分授信担保（${formatYuanFromCents(memberLock.groupBackedCents)}），请先结清相关应收后再移出`,
+        };
+      }
+      await tx.researchGroupMember.delete({ where: { id: membership.id } });
+      return { ok: true as const };
+    });
+    if (!removal.ok) {
+      return NextResponse.json({ error: removal.error }, { status: 409 });
+    }
     return NextResponse.json({ ok: true });
   }
 

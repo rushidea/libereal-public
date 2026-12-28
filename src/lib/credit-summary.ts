@@ -1,3 +1,48 @@
+export type BluePointsCreditSource = 'none' | 'personal' | 'group';
+
+export type BluePointsCreditInput = {
+  personalCashWalletCents?: number | null;
+  groupCashWalletCents?: number | null;
+  groupStatus?: string | null;
+  otherMembersGroupLockedCents?: number | null;
+};
+
+export type BluePointsTemporaryCreditBreakdown = {
+  bluePointsTemporaryLimit: number;
+  bluePointsTemporaryLimitCents: number;
+  bluePointsCreditSource: BluePointsCreditSource;
+  personalBluePointsLimit: number;
+  groupBluePointsLimit: number;
+};
+
+function roundCreditYuan(value: number): number {
+  return Math.round((value + Number.EPSILON) * 100) / 100;
+}
+
+export function computeBluePointsTemporaryCredit(
+  input?: BluePointsCreditInput | null,
+): BluePointsTemporaryCreditBreakdown {
+  const personalCents = Math.max(0, Math.round(input?.personalCashWalletCents ?? 0));
+  const rawGroupCents = input?.groupStatus === 'active'
+    ? Math.max(0, Math.round(input?.groupCashWalletCents ?? 0))
+    : 0;
+  const otherLocked = Math.max(0, Math.round(input?.otherMembersGroupLockedCents ?? 0));
+  const groupPoolCents = Math.max(0, rawGroupCents - otherLocked);
+  const effectiveCents = Math.max(personalCents, groupPoolCents);
+  const bluePointsCreditSource: BluePointsCreditSource = effectiveCents <= 0
+    ? 'none'
+    : groupPoolCents > personalCents
+      ? 'group'
+      : 'personal';
+  return {
+    bluePointsTemporaryLimit: roundCreditYuan(effectiveCents / 100),
+    bluePointsTemporaryLimitCents: effectiveCents,
+    bluePointsCreditSource,
+    personalBluePointsLimit: roundCreditYuan(personalCents / 100),
+    groupBluePointsLimit: roundCreditYuan(groupPoolCents / 100),
+  };
+}
+
 export type CustomerCreditSummary = {
   tierDefaultLimit: number;
   baseLimit: number;
@@ -6,6 +51,8 @@ export type CustomerCreditSummary = {
   temporaryLimit: number;
   temporaryUntil: string | null;
   activeTemporaryLimit: number;
+  bluePointsTemporaryLimit: number;
+  bluePointsCreditSource: BluePointsCreditSource;
   effectiveLimit: number;
   usedAmount: number;
   availableAmount: number;
@@ -59,6 +106,12 @@ export function creditSummaryFromUser(
     tier?: string | null;
     creditAccount?: CreditAccountLite | null;
     creditSummary?: CustomerCreditSummary | null;
+    bluePointsTemporaryLimit?: number;
+    bluePointsCreditSource?: BluePointsCreditSource;
+    cashWalletCents?: number | null;
+    researchGroupMembership?: {
+      group?: { status?: string | null; cashWalletCents?: number | null } | null;
+    } | null;
   },
   now = new Date(),
 ): CustomerCreditSummary {
@@ -73,11 +126,24 @@ export function creditSummaryFromUser(
     ? temporaryUntilDate
     : null;
   const activeTemporaryLimit = validTemporaryUntil && validTemporaryUntil >= now ? temporaryLimit : 0;
+  const computedBluePoints = user.bluePointsTemporaryLimit !== undefined
+    ? {
+        bluePointsTemporaryLimit: Math.max(0, roundCreditYuan(user.bluePointsTemporaryLimit)),
+        bluePointsCreditSource: user.bluePointsCreditSource ?? (user.bluePointsTemporaryLimit > 0 ? 'personal' as const : 'none' as const),
+      }
+    : (user.cashWalletCents != null || user.researchGroupMembership?.group != null)
+      ? computeBluePointsTemporaryCredit({
+          personalCashWalletCents: user.cashWalletCents,
+          groupCashWalletCents: user.researchGroupMembership?.group?.cashWalletCents,
+          groupStatus: user.researchGroupMembership?.group?.status,
+        })
+      : { bluePointsTemporaryLimit: 0, bluePointsCreditSource: 'none' as const };
+  const bluePointsTemporaryLimit = computedBluePoints.bluePointsTemporaryLimit;
   const status = account?.status ?? 'active';
-  const rawEffective = permanentLimit + activeTemporaryLimit;
+  const rawEffective = roundCreditYuan(permanentLimit + activeTemporaryLimit + bluePointsTemporaryLimit);
   const effectiveLimit = status === 'credit_limited' ? Math.min(rawEffective, 5_000) : rawEffective;
-  const usedAmount = Math.round(((account?.usedAmount ?? 0) + Number.EPSILON) * 100) / 100;
-  const availableAmount = Math.round(((effectiveLimit - usedAmount) + Number.EPSILON) * 100) / 100;
+  const usedAmount = roundCreditYuan(account?.usedAmount ?? 0);
+  const availableAmount = roundCreditYuan(effectiveLimit - usedAmount);
   return {
     tierDefaultLimit: baseLimit,
     baseLimit,
@@ -86,6 +152,8 @@ export function creditSummaryFromUser(
     temporaryLimit,
     temporaryUntil: validTemporaryUntil ? validTemporaryUntil.toISOString() : null,
     activeTemporaryLimit,
+    bluePointsTemporaryLimit,
+    bluePointsCreditSource: computedBluePoints.bluePointsCreditSource,
     effectiveLimit,
     usedAmount,
     availableAmount,
@@ -165,6 +233,7 @@ export function previewEffectiveCreditLimit(
     temporaryLimit: string;
     temporaryUntil: string;
     creditStatus: string;
+    bluePointsTemporaryLimit?: number;
   },
   now = new Date(),
 ): number {
@@ -178,7 +247,10 @@ export function previewEffectiveCreditLimit(
   const activeTemp = Number.isFinite(parsedTemp) && parsedTemp > 0 && parsedUntil !== null && parsedUntil >= now
     ? parsedTemp
     : 0;
-  const raw = Math.round((permanent + activeTemp + Number.EPSILON) * 100) / 100;
+  const bluePoints = Number.isFinite(draft.bluePointsTemporaryLimit) && (draft.bluePointsTemporaryLimit ?? 0) > 0
+    ? (draft.bluePointsTemporaryLimit as number)
+    : 0;
+  const raw = roundCreditYuan(permanent + activeTemp + bluePoints);
   return draft.creditStatus === 'credit_limited' ? Math.min(raw, 5_000) : raw;
 }
 

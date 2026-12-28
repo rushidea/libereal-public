@@ -142,4 +142,28 @@ describe('admin research groups', () => {
     expect((await patch({ action: 'unknown' })).status).toBe(400);
     expect(getTestDb().prepare('SELECT userId FROM ResearchGroupMember').all()).toEqual([{ userId: 'owner' }]);
   });
+
+  it('blocks removing a member or archiving a group while group blue points collateral is locked', async () => {
+    const db = getTestDb();
+    seedGroup('active', 1);
+    db.exec(`
+      UPDATE ResearchGroup SET cash_wallet_cents = 1000000 WHERE id = 'g1';
+      INSERT INTO ResearchGroupMember (id, groupId, userId, role) VALUES ('m1', 'g1', 'owner', 'owner');
+      INSERT INTO ResearchGroupMember (id, groupId, userId, role) VALUES ('m2', 'g1', 'member', 'member');
+      INSERT INTO CreditAccount (id, userId, baseLimit, usedAmount, status, updatedAt) VALUES ('ca-m', 'member', 5000, 12000, 'active', datetime('now'));
+    `);
+
+    const removeRes = await patch({ action: 'remove_member', userId: 'member' });
+    expect(removeRes.status).toBe(409);
+    await expect(removeRes.json()).resolves.toMatchObject({ error: expect.stringContaining('¥7,000.00') });
+
+    const archiveRes = await patch({ action: 'set_status', status: 'archived' });
+    expect(archiveRes.status).toBe(409);
+    await expect(archiveRes.json()).resolves.toMatchObject({ error: expect.stringContaining('¥7,000.00') });
+
+    // Once usedAmount drops within permanent limit, both actions succeed
+    db.exec(`UPDATE CreditAccount SET usedAmount = 5000 WHERE id = 'ca-m'`);
+    expect((await patch({ action: 'remove_member', userId: 'member' })).status).toBe(200);
+    expect((await patch({ action: 'set_status', status: 'archived' })).status).toBe(200);
+  });
 });

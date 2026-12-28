@@ -1094,6 +1094,11 @@ function OrderDetailContent({
                 <div>
                   <div className="text-[var(--brand-color-text-secondary)]">当前生效总额度</div>
                   <div className="mt-0.5 font-medium text-[var(--brand-color-text)]">{formatCurrency(detailCreditReview.summary.effectiveLimit)}</div>
+                  {(detailCreditReview.summary.bluePointsTemporaryLimit ?? 0) > 0 && (
+                    <div className="mt-0.5 text-[11px] text-[var(--brand-color-text-secondary)]">
+                      含蓝分授信 {formatCurrency(detailCreditReview.summary.bluePointsTemporaryLimit)}（{detailCreditReview.summary.bluePointsCreditSource === 'group' ? '课题组' : '个人'}）
+                    </div>
+                  )}
                 </div>
                 <div>
                   <div className="text-[var(--brand-color-text-secondary)]">已用额度</div>

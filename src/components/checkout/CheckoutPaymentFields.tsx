@@ -20,6 +20,8 @@ export interface CheckoutDualWalletBalance {
     rebatePoints: number;
     pendingRebatePoints: number;
     legacyPoints: number;
+    lockedCashWalletCents?: number;
+    spendableCashWalletCents?: number;
   };
   group: {
     id: string;
@@ -29,6 +31,8 @@ export interface CheckoutDualWalletBalance {
     cashWalletCents: number;
     rebatePoints: number;
     legacyPoints: number;
+    lockedCashWalletCents?: number;
+    spendableCashWalletCents?: number;
   } | null;
 }
 

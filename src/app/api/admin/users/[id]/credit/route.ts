@@ -8,6 +8,7 @@ import {
   parseTemporaryUntilInput,
   summarizeCustomerCredit,
 } from '@/lib/customer-credit';
+import { resolveUserBluePointsCredit } from '@/lib/blue-points-credit';
 import { consumeSecurityStepUpGrant, hasSecurityStepUpGrant } from '@/lib/security/security-step-up';
 import { writeAuditLog } from '@/lib/audit';
 
@@ -17,8 +18,11 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
   const { id } = await params;
   const user = await prisma.user.findUnique({ where: { id }, select: { id: true, tier: true } });
   if (!user) return NextResponse.json({ error: 'User not found' }, { status: 404 });
-  const account = await prisma.$transaction((tx) => ensureCreditAccount(tx, user.id, user.tier));
-  return NextResponse.json({ account: { ...account, ...summarizeCustomerCredit(user, account) } });
+  const [account, bluePoints] = await Promise.all([
+    prisma.$transaction((tx) => ensureCreditAccount(tx, user.id, user.tier)),
+    resolveUserBluePointsCredit(prisma, user.id),
+  ]);
+  return NextResponse.json({ account: { ...account, ...summarizeCustomerCredit(user, account, new Date(), bluePoints) } });
 }
 
 function parseNumericField(raw: unknown): number {
@@ -132,7 +136,8 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
       await writeAuditLog({ actorId: admin.id, actorEmail: admin.email, action: 'customer.credit_changed', resource: 'customers', targetType: 'CreditAccount', targetId: updated.id, before: previous, after: updated, reason: effectiveReason }, tx);
       return updated;
     });
-    return NextResponse.json({ account: { ...account, ...summarizeCustomerCredit(user, account) } });
+    const bluePoints = await resolveUserBluePointsCredit(prisma, user.id);
+    return NextResponse.json({ account: { ...account, ...summarizeCustomerCredit(user, account, new Date(), bluePoints) } });
   } catch (err) {
     if (err instanceof Error && err.message === 'TEMPORARY_UNTIL_REQUIRED') {
       return NextResponse.json({ error: '设置临时额度时必须填写到期日' }, { status: 400 });

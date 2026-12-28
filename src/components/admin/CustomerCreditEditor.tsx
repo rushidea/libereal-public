@@ -80,14 +80,17 @@ function CreditEditorForm({
   }
 
   const baseForPreview = summary.hasAccount ? summary.baseLimit : summary.tierDefaultLimit;
+  const bluePointsTemporaryLimit = summary.bluePointsTemporaryLimit ?? 0;
+  const bluePointsSourceLabel = summary.bluePointsCreditSource === 'group' ? '课题组共享蓝色积分' : '个人蓝色积分';
   const previewLimit = previewEffectiveCreditLimit(baseForPreview, {
     creditOverride,
     temporaryLimit,
     temporaryUntil,
     creditStatus,
+    bluePointsTemporaryLimit,
   });
   const neededShortfallForDraft = typeof suggestedMinTotal === 'number' && Number.isFinite(suggestedMinTotal)
-    ? Math.max(0, Math.round((suggestedMinTotal - summary.permanentLimit + Number.EPSILON) * 100) / 100)
+    ? Math.max(0, Math.round((suggestedMinTotal - summary.permanentLimit - bluePointsTemporaryLimit + Number.EPSILON) * 100) / 100)
     : null;
 
   async function submitCredit(stepUpToken?: string) {
@@ -184,6 +187,18 @@ function CreditEditorForm({
           <div className={`mt-0.5 font-medium ${uiSurfaces.textInteractive}`}>{formatCurrency(previewLimit)}</div>
         </div>
       </div>
+
+      {bluePointsTemporaryLimit > 0 && (
+        <p className="rounded-lg border border-[var(--brand-color-border-secondary)] bg-[var(--brand-color-bg-subtle)] px-3 py-2 text-xs text-[var(--brand-color-text-secondary)]">
+          含蓝色积分默认临时授信 <b className="font-medium tabular-nums text-[var(--brand-color-text)]">{formatCurrency(bluePointsTemporaryLimit)}</b>（来源：{bluePointsSourceLabel}，随可用蓝分 1:1 实时变动，不占用下方手工临时额度）。
+        </p>
+      )}
+
+      {creditStatus === 'credit_limited' && typeof suggestedMinTotal === 'number' && suggestedMinTotal > 5_000 && (
+        <p className="rounded-lg border border-[var(--brand-color-warning-border)] bg-[var(--brand-color-warning-bg)] px-3 py-2 text-xs text-[var(--brand-color-warning-text)]">
+          当前账户处于逾期限额（¥5,000 封顶），仅增加临时额度仍会被截断，如需接单请先核实逾期并恢复授信状态。
+        </p>
+      )}
 
       {typeof suggestedMinTotal === 'number' && suggestedMinTotal > summary.effectiveLimit && canWriteCredit && (
         <div className="flex flex-wrap items-center gap-2 rounded-lg border border-[var(--brand-color-warning-border)] bg-[var(--brand-color-warning-bg)] px-3 py-2 text-xs text-[var(--brand-color-warning-text)]">

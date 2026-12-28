@@ -285,6 +285,11 @@ function PointsPageContent() {
                     {formatBluePointsFromCents(pointsBalance.dualWallet.personal.cashWalletCents)} 蓝分
                   </div>
                   <div className="mt-1.5 text-[length:var(--type-card-meta)] text-[var(--brand-color-text-secondary)]">无比例限制 · 永不过期</div>
+                  {(pointsBalance.dualWallet.personal.lockedCashWalletCents ?? 0) > 0 && (
+                    <div className="mt-1 text-[length:var(--type-card-meta)] text-[var(--brand-color-warning-text)] tabular-nums">
+                      账期担保冻结 {formatBluePointsFromCents(pointsBalance.dualWallet.personal.lockedCashWalletCents ?? 0)} 蓝分 · 可抵扣 {formatBluePointsFromCents(pointsBalance.dualWallet.personal.spendableCashWalletCents ?? Math.max(0, pointsBalance.dualWallet.personal.cashWalletCents - (pointsBalance.dualWallet.personal.lockedCashWalletCents ?? 0)))} 蓝分
+                    </div>
+                  )}
                 </div>
                 <div className="px-5 py-5">
                   <div className="text-[length:var(--type-meta)] text-[var(--brand-color-text-secondary)]">可用绿色积分</div>
@@ -309,6 +314,11 @@ function PointsPageContent() {
                         ? `课题组「${pointsBalance.dualWallet.group.name}」待审核`
                         : `课题组「${pointsBalance.dualWallet.group.name}」：蓝色积分 ${formatBluePointsFromCents(pointsBalance.dualWallet.group.cashWalletCents)} 蓝分 · 可用绿色积分 ${formatPoints(pointsBalance.dualWallet.group.rebatePoints)} 绿分`}
                     </p>
+                    {pointsBalance.dualWallet.group.status === 'active' && (pointsBalance.dualWallet.group.lockedCashWalletCents ?? 0) > 0 && (
+                      <p className="text-[var(--brand-color-warning-text)]">
+                        其中 {formatBluePointsFromCents(pointsBalance.dualWallet.group.lockedCashWalletCents ?? 0)} 蓝分正用于未结账期授信担保 · 当前可抵扣 {formatBluePointsFromCents(pointsBalance.dualWallet.group.spendableCashWalletCents ?? Math.max(0, pointsBalance.dualWallet.group.cashWalletCents - (pointsBalance.dualWallet.group.lockedCashWalletCents ?? 0)))} 蓝分
+                      </p>
+                    )}
                   </div>
                 </div>
               )}

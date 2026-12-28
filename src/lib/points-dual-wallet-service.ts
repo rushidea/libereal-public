@@ -20,6 +20,11 @@ import {
   type PointsTierPolicy,
 } from '@/lib/points-tier-engine';
 import { getActivePointsTierPolicy } from '@/lib/points-tier-policy';
+import {
+  resolveGroupBluePointsLock,
+  resolveUserBluePointsCredit,
+} from '@/lib/blue-points-credit';
+import { formatBluePointsFromCents } from '@/lib/points';
 
 type Tx = Prisma.TransactionClient | PrismaClient;
 
@@ -30,6 +35,8 @@ export interface DualWalletBalance {
     cashWalletCents: number;
     rebatePoints: number;
     pendingRebatePoints: number;
+    lockedCashWalletCents?: number;
+    spendableCashWalletCents?: number;
   };
   group: {
     id: string;
@@ -39,6 +46,8 @@ export interface DualWalletBalance {
     rebatePoints: number;
     role: string;
     usable: boolean;
+    lockedCashWalletCents?: number;
+    spendableCashWalletCents?: number;
   } | null;
 }
 
@@ -106,25 +115,34 @@ export async function getDualWalletBalance(tx: Tx, userId: string): Promise<Dual
   });
   if (!user) return null;
 
+  const creditState = await resolveUserBluePointsCredit(tx, userId);
   const membership = user.researchGroupMembership;
   const grp = membership?.group;
+  const groupCashWalletCents = grp?.cashWalletCents ?? 0;
+  const groupLockedCents = grp && grp.status === 'active' ? creditState.groupLockedCents : 0;
   const group = grp && grp.status !== 'archived'
     ? {
         id: grp.id,
         name: grp.name,
         status: grp.status,
-        cashWalletCents: grp.cashWalletCents ?? 0,
+        cashWalletCents: groupCashWalletCents,
         rebatePoints: grp.rebatePoints ?? 0,
         role: membership!.role,
         usable: grp.status === 'active',
+        lockedCashWalletCents: groupLockedCents,
+        spendableCashWalletCents: grp.status === 'active' ? Math.max(0, groupCashWalletCents - groupLockedCents) : 0,
       }
     : null;
 
+  const personalCashWalletCents = user.cashWalletCents ?? 0;
+  const personalLockedCents = creditState.personalLockedCents;
   return {
     personal: {
-      cashWalletCents: user.cashWalletCents ?? 0,
+      cashWalletCents: personalCashWalletCents,
       rebatePoints: user.rebatePoints ?? 0,
       pendingRebatePoints: user.pendingRebatePoints ?? 0,
+      lockedCashWalletCents: personalLockedCents,
+      spendableCashWalletCents: Math.max(0, personalCashWalletCents - personalLockedCents),
     },
     group,
   };
@@ -235,8 +253,25 @@ export async function reverseCashWalletPoints(
     if (target.cashWalletCents < args.amountCents) {
       return { ok: false, error: '蓝色积分余额不足，无法冲红' };
     }
+    const locks = await resolveUserBluePointsCredit(tx, target.id);
+    if (locks.personalLockedCents > 0 && target.cashWalletCents - args.amountCents < locks.personalLockedCents) {
+      const maxReverse = Math.max(0, target.cashWalletCents - locks.personalLockedCents);
+      return {
+        ok: false,
+        error: `部分蓝色积分正用于未结清账期订单授信担保，当前最多可冲红 ${formatBluePointsFromCents(maxReverse)} 蓝分`,
+      };
+    }
+    if (locks.groupActive && locks.groupId) {
+      const guard = await tx.researchGroup.updateMany({
+        where: { id: locks.groupId, status: 'active', cashWalletCents: locks.groupCashWalletCents },
+        data: { updatedAt: new Date() },
+      });
+      if (guard.count !== 1) {
+        return { ok: false, error: '课题组蓝色积分余额已被其他操作修改，请刷新后重试' };
+      }
+    }
     const updated = await tx.user.updateMany({
-      where: { id: target.id, cashWalletCents: { gte: args.amountCents } },
+      where: { id: target.id, cashWalletCents: { gte: args.amountCents + locks.personalLockedCents } },
       data: { cashWalletCents: { decrement: args.amountCents } },
     });
     if (updated.count !== 1) {
@@ -272,8 +307,17 @@ export async function reverseCashWalletPoints(
   if (grp.cashWalletCents < args.amountCents) {
     return { ok: false, error: '课题组蓝色积分余额不足，无法冲红' };
   }
+  const groupLock = await resolveGroupBluePointsLock(tx, grp.id);
+  const totalLockedCents = groupLock?.totalLockedCents ?? 0;
+  if (totalLockedCents > 0 && grp.cashWalletCents - args.amountCents < totalLockedCents) {
+    const maxReverse = Math.max(0, grp.cashWalletCents - totalLockedCents);
+    return {
+      ok: false,
+      error: `部分课题组蓝色积分正用于未结清账期订单授信担保，当前最多可冲红 ${formatBluePointsFromCents(maxReverse)} 蓝分`,
+    };
+  }
   const updated = await tx.researchGroup.updateMany({
-    where: { id: grp.id, cashWalletCents: { gte: args.amountCents } },
+    where: { id: grp.id, cashWalletCents: { gte: args.amountCents + totalLockedCents } },
     data: { cashWalletCents: { decrement: args.amountCents } },
   });
   if (updated.count !== 1) {
@@ -410,6 +454,14 @@ export async function previewDualWalletCheckout(
   const groupId = groupUsable ? balance.group!.id : null;
   const extra = args.extraBalances;
 
+  const personalSpendable = Math.max(
+    0,
+    balance.personal.cashWalletCents - (balance.personal.lockedCashWalletCents ?? 0),
+  );
+  const groupSpendable = groupUsable
+    ? Math.max(0, balance.group!.cashWalletCents - (balance.group!.lockedCashWalletCents ?? 0))
+    : 0;
+
   const allocation = allocateDualWalletCheckout({
     lines: engineLines,
     policy: args.policy,
@@ -417,8 +469,8 @@ export async function previewDualWalletCheckout(
     personalRebatePoints: !useGroup ? balance.personal.rebatePoints + (extra?.personalRebatePoints ?? 0) : 0,
     groupRebatePoints: groupUsable ? balance.group!.rebatePoints + (extra?.groupRebatePoints ?? 0) : 0,
     requestedRebatePoints: args.requestedRebatePoints,
-    personalCashWalletCents: !useGroup ? balance.personal.cashWalletCents + (extra?.personalCashWalletCents ?? 0) : 0,
-    groupCashWalletCents: groupUsable ? balance.group!.cashWalletCents + (extra?.groupCashWalletCents ?? 0) : 0,
+    personalCashWalletCents: !useGroup ? personalSpendable + (extra?.personalCashWalletCents ?? 0) : 0,
+    groupCashWalletCents: groupUsable ? groupSpendable + (extra?.groupCashWalletCents ?? 0) : 0,
     requestedCashWalletCents: args.requestedCashWalletCents ?? 0,
   });
 
@@ -448,6 +500,27 @@ export async function commitOrderDualWalletAllocation(
   }
   if ((totals.groupRebatePointsUsed > 0 || totals.groupCashWalletCentsUsed > 0) && !args.groupId) {
     return { ok: false, error: '使用课题组钱包需提供课题组' };
+  }
+
+  const needsCashCollateralCheck = totals.personalCashWalletCentsUsed > 0 || totals.groupCashWalletCentsUsed > 0;
+  const cashLocks = needsCashCollateralCheck
+    ? await resolveUserBluePointsCredit(tx, args.userId)
+    : null;
+  if (
+    totals.personalCashWalletCentsUsed > 0
+    && cashLocks
+    && cashLocks.personalLockedCents > 0
+    && totals.personalCashWalletCentsUsed > cashLocks.spendablePersonalCashWalletCents
+  ) {
+    return { ok: false, error: '部分个人蓝色积分正用于未结清账期订单的授信担保，请先结清账期应收后再抵扣' };
+  }
+  if (
+    totals.groupCashWalletCentsUsed > 0
+    && cashLocks
+    && cashLocks.groupLockedCents > 0
+    && totals.groupCashWalletCentsUsed > cashLocks.spendableGroupCashWalletCents
+  ) {
+    return { ok: false, error: '部分课题组蓝色积分正用于未结清账期订单的授信担保，请先结清账期应收后再抵扣' };
   }
 
   const claimed = await tx.order.updateMany({
@@ -504,8 +577,16 @@ export async function commitOrderDualWalletAllocation(
   }
 
   if (totals.personalCashWalletCentsUsed > 0) {
+    const personalLockedCents = cashLocks?.personalLockedCents ?? 0;
+    if (cashLocks?.groupActive && cashLocks.groupId) {
+      const guard = await tx.researchGroup.updateMany({
+        where: { id: cashLocks.groupId, status: 'active', cashWalletCents: cashLocks.groupCashWalletCents },
+        data: { updatedAt: new Date() },
+      });
+      if (guard.count !== 1) throw new Error('INSUFFICIENT_PERSONAL_CASH_WALLET');
+    }
     const upd = await tx.user.updateMany({
-      where: { id: args.userId, cashWalletCents: { gte: totals.personalCashWalletCentsUsed } },
+      where: { id: args.userId, cashWalletCents: { gte: totals.personalCashWalletCentsUsed + personalLockedCents } },
       data: { cashWalletCents: { decrement: totals.personalCashWalletCentsUsed } },
     });
     if (upd.count !== 1) throw new Error('INSUFFICIENT_PERSONAL_CASH_WALLET');
@@ -523,8 +604,9 @@ export async function commitOrderDualWalletAllocation(
   }
 
   if (totals.groupCashWalletCentsUsed > 0 && args.groupId) {
+    const groupLockedCents = cashLocks?.groupLockedCents ?? 0;
     const upd = await tx.researchGroup.updateMany({
-      where: { id: args.groupId, status: 'active', cashWalletCents: { gte: totals.groupCashWalletCentsUsed } },
+      where: { id: args.groupId, status: 'active', cashWalletCents: { gte: totals.groupCashWalletCentsUsed + groupLockedCents } },
       data: { cashWalletCents: { decrement: totals.groupCashWalletCentsUsed } },
     });
     if (upd.count !== 1) throw new Error('INSUFFICIENT_GROUP_CASH_WALLET');
