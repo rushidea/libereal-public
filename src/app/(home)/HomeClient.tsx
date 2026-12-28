@@ -16,7 +16,7 @@ import ApplicationScenes from '@/components/home/ApplicationScenes';
 import ProductHighlights from '@/components/home/ProductHighlights';
 import HomeResourceServices from '@/components/home/HomeResourceServices';
 import HomeCampaignHero from '@/components/home/HomeCampaignHero';
-import ResearchLifeMosaic from '@/components/home/ResearchLifeMosaic';
+import HomeFeaturedPromotions from '@/components/home/HomeFeaturedPromotions';
 import { uiSurfaces } from '@/lib/ui-surfaces';
 import { buildProductSearchQuery } from '@/lib/product-search-contract';
 import MobileBottomNav from '@/components/mobile/MobileBottomNav';
@@ -29,7 +29,11 @@ type SortOption = 'relevance' | 'price-low' | 'price-high' | 'name';
 const homeProductGridClass = 'grid grid-cols-1 gap-3 min-[740px]:grid-cols-2 min-[900px]:grid-cols-3 lg:grid-cols-5 sm:gap-5';
 
 
-export default function HomeClient() {
+export default function HomeClient({
+  initialNowMs,
+}: {
+  initialNowMs?: number;
+} = {}) {
   const [showQuickOrder, setShowQuickOrder] = useState(false);
   const [results, setResults] = useState<Product[]>([]);
   const [hasSearched, setHasSearched] = useState(false);
@@ -77,12 +81,9 @@ export default function HomeClient() {
         <p className="sr-only">{SITE_HOME_DESCRIPTION}</p>
         {!hasSearched ? (
         <>
-          <div className="px-4 sm:px-6">
-            <div className="mx-auto max-w-6xl">
-              <ResearchLifeMosaic parallax />
-            </div>
-          </div>
-          <HomeCampaignHero />
+          <HomeCampaignHero initialNowMs={initialNowMs} />
+
+          <HomeFeaturedPromotions initialNowMs={initialNowMs} />
 
           <ApplicationScenes />
 
