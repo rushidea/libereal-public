@@ -12,16 +12,16 @@ import {
 describe('order-invoice helper', () => {
   it('normalizes title whitespace and uppercase tax ID', () => {
     expect(normalizeInvoiceTitle('  合成   测试   大学  ')).toBe('合成 测试 大学');
-    expect(normalizeInvoiceTaxId('  9132 0114 3392 9369 0a ')).toBe('91320114339293690A');
+    expect(normalizeInvoiceTaxId('  9100 0000 0000 0000 1a ')).toBe('91000000000000001A');
   });
 
   it('validates strictly 18-char unified social credit code and rejects legacy 9-char org codes', () => {
-    expect(isValidInvoiceTaxId('91320114339293690A')).toBe(true);
+    expect(isValidInvoiceTaxId('91000000000000001A')).toBe(true);
     expect(isValidInvoiceTaxId('12100000400002145K')).toBe(true);
     expect(isValidInvoiceTaxId('12345678-9')).toBe(false);
     expect(isValidInvoiceTaxId('12345678X')).toBe(false);
-    expect(isValidInvoiceTaxId('91320114339293690')).toBe(false);
-    expect(isValidInvoiceTaxId('91320114339293690AA')).toBe(false);
+    expect(isValidInvoiceTaxId('91000000000000001')).toBe(false);
+    expect(isValidInvoiceTaxId('91000000000000001AA')).toBe(false);
     expect(isValidInvoiceTaxId('91320114-39293690A')).toBe(false);
     expect(isValidInvoiceTaxId('中文税号123456789012')).toBe(false);
   });

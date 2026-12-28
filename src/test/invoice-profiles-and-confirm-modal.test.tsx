@@ -128,14 +128,14 @@ describe('Saved invoice profiles API & third-party checkout confirmation modal',
     const create1 = await profilesPOST(
       jsonReq('http://localhost:3000/api/invoice-profiles', {
         title: ' 合成测试大学 ',
-        taxId: ' 91320114339293690a ',
+        taxId: ' 91000000000000001a ',
       }),
     );
     expect(create1.status).toBe(201);
     const p1 = await create1.json();
     expect(p1).toMatchObject({
       title: '合成测试大学',
-      taxId: '91320114339293690A',
+      taxId: '91000000000000001A',
       isDefault: true,
     });
 
@@ -143,7 +143,7 @@ describe('Saved invoice profiles API & third-party checkout confirmation modal',
     const dup = await profilesPOST(
       jsonReq('http://localhost:3000/api/invoice-profiles', {
         title: '合成测试大学',
-        taxId: '91320114339293690A',
+        taxId: '91000000000000001A',
       }),
     );
     expect(dup.status).toBe(200);
@@ -304,6 +304,7 @@ describe('Saved invoice profiles API & third-party checkout confirmation modal',
     expect(await screen.findByText('已保存发票抬头')).toBeVisible();
     const titleInput = screen.getByLabelText(/发票抬头/) as HTMLInputElement;
     const taxInput = screen.getByLabelText(/统一社会信用代码/) as HTMLInputElement;
+    expect(taxInput.placeholder).toBe('示例：91000000000000000X');
     await waitFor(() => {
       expect(titleInput.value).toBe('南京合成生物大学');
       expect(taxInput.value).toBe('12320000466001234A');

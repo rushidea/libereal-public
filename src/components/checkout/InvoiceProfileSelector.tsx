@@ -380,7 +380,7 @@ export default function InvoiceProfileSelector({
               if (profileNotice) setProfileNotice(null);
               onInvoiceTaxIdChange(event.target.value);
             }}
-            placeholder="例如：91320114339293690A"
+            placeholder="示例：91000000000000000X"
             aria-label="统一社会信用代码（税号）"
             aria-invalid={Boolean(fieldErrors?.invoiceTaxId)}
             className={`min-h-[44px] w-full px-3 font-mono text-[length:var(--type-body)] uppercase tabular-nums ${uiSurfaces.input}`}
