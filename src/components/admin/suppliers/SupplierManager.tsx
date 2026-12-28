@@ -103,19 +103,30 @@ const PROCUREMENT_MODE_BADGES: Record<string, string> = {
   portal_self_service: '官网直采',
 };
 
+const SECRET_QUERY_PARAM_RE = /^(?:token|access_token|refresh_token|api[-_]?key|key|secret|password|pwd|pass|auth|cookie|session|sid|jwt|signature|sig)$/i;
+
 function safePortalHref(raw: string | null | undefined): string | null {
   if (!raw) return null;
   try {
     const parsed = new URL(raw);
     const host = parsed.hostname.toLowerCase();
+    for (const [k] of parsed.searchParams.entries()) {
+      if (SECRET_QUERY_PARAM_RE.test(k)) return null;
+    }
+    if (parsed.hash && /(?:^|[#&?])(?:token|access_token|refresh_token|api[-_]?key|secret|password|pwd|auth|cookie|session|jwt)=/i.test(parsed.hash)) {
+      return null;
+    }
     if (
       parsed.protocol !== 'https:'
       || parsed.username
       || parsed.password
       || !host.includes('.')
-      || /^(?:localhost|127\.|10\.|192\.168\.|169\.254\.|0\.|172\.(?:1[6-9]|2\d|3[01])\.)/i.test(host)
-      || /\.(?:local|internal|localhost)$/i.test(host)
-      || /^\[?(?:fe80|fc|fd|::1)/i.test(host)
+      || host.endsWith('.')
+      || /^\d+(?:\.\d+){3}$/.test(host)
+      || host.startsWith('[')
+      || host.includes(':')
+      || /^(?:localhost|0\.|127\.|10\.|100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.|169\.254\.|172\.(?:1[6-9]|2\d|3[01])\.|192\.0\.|192\.168\.|198\.1[89]\.|2(?:2[4-9]|[3-9]\d)\.)/i.test(host)
+      || /\.(?:local|internal|localhost|lan|intranet|home|arpa|onion)$/i.test(host)
     ) return null;
     return parsed.href;
   } catch {
@@ -730,7 +741,7 @@ function SupplierEditDrawer({
                               href={safePortalHref(ag.portalOrderUrl)!}
                               target="_blank"
                               rel="noopener noreferrer"
-                              className={`inline-flex items-center gap-1 ${uiSurfaces.textInteractive}`}
+                              className={`inline-flex min-h-11 items-center gap-1 md:min-h-8 ${uiSurfaces.textInteractive}`}
                             >
                               直采商城 <ExternalLink className="h-3 w-3" aria-hidden="true" />
                             </a>
@@ -1628,7 +1639,7 @@ export default function SupplierManager() {
                                 href={safePortalHref(agreement.portalOrderUrl)!}
                                 target="_blank"
                                 rel="noopener noreferrer"
-                                className={`inline-flex items-center gap-1 ${uiSurfaces.textInteractive}`}
+                                className={`inline-flex min-h-11 items-center gap-1 md:min-h-8 ${uiSurfaces.textInteractive}`}
                               >
                                 直采商城 <ExternalLink className="h-3 w-3" aria-hidden="true" />
                               </a>

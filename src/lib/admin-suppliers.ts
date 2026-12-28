@@ -13,6 +13,7 @@ import {
   formatParentBrandConflictError,
 } from '@/lib/discount-brand-cost';
 import { canReadProductCostPrice } from '@/lib/admin-permissions';
+import { redactBrainV2 } from '@/lib/harness-tools/brain-v2-redaction';
 
 export const SUPPLIER_READ_PERMISSIONS = ['purchases.read', 'pricing.read', 'finance.read', 'inquiries.read'] as const;
 export const SUPPLIER_WRITE_PERMISSIONS = ['purchases.write', 'pricing.write'] as const;
@@ -55,7 +56,20 @@ export function isSafeHttpUrl(value: string): boolean {
   }
 }
 
+const SECRET_QUERY_PARAM_RE = /^(?:token|access_token|refresh_token|api[-_]?key|key|secret|password|pwd|pass|auth|cookie|session|sid|jwt|signature|sig)$/i;
+
+function hasSecretUrlParam(parsed: URL): boolean {
+  for (const [k] of parsed.searchParams.entries()) {
+    if (SECRET_QUERY_PARAM_RE.test(k)) return true;
+  }
+  if (parsed.hash && /(?:^|[#&?])(?:token|access_token|refresh_token|api[-_]?key|secret|password|pwd|auth|cookie|session|jwt)=/i.test(parsed.hash)) {
+    return true;
+  }
+  return false;
+}
+
 export function isSafePublicHttpsUrl(value: string): boolean {
+  if (redactBrainV2(value) !== value) return false;
   try {
     const parsed = new URL(value);
     const host = parsed.hostname.toLowerCase();
@@ -63,10 +77,14 @@ export function isSafePublicHttpsUrl(value: string): boolean {
       parsed.protocol === 'https:'
       && !parsed.username
       && !parsed.password
+      && !hasSecretUrlParam(parsed)
       && host.includes('.')
-      && !/^(?:localhost|127\.|10\.|192\.168\.|169\.254\.|0\.|172\.(?:1[6-9]|2\d|3[01])\.)/i.test(host)
-      && !/\.(?:local|internal|localhost)$/i.test(host)
-      && !/^\[?(?:fe80|fc|fd|::1)/i.test(host)
+      && !host.endsWith('.')
+      && !/^\d+(?:\.\d+){3}$/.test(host)
+      && !host.startsWith('[')
+      && !host.includes(':')
+      && !/^(?:localhost|0\.|127\.|10\.|100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.|169\.254\.|172\.(?:1[6-9]|2\d|3[01])\.|192\.0\.|192\.168\.|198\.1[89]\.|2(?:2[4-9]|[3-9]\d)\.)/i.test(host)
+      && !/\.(?:local|internal|localhost|lan|intranet|home|arpa|onion)$/i.test(host)
     );
   } catch {
     return false;
@@ -92,7 +110,7 @@ const optionalHttpUrl = z.preprocess(
 
 const optionalHttpsPublicUrl = z.preprocess(
   (v) => (typeof v === 'string' ? v.trim() || null : v === undefined ? undefined : v === null ? null : v),
-  z.string().max(1000).refine(isSafePublicHttpsUrl, '直采商城网址仅允许不含账号密码的公网 https:// 链接').nullable().optional(),
+  z.string().max(1000).refine(isSafePublicHttpsUrl, '直采商城网址仅允许不含账号密码或敏感参数的公网 https:// 域名链接').nullable().optional(),
 );
 
 const optionalDate = z.preprocess(

@@ -453,8 +453,17 @@ describe('Supply Chain & Brand Agreements API + Harness V2 read', () => {
     const contact = (await ctRes.json()).contact;
     const versionBefore = brainV2ContactVersion(contact);
 
-    // Reject http://, credentialed URL, and localhost
-    for (const badUrl of ['http://mall.labgic-ljk.com', 'https://user:pass@mall.labgic-ljk.com', 'https://127.0.0.1/mall']) {
+    // Reject http://, credentialed URL, localhost, CGNAT/reserved IPs, trailing-dot internal FQDNs, and secret query params
+    for (const badUrl of [
+      'http://mall.labgic-ljk.com',
+      'https://user:pass@mall.labgic-ljk.com',
+      'https://127.0.0.1/mall',
+      'https://100.100.100.200/latest/meta-data',
+      'https://198.18.0.1/',
+      'https://service.internal./',
+      'https://[::1]/mall',
+      'https://mall.labgic-ljk.com/?token=abc',
+    ]) {
       const badRes = await agreementPOST(
         new NextRequest(`http://localhost/api/admin/suppliers/${s.id}/agreements`, {
           method: 'POST',
