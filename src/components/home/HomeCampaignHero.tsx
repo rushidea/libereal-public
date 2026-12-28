@@ -179,39 +179,6 @@ export default function HomeCampaignHero({
               ) : null}
             </div>
           </article>
-
-          {hero.featuredOffers.length > 0 ? (
-            <nav
-              className="grid grid-cols-1 gap-px border-t border-[var(--surface-border)] bg-[var(--surface-border)] min-[460px]:grid-cols-2 lg:grid-cols-4"
-              aria-label="当期精选专场直达"
-            >
-              {hero.featuredOffers.map((offer) => (
-                <Link
-                  key={offer.id}
-                  href={offer.href}
-                  className={`group flex min-h-11 min-w-0 items-center justify-between gap-2 bg-[var(--surface)] px-4 py-3 transition hover:bg-[var(--surface-hover)] sm:px-3.5 sm:py-2.5 lg:px-4 lg:py-3 ${uiSurfaces.focusRing}`}
-                >
-                  <span className="min-w-0">
-                    <span
-                      className={`block truncate text-[11px] font-medium leading-snug lg:text-xs ${uiSurfaces.titleText}`}
-                    >
-                      <span className="whitespace-nowrap">{offer.brand}</span>
-                      {offer.shortTitle ? <span> {offer.shortTitle}</span> : null}
-                    </span>
-                    <span
-                      className={`mt-0.5 block truncate text-[11px] leading-snug ${uiSurfaces.textSecondary}`}
-                    >
-                      {offer.benefitLine}
-                    </span>
-                  </span>
-                  <ArrowRight
-                    className={`h-3.5 w-3.5 shrink-0 opacity-55 transition-transform group-hover:translate-x-0.5 group-hover:opacity-100 ${uiSurfaces.textInteractive}`}
-                    aria-hidden="true"
-                  />
-                </Link>
-              ))}
-            </nav>
-          ) : null}
         </div>
       </div>
     </section>

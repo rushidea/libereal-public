@@ -16,6 +16,7 @@ import ApplicationScenes from '@/components/home/ApplicationScenes';
 import ProductHighlights from '@/components/home/ProductHighlights';
 import HomeResourceServices from '@/components/home/HomeResourceServices';
 import HomeCampaignHero from '@/components/home/HomeCampaignHero';
+import HomeFeaturedPromotions from '@/components/home/HomeFeaturedPromotions';
 import { uiSurfaces } from '@/lib/ui-surfaces';
 import { buildProductSearchQuery } from '@/lib/product-search-contract';
 import MobileBottomNav from '@/components/mobile/MobileBottomNav';
@@ -77,6 +78,8 @@ export default function HomeClient() {
         {!hasSearched ? (
         <>
           <HomeCampaignHero />
+
+          <HomeFeaturedPromotions />
 
           <ApplicationScenes />
 

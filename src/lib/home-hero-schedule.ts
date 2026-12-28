@@ -57,6 +57,9 @@ export type HeroSeasonTheme = {
   href: string;
   secondaryCta?: HeroSecondaryAction;
   keywords: readonly HeroKeywordLink[];
+  /** Offer IDs represented by this hero theme itself; excluded from the secondary promo zone to prevent duplication. */
+  primaryOfferIds?: readonly string[];
+  /** Preferred ordering for the non-overlapping secondary promotion zone below the hero. */
   preferredOfferIds: readonly string[];
   plannedVendorsNote?: string;
   image: string;
@@ -91,6 +94,7 @@ export type ResolvedHomeHero = {
   alt: string;
   contain?: boolean;
   objectPosition?: 'center' | 'right';
+  /** Deduplicated active vendor promotions for the independent secondary promotion section below the hero. */
   featuredOffers: readonly HeroVendorOffer[];
 };
 
@@ -113,6 +117,24 @@ export type LegacyHomePromotionCampaign = {
 };
 
 const PUNCTUATION_AND_SPACE_RE = /[\s\p{P}\p{S}]+/gu;
+const GENERIC_HUB_PATHS = new Set([
+  '/promotions',
+  '/products',
+  '/products/catalog',
+  '/brands',
+  '/protocols',
+  '/research-tools',
+  '/research/trends',
+]);
+
+export function normalizeCampaignHref(href: string): string {
+  const trimmed = href.trim();
+  if (!trimmed) return '';
+  const withoutHash = trimmed.split('#', 1)[0];
+  return withoutHash.length > 1 && withoutHash.endsWith('/')
+    ? withoutHash.slice(0, -1)
+    : withoutHash;
+}
 
 export function countHeadlineCoreChars(text: string): number {
   return Array.from(text.replace(PUNCTUATION_AND_SPACE_RE, '')).length;
@@ -159,37 +181,61 @@ function selectActiveSeason(
   return readySeasons[0] ?? seasons[0];
 }
 
-function selectFeaturedOffers(
+function selectDeduplicatedOffers(
   liveOffers: readonly HeroVendorOffer[],
   preferredOfferIds: readonly string[],
   maxCount: number,
-  excludeOfferId?: string,
+  excludedOfferIds: ReadonlySet<string>,
+  heroHref: string,
 ): HeroVendorOffer[] {
   if (maxCount <= 0) return [];
-  const pool = excludeOfferId
-    ? liveOffers.filter((offer) => offer.id !== excludeOfferId)
-    : [...liveOffers];
+  const normalizedHeroHref = normalizeCampaignHref(heroHref);
+  const heroPointsToSpecificCampaign =
+    Boolean(normalizedHeroHref) && !GENERIC_HUB_PATHS.has(normalizedHeroHref);
+
+  const usedHrefs = new Set<string>();
+  if (heroPointsToSpecificCampaign) {
+    usedHrefs.add(normalizedHeroHref);
+  }
+
+  const pool = liveOffers.filter((offer) => {
+    if (excludedOfferIds.has(offer.id)) return false;
+    const offerHref = normalizeCampaignHref(offer.href);
+    if (heroPointsToSpecificCampaign && offerHref === normalizedHeroHref) {
+      return false;
+    }
+    return true;
+  });
+
   const byId = new Map(pool.map((offer) => [offer.id, offer]));
   const picked: HeroVendorOffer[] = [];
-  const seen = new Set<string>();
+  const seenIds = new Set<string>();
+
+  const tryPick = (offer: HeroVendorOffer | undefined) => {
+    if (!offer || picked.length >= maxCount || seenIds.has(offer.id)) return;
+    const offerHref = normalizeCampaignHref(offer.href);
+    if (offerHref && !GENERIC_HUB_PATHS.has(offerHref) && usedHrefs.has(offerHref)) {
+      return;
+    }
+    picked.push(offer);
+    seenIds.add(offer.id);
+    if (offerHref && !GENERIC_HUB_PATHS.has(offerHref)) {
+      usedHrefs.add(offerHref);
+    }
+  };
 
   for (const preferredId of preferredOfferIds) {
     if (picked.length >= maxCount) break;
-    const found = byId.get(preferredId);
-    if (found && !seen.has(found.id)) {
-      picked.push(found);
-      seen.add(found.id);
-    }
+    tryPick(byId.get(preferredId));
   }
 
   if (picked.length < maxCount) {
     const remaining = pool
-      .filter((offer) => !seen.has(offer.id))
+      .filter((offer) => !seenIds.has(offer.id))
       .sort((a, b) => b.priority - a.priority);
     for (const offer of remaining) {
       if (picked.length >= maxCount) break;
-      picked.push(offer);
-      seen.add(offer.id);
+      tryPick(offer);
     }
   }
 
@@ -268,21 +314,29 @@ export function resolveActiveHomeHero(
   if (previewId) {
     const previewSeason = config.seasons.find((season) => season.id === previewId);
     if (previewSeason) {
-      const featured = selectFeaturedOffers(
+      const excluded = new Set<string>(previewSeason.primaryOfferIds ?? []);
+      const featured = selectDeduplicatedOffers(
         liveOffers,
         previewSeason.preferredOfferIds,
         maxFeaturedOffers,
+        excluded,
+        previewSeason.href,
       );
       return seasonToResolvedHero(previewSeason, featured);
     }
 
     const previewOffer = config.vendorOffers.find((offer) => offer.id === previewId);
     if (previewOffer?.spotlight) {
-      const featured = selectFeaturedOffers(
+      const excluded = new Set<string>([
+        previewOffer.id,
+        ...(activeSeason.primaryOfferIds ?? []),
+      ]);
+      const featured = selectDeduplicatedOffers(
         liveOffers,
         activeSeason.preferredOfferIds,
         maxFeaturedOffers,
-        previewOffer.id,
+        excluded,
+        previewOffer.href,
       );
       return offerSpotlightToResolvedHero(
         previewOffer,
@@ -298,11 +352,13 @@ export function resolveActiveHomeHero(
     .sort((a, b) => b.priority - a.priority)[0];
 
   if (promotedVendor?.spotlight) {
-    const featured = selectFeaturedOffers(
+    const excluded = new Set<string>([promotedVendor.id]);
+    const featured = selectDeduplicatedOffers(
       liveOffers,
       activeSeason.preferredOfferIds,
       maxFeaturedOffers,
-      promotedVendor.id,
+      excluded,
+      promotedVendor.href,
     );
     return offerSpotlightToResolvedHero(
       promotedVendor,
@@ -312,10 +368,13 @@ export function resolveActiveHomeHero(
     );
   }
 
-  const featured = selectFeaturedOffers(
+  const excluded = new Set<string>(activeSeason.primaryOfferIds ?? []);
+  const featured = selectDeduplicatedOffers(
     liveOffers,
     activeSeason.preferredOfferIds,
     maxFeaturedOffers,
+    excluded,
+    activeSeason.href,
   );
   return seasonToResolvedHero(activeSeason, featured);
 }

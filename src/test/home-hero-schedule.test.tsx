@@ -1,9 +1,11 @@
 import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import HomeCampaignHero from '@/components/home/HomeCampaignHero';
+import HomeFeaturedPromotions from '@/components/home/HomeFeaturedPromotions';
 import { HOME_HERO_SCHEDULE } from '@/data/home-promotion-campaigns';
 import {
   countHeadlineCoreChars,
+  normalizeCampaignHref,
   resolveActiveHomeHero,
   type HomeHeroScheduleConfig,
 } from '@/lib/home-hero-schedule';
@@ -54,9 +56,14 @@ const SYNTHETIC_SCHEDULE: HomeHeroScheduleConfig = {
       heading: '冻存稳妥，年后见。',
       description: '赶在物流停发前备齐细胞保种与留守耗材。',
       cta: '查看春节备货',
-      href: '/promotions',
+      href: '/promotions/synth-c',
+      primaryOfferIds: ['offer-evergreen-a'],
       keywords: [{ label: '冻存管', href: '/products/catalog?q=cryo' }],
-      preferredOfferIds: ['offer-evergreen-b', 'offer-evergreen-a'],
+      preferredOfferIds: [
+        'offer-evergreen-a',
+        'offer-evergreen-b',
+        'offer-evergreen-e',
+      ],
       image: '/images/home/hero-workbench-day-v1.webp',
       darkImage: '/images/home/hero-workbench-night-v1.webp',
       alt: '春节冻存合成主视觉',
@@ -175,6 +182,23 @@ describe('home-hero-schedule resolver', () => {
     ]);
   });
 
+  it('deduplicates secondary promotions so the hero campaign never repeats below', () => {
+    const jan25 = resolveActiveHomeHero(SYNTHETIC_SCHEDULE, {
+      now: '2027-01-25T10:00:00+08:00',
+    });
+    expect(jan25.activeId).toBe('S02-synth-spring-festival');
+    expect(jan25.href).toBe('/promotions/synth-c');
+    expect(jan25.featuredOffers.map((item) => item.id)).toEqual([
+      'offer-evergreen-b',
+      'offer-evergreen-e',
+    ]);
+    for (const offer of jan25.featuredOffers) {
+      expect(normalizeCampaignHref(offer.href)).not.toBe(
+        normalizeCampaignHref(jan25.href),
+      );
+    }
+  });
+
   it('does not auto-activate planned seasons until marked ready, falling back cleanly without blank gaps', () => {
     const feb25 = resolveActiveHomeHero(SYNTHETIC_SCHEDULE, {
       now: '2027-02-25T09:00:00+08:00',
@@ -190,7 +214,7 @@ describe('home-hero-schedule resolver', () => {
     expect(previewed.headingAccent).toBe('全搞定。');
   });
 
-  it('supports S-tier vendor spotlight takeover during active window and reverts after endsAt', () => {
+  it('supports S-tier vendor spotlight takeover during active window and deduplicates it from secondary zone', () => {
     const withTakeover: HomeHeroScheduleConfig = {
       ...SYNTHETIC_SCHEDULE,
       vendorOffers: [
@@ -249,33 +273,32 @@ describe('home-hero-schedule resolver', () => {
   });
 });
 
-describe('HomeCampaignHero component', () => {
-  it('renders single unified theme hero without auto-carousel pause controls and preserves 16:9 anti-crop classes', () => {
+describe('HomeCampaignHero & HomeFeaturedPromotions separation', () => {
+  it('renders pure theme hero in Block 1 and non-overlapping vendor promotions in Block 2', () => {
     const { container } = render(
-      <HomeCampaignHero
-        schedule={SYNTHETIC_SCHEDULE}
-        now="2026-12-28T10:00:00+08:00"
-      />,
+      <>
+        <HomeCampaignHero
+          schedule={SYNTHETIC_SCHEDULE}
+          now="2027-01-25T10:00:00+08:00"
+        />
+        <HomeFeaturedPromotions
+          schedule={SYNTHETIC_SCHEDULE}
+          now="2027-01-25T10:00:00+08:00"
+        />
+      </>,
     );
 
     expect(
-      screen.getByRole('heading', { name: '开年实验不用等。' }),
+      screen.getByRole('heading', { name: '冻存稳妥，年后见。' }),
     ).toBeTruthy();
-    expect(screen.queryByRole('button', { name: /暂停.*轮播/ })).toBeNull();
-    expect(screen.getByRole('link', { name: '细胞培养基' })).toHaveAttribute(
-      'href',
-      '/products/catalog?q=media',
-    );
-    expect(screen.getByRole('link', { name: /进入产品目录/ })).toHaveAttribute(
-      'href',
-      '/products/catalog',
-    );
+    expect(screen.queryByRole('navigation', { name: '当期精选专场直达' })).toBeNull();
 
-    const brandNav = screen.getByRole('navigation', {
-      name: '当期精选专场直达',
+    const secondarySection = screen.getByRole('region', {
+      name: '重点品牌专场',
     });
-    expect(brandNav.querySelectorAll('a')).toHaveLength(4);
-    expect(brandNav.textContent).not.toContain('SYNTH-BRAND-A');
+    expect(secondarySection.textContent).toContain('SYNTH-BRAND-D');
+    expect(secondarySection.textContent).toContain('SYNTH-BRAND-E');
+    expect(secondarySection.textContent).not.toContain('SYNTH-BRAND-C');
 
     const mediaWrapper = container.querySelector('.aspect-\\[16\\/9\\]');
     expect(mediaWrapper).not.toBeNull();
