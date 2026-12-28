@@ -1,10 +1,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { DiscoveryItem } from '@/data/discoveries';
+import type { DiscoveryCacheData, DiscoveryItem } from '@/data/discoveries';
 import {
   extractJbrCoverUrl,
   inferDiscoveryArticleType,
   mapCrossrefWork,
   mapPubMedSummary,
+  mergeDiscoveryCacheWithStale,
   parseDiscoveryRss,
   refreshDiscoveries,
   sortDiscoveries,
@@ -408,5 +409,59 @@ describe('discovery ordering and labels', () => {
     expect(extractJbrCoverUrl(html)).toBe(
       'http://www.jbr-pub.org.cn/fileSWYXYJZZYWB/journal/article/swyxyjzzywb/2026/6/5def066c-f558-4dca-82fc-4eeb62b25d7e.jpg',
     );
+  });
+
+  it('preserves stale journal entries when a partial refresh misses some journals', () => {
+    const baseSources = Object.fromEntries(
+      [
+        'jbr', 'cjnm', 'kd', 'er', 'sm', 'bdr', 'smab', 'rmp',
+        'cmi', 'inm', 'cme',
+        'jzusb', 'bdm', 'eav', 'wjp',
+        'phenomics', 'lifemet', 'tn', 'medx', 'jim',
+      ].map((id) => [id, { fetched: 0, available: false }]),
+    ) as DiscoveryCacheData['sources'];
+
+    const staleItem: DiscoveryItem = {
+      id: 'cme-stale',
+      journalId: 'cme',
+      journal: 'Clinical and Molecular Epidemiology',
+      institution: '安徽医科大学公共卫生学院等',
+      city: '合肥',
+      title: 'Stale CME paper',
+      authors: [],
+      articleType: '研究论文',
+      publishedAt: '2026-11-24',
+      url: 'https://doi.org/10.53964/cme.2026004',
+    };
+    const freshItem: DiscoveryItem = {
+      id: 'kd-fresh',
+      journalId: 'kd',
+      journal: 'Kidney Diseases',
+      institution: '南京大学医学院附属金陵医院等',
+      city: '南京',
+      title: 'Fresh KD paper',
+      authors: [],
+      articleType: '研究论文',
+      publishedAt: '2026-12-20',
+      url: 'https://karger.com/kdd/1',
+    };
+
+    const merged = mergeDiscoveryCacheWithStale(
+      {
+        discoveries: [freshItem],
+        updatedAt: '2026-12-28T02:00:00.000Z',
+        sources: { ...baseSources, kd: { fetched: 1, available: true } },
+      },
+      {
+        discoveries: [staleItem],
+        updatedAt: '2026-12-27T02:00:00.000Z',
+        sources: { ...baseSources, cme: { fetched: 1, available: true } },
+      },
+    );
+
+    expect(merged.updatedAt).toBe('2026-12-28T02:00:00.000Z');
+    expect(merged.discoveries.map((entry) => entry.id)).toEqual(['kd-fresh', 'cme-stale']);
+    expect(merged.sources.kd).toEqual({ fetched: 1, available: true });
+    expect(merged.sources.cme).toEqual({ fetched: 1, available: false });
   });
 });

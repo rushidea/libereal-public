@@ -53,6 +53,7 @@ const CROSSREF_SOURCES: Partial<Record<DiscoveryJournalId, { issn: string; sort:
 const PER_JOURNAL_LIMIT = 8;
 const MAX_TOTAL_DISCOVERIES = DISCOVERY_JOURNALS.length * PER_JOURNAL_LIMIT;
 const PUBMED_MIN_INTERVAL_MS = 400;
+const CROSSREF_MIN_INTERVAL_MS = 250;
 const DOI_PATTERN = /^10\.\d{4,9}\/\S+$/i;
 
 const CORRECTION_PATTERN = /^(?:author\s+|publisher\s+)?(?:correction|erratum|corrigendum)\b/i;
@@ -95,6 +96,9 @@ export type CrossrefWork = {
 let pubmedQueue: Promise<void> = Promise.resolve();
 let lastPubMedAt = 0;
 
+let crossrefQueue: Promise<void> = Promise.resolve();
+let lastCrossrefAt = 0;
+
 function schedulePubMedRequest<T>(task: () => Promise<T>): Promise<T> {
   const run = async (): Promise<T> => {
     if (process.env.NODE_ENV !== 'test') {
@@ -109,6 +113,23 @@ function schedulePubMedRequest<T>(task: () => Promise<T>): Promise<T> {
 
   const next = pubmedQueue.then(run, run);
   pubmedQueue = next.then(() => undefined, () => undefined);
+  return next;
+}
+
+function scheduleCrossrefRequest<T>(task: () => Promise<T>): Promise<T> {
+  const run = async (): Promise<T> => {
+    if (process.env.NODE_ENV !== 'test') {
+      const waitMs = Math.max(0, lastCrossrefAt + CROSSREF_MIN_INTERVAL_MS - Date.now());
+      if (waitMs > 0) {
+        await new Promise((resolve) => setTimeout(resolve, waitMs));
+      }
+      lastCrossrefAt = Date.now();
+    }
+    return task();
+  };
+
+  const next = crossrefQueue.then(run, run);
+  crossrefQueue = next.then(() => undefined, () => undefined);
   return next;
 }
 
@@ -509,7 +530,9 @@ async function fetchCrossrefDiscoveries(
   if (!config) throw new Error(`${journalId} has no Crossref source`);
   const url =
     `https://api.crossref.org/journals/${encodeURIComponent(config.issn)}/works?rows=${limit * 2}&sort=${config.sort}&order=desc`;
-  const response = await fetchWithTimeout(url, 15000, CROSSREF_USER_AGENT);
+  const response = await scheduleCrossrefRequest(() =>
+    fetchWithTimeout(url, 15000, CROSSREF_USER_AGENT),
+  );
   if (!response.ok) throw new Error(`${journalId} Crossref returned ${response.status}`);
   const payload = await response.json() as { message?: { items?: CrossrefWork[] } };
   const works = payload.message?.items ?? [];
@@ -631,6 +654,42 @@ async function translateDiscoveryTitles(items: DiscoveryItem[]): Promise<Discove
     return { ...item, title: result.translatedText, titleEn: item.title };
   }));
   return translated;
+}
+
+export function mergeDiscoveryCacheWithStale(
+  fresh: DiscoveryCacheData,
+  stale: DiscoveryCacheData | null,
+): DiscoveryCacheData {
+  if (!stale || stale.discoveries.length === 0) return fresh;
+
+  const mergedItems: DiscoveryItem[] = [];
+  const mergedSources = {} as DiscoveryCacheData['sources'];
+  let hasFreshItems = false;
+
+  for (const journal of DISCOVERY_JOURNALS) {
+    const freshSource = fresh.sources[journal.id];
+    const freshItems = fresh.discoveries.filter((item) => item.journalId === journal.id);
+    if ((freshSource?.fetched ?? 0) > 0 && freshItems.length > 0) {
+      hasFreshItems = true;
+      mergedItems.push(...freshItems);
+      mergedSources[journal.id] = freshSource;
+      continue;
+    }
+
+    const staleItems = stale.discoveries.filter((item) => item.journalId === journal.id);
+    if (staleItems.length > 0) {
+      mergedItems.push(...staleItems);
+      mergedSources[journal.id] = { fetched: staleItems.length, available: false };
+    } else {
+      mergedSources[journal.id] = freshSource ?? { fetched: 0, available: false };
+    }
+  }
+
+  return {
+    discoveries: sortDiscoveries(mergedItems).slice(0, MAX_TOTAL_DISCOVERIES),
+    updatedAt: hasFreshItems ? fresh.updatedAt : stale.updatedAt,
+    sources: mergedSources,
+  };
 }
 
 export async function refreshDiscoveries(): Promise<DiscoveryCacheData> {
