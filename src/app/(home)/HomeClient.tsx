@@ -16,7 +16,6 @@ import ApplicationScenes from '@/components/home/ApplicationScenes';
 import ProductHighlights from '@/components/home/ProductHighlights';
 import HomeResourceServices from '@/components/home/HomeResourceServices';
 import HomeCampaignHero from '@/components/home/HomeCampaignHero';
-import ResearchLifeMosaic from '@/components/home/ResearchLifeMosaic';
 import { uiSurfaces } from '@/lib/ui-surfaces';
 import { buildProductSearchQuery } from '@/lib/product-search-contract';
 import MobileBottomNav from '@/components/mobile/MobileBottomNav';
@@ -77,11 +76,6 @@ export default function HomeClient() {
         <p className="sr-only">{SITE_HOME_DESCRIPTION}</p>
         {!hasSearched ? (
         <>
-          <div className="px-4 sm:px-6">
-            <div className="mx-auto max-w-6xl">
-              <ResearchLifeMosaic parallax />
-            </div>
-          </div>
           <HomeCampaignHero />
 
           <ApplicationScenes />
