@@ -556,4 +556,139 @@ describe('Harness Brain phase 3 write routes', () => {
     expect(await tasks()).toHaveLength(1);
     expect(await receipts()).toHaveLength(1);
   });
+
+  it('supports multi-YubiKey credentials array on L3 issue, commit, replay, and key disablement', async () => {
+    const key2Cose = encodeCose(foreignKeys.publicKey);
+    const key2Fingerprint = createHash('sha256').update(key2Cose).digest('hex');
+    const credentialId2 = Buffer.from('synthetic-phase3-backup-credential').toString('base64url');
+    const key2Row = await prisma.userAuthenticator.create({
+      data: {
+        id: 'synthetic-phase3-backup-authenticator',
+        userId: owner.id,
+        type: 'passkey',
+        credentialId: credentialId2,
+        credentialData: JSON.stringify({
+          publicKey: key2Cose.toString('base64url'),
+          counter: 10,
+          deviceType: 'singleDevice',
+          backedUp: false,
+        }),
+        enabled: true,
+      },
+    });
+    const brainWrite = {
+      inquiryIds: [inquiryId],
+      orderIds: [merchantOrderId, anotherOrderId],
+      approval: {
+        ownerId: owner.id,
+        origin: monitorOrigin,
+        credentials: [
+          { credentialId, publicKeySha256 },
+          { credentialId: credentialId2, publicKeySha256: key2Fingerprint },
+        ],
+      },
+    };
+    vi.stubEnv('LIBEREAL_HARNESS_TOOLS_CONFIG', JSON.stringify({
+      enabled: true,
+      environment: 'staging',
+      clients: [{
+        clientId,
+        tokenSha256: sha256Hex(token),
+        scopes: ['harness.brain.read', 'harness.brain.write.l2', 'harness.brain.write.l3'],
+        expiresAt: '2031-05-07T12:00:00.000Z',
+        allowedRegions: ['cn'],
+        brainWrite,
+      }],
+    }));
+
+    const input = await binding(merchant);
+    const card = await body(await challenge(request('/approvals/challenge', input)), 200);
+    expect(card.allowedCredentialIds).toEqual([credentialId, credentialId2]);
+
+    const proofKey2: Proof = {
+      ...assertion(card, { counter: 11, useOtherKey: true }),
+      credentialId: credentialId2,
+    };
+    const saved = await body(await submit(input, proofKey2), 200);
+    expect(await body(await submit(input, proofKey2), 200)).toEqual({ ...saved, idempotentReplay: true });
+
+    const savedReceipt = (await receipts())[0];
+    expect(JSON.parse(savedReceipt.metadata!)).toMatchObject({
+      yubikeyCredentialId: key2Row.id,
+    });
+    expect(await persistedCounter()).toBe(0);
+    const updatedKey2 = await prisma.userAuthenticator.findUniqueOrThrow({ where: { credentialId: credentialId2 } });
+    expect(JSON.parse(updatedKey2.credentialData!).counter).toBe(11);
+
+    // Replaying the same receipt claiming Key 1 fails closed
+    const wrongKeyReplay = { ...proofKey2, credentialId };
+    await body(await submit(input, wrongKeyReplay), 403, 'BRAIN_YUBIKEY_FORBIDDEN');
+
+    // Disabling Key 1 invalidates in-flight dual-key challenge; Key 2 still works on a fresh challenge
+    const input2 = await binding(merchant, 'phase3-multi-revoke');
+    const inFlightCard = await body(await challenge(request('/approvals/challenge', input2)), 200);
+    await prisma.userAuthenticator.update({ where: { credentialId }, data: { enabled: false } });
+    const proofAfterDisable1: Proof = {
+      ...assertion(inFlightCard, { counter: 12, useOtherKey: true }),
+      credentialId: credentialId2,
+    };
+    await body(await submit(input2, proofAfterDisable1), 409, 'BRAIN_CHALLENGE_INVALID_OR_REPLAYED');
+
+    // Disabling Key 2 blocks replay of the Key 2 receipt; disabling both keys fails closed with 403
+    await prisma.userAuthenticator.update({ where: { credentialId: credentialId2 }, data: { enabled: false } });
+    await body(await submit(input, proofKey2), 403, 'BRAIN_YUBIKEY_FORBIDDEN');
+    await body(await challenge(request('/approvals/challenge', input2)), 403, 'BRAIN_YUBIKEY_FORBIDDEN');
+    expect(await tasks()).toHaveLength(1);
+    expect(await receipts()).toHaveLength(1);
+  });
+
+  it('replays a legacy single-key L3 receipt after migrating config to credentials array', async () => {
+    const input = await binding(merchant, 'legacy-to-multi-replay');
+    const proof = assertion(await issue(input));
+    const saved = await body(await submit(input, proof), 200);
+
+    const key2Cose = encodeCose(foreignKeys.publicKey);
+    const key2Fingerprint = createHash('sha256').update(key2Cose).digest('hex');
+    const credentialId2 = Buffer.from('synthetic-phase3-migrated-backup').toString('base64url');
+    await prisma.userAuthenticator.create({
+      data: {
+        id: 'synthetic-phase3-migrated-backup-auth',
+        userId: owner.id,
+        type: 'passkey',
+        credentialId: credentialId2,
+        credentialData: JSON.stringify({
+          publicKey: key2Cose.toString('base64url'),
+          counter: 0,
+          deviceType: 'singleDevice',
+          backedUp: false,
+        }),
+        enabled: true,
+      },
+    });
+    vi.stubEnv('LIBEREAL_HARNESS_TOOLS_CONFIG', JSON.stringify({
+      enabled: true,
+      environment: 'staging',
+      clients: [{
+        clientId,
+        tokenSha256: sha256Hex(token),
+        scopes: ['harness.brain.read', 'harness.brain.write.l2', 'harness.brain.write.l3'],
+        expiresAt: '2031-05-07T12:00:00.000Z',
+        allowedRegions: ['cn'],
+        brainWrite: {
+          inquiryIds: [inquiryId],
+          orderIds: [merchantOrderId, anotherOrderId],
+          approval: {
+            ownerId: owner.id,
+            origin: monitorOrigin,
+            credentials: [
+              { credentialId, publicKeySha256 },
+              { credentialId: credentialId2, publicKeySha256: key2Fingerprint },
+            ],
+          },
+        },
+      }],
+    }));
+
+    expect(await body(await submit(input, proof), 200)).toEqual({ ...saved, idempotentReplay: true });
+  });
 });

@@ -79,8 +79,13 @@ import {
   prepareSupplierQuoteReview,
   recordSupplierQuoteReply,
 } from '@/lib/supplier-quote-review';
-import { sha256Hex, yubikeyAssertionSchema } from './auth';
-import { approvedBrainV2Credential, consumeBrainV2Approval, issueBrainV2Approval } from './brain-approval';
+import { sha256Hex, yubikeyAssertionSchema, type YubikeyAssertion } from './auth';
+import {
+  approvedBrainV2Credential,
+  consumeBrainV2Approval,
+  issueBrainV2Approval,
+  type ResolvedApprovalAuthority,
+} from './brain-approval';
 import { dayMilliseconds } from './brain-board-contract';
 import { getFinanceSnapshotForBrainV2 } from './business-finance';
 import {
@@ -4111,7 +4116,13 @@ function receipt(result: Receipt, audit: { id: string; createdAt: Date }, idempo
     auditLogId: audit.id, executedAt: audit.createdAt.toISOString(), idempotentReplay };
 }
 
-async function replay(tx: Db, auditId: string, binding: string, riskTier: 2 | 3) {
+async function replay(
+  tx: Db,
+  auditId: string,
+  binding: string,
+  riskTier: 2 | 3,
+  approvalCheck?: { authority: ResolvedApprovalAuthority; assertion?: YubikeyAssertion },
+) {
   const prior = await tx.auditLog.findUnique({ where: { id: auditId },
     select: { id: true, createdAt: true, action: true, resource: true, metadata: true } });
   if (!prior) return null;
@@ -4120,6 +4131,14 @@ async function replay(tx: Db, auditId: string, binding: string, riskTier: 2 | 3)
   if (prior.action !== auditAction || prior.resource !== auditResource || metadata.binding !== binding
     || metadata.riskTier !== riskTier || !parsed.success) {
     throw new BrainV2Error(409, 'BRAIN_V2_IDEMPOTENCY_CONFLICT');
+  }
+  if (approvalCheck) {
+    const matched = approvalCheck.assertion
+      ? approvalCheck.authority.credentials.find(c => c.credentialId === approvalCheck.assertion!.credentialId)
+      : undefined;
+    if (!matched || metadata.yubikeyAuthenticatorId !== matched.row.id) {
+      throw new BrainV2Error(403, 'BRAIN_V2_YUBIKEY_FORBIDDEN');
+    }
   }
   return receipt(parsed.data, prior, true, riskTier);
 }
@@ -5663,17 +5682,17 @@ export async function executeBrainV2(raw: unknown, identity: BrainV2Identity) {
     }
     const outcome = await prisma.$transaction(async tx => {
       const actor = await serviceActor(tx, cleanActionInput, identity);
-      const credential = isTier3 ? await approvedBrainV2Credential(tx, identity) : null;
-      if (credential && assertion && assertion.credentialId !== credential.policy.credentialId) {
+      const authority = isTier3 ? await approvedBrainV2Credential(tx, identity) : null;
+      if (authority && assertion && !authority.credentials.some(c => c.credentialId === assertion.credentialId)) {
         throw new BrainV2Error(403, 'BRAIN_V2_YUBIKEY_INVALID');
       }
-      const prior = await replay(tx, auditId, binding, riskTier);
+      const prior = await replay(tx, auditId, binding, riskTier, authority ? { authority, assertion } : undefined);
       if (prior) return prior;
 
       let yubikeyAuthenticatorId: string | undefined;
       if (isTier3) {
-        if (!assertion || !credential) throw new BrainV2Error(403, 'TIER3_YUBIKEY_REQUIRED');
-        const consumed = await consumeBrainV2Approval(tx, binding, assertion, identity, credential);
+        if (!assertion || !authority) throw new BrainV2Error(403, 'TIER3_YUBIKEY_REQUIRED');
+        const consumed = await consumeBrainV2Approval(tx, binding, assertion, identity, authority);
         yubikeyAuthenticatorId = consumed.yubikeyAuthenticatorId;
       }
 
@@ -5834,7 +5853,11 @@ export async function executeBrainV2(raw: unknown, identity: BrainV2Identity) {
     }
     const prior = await prisma.$transaction(async tx => {
       await serviceActor(tx, cleanActionInput, identity);
-      return replay(tx, auditId, binding, riskTier);
+      const authority = isTier3 ? await approvedBrainV2Credential(tx, identity) : null;
+      if (authority && assertion && !authority.credentials.some(c => c.credentialId === assertion.credentialId)) {
+        throw new BrainV2Error(403, 'BRAIN_V2_YUBIKEY_INVALID');
+      }
+      return replay(tx, auditId, binding, riskTier, authority ? { authority, assertion } : undefined);
     }, transaction);
     if (prior) return prior;
     if (isCatalogConflict(error)) throw domainError(error);

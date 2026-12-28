@@ -3045,4 +3045,383 @@ describe('Harness Stage 1B-4A: Tier-3 YubiKey, Finance, Warehouse & After-Sale',
     expect(mApproved.data.totalCents).toBe(19000);
     expect(mApproved.data.paidCents).toBe(0);
   });
+
+  it('supports multi-YubiKey Tier-3 approval policy with per-key counters, revocation, and fail-closed validation', async () => {
+    await setupQuotedAndAcceptedOrder();
+    const keyPair2 = makeP256CoseAndKeyPair();
+    const keyPair3 = makeP256CoseAndKeyPair();
+    const credentialId2 = Buffer.from('synthetic-yubikey-cred-v2-nfc').toString('base64url');
+    const credentialId3 = Buffer.from('synthetic-yubikey-cred-v2-unlisted').toString('base64url');
+    await prisma.userAuthenticator.create({
+      data: {
+        id: 'synthetic-v2-yubikey-auth-2',
+        userId: fixture.actor.id,
+        type: 'passkey',
+        credentialId: credentialId2,
+        credentialData: JSON.stringify({
+          publicKey: keyPair2.coseKey.toString('base64url'),
+          counter: 39,
+          deviceType: 'singleDevice',
+          backedUp: false,
+          transports: ['nfc', 'usb'],
+        }),
+        enabled: true,
+      },
+    });
+
+    const setMultiApproval = (approval: unknown) => {
+      const raw = JSON.parse(process.env.LIBEREAL_HARNESS_TOOLS_CONFIG!);
+      const execClient = raw.clients.find((c: { clientId: string }) => c.clientId === 'synthetic-brain-v2-execute');
+      execClient.brainV2 = { ...execClient.brainV2, approval };
+      vi.stubEnv('LIBEREAL_HARNESS_TOOLS_CONFIG', JSON.stringify(raw));
+    };
+
+    const orderBefore = await readV2Order();
+    const basePayload = {
+      action: 'finance.record_cash_posting',
+      orderId: fixture.orderId,
+      amountCents: 10000,
+      payerName: fixture.institution,
+      accountTail4: '4321',
+      bankTrace: 'TRACE-MULTI-KEY-1',
+      occurredAt: new Date().toISOString(),
+      reference: 'BANK-MULTI-1',
+      sha256: sha256Hex('slip-multi-1'),
+      idempotencyKey: 'cash-multi-key-1',
+      expectedVersion: orderBefore.data.financeExpectedVersion,
+    };
+
+    // Policy parser validation: rejects mixed, empty, >8, duplicate credentialId, duplicate publicKeySha256
+    const invalidApprovals = [
+      {
+        ownerId: fixture.actor.id,
+        origin: rpOrigin,
+        credentialId,
+        publicKeySha256: keyPair.publicKeySha256,
+        credentials: [{ credentialId, publicKeySha256: keyPair.publicKeySha256 }],
+      },
+      { ownerId: fixture.actor.id, origin: rpOrigin, credentials: [] },
+      {
+        ownerId: fixture.actor.id,
+        origin: rpOrigin,
+        credentials: Array.from({ length: 9 }, (_, i) => ({
+          credentialId: Buffer.from(`synthetic-cred-overflow-${i}`).toString('base64url'),
+          publicKeySha256: sha256Hex(`fp-overflow-${i}`),
+        })),
+      },
+      {
+        ownerId: fixture.actor.id,
+        origin: rpOrigin,
+        credentials: [
+          { credentialId, publicKeySha256: keyPair.publicKeySha256 },
+          { credentialId, publicKeySha256: keyPair2.publicKeySha256 },
+        ],
+      },
+      {
+        ownerId: fixture.actor.id,
+        origin: rpOrigin,
+        credentials: [
+          { credentialId, publicKeySha256: keyPair.publicKeySha256 },
+          { credentialId: credentialId2, publicKeySha256: keyPair.publicKeySha256 },
+        ],
+      },
+    ];
+    for (const invalid of [
+      ...invalidApprovals,
+      {
+        ownerId: fixture.actor.id,
+        origin: rpOrigin,
+        credentials: [{ credentialId, publicKeySha256: keyPair.publicKeySha256, extra: 'bad' }],
+      },
+      {
+        ownerId: fixture.actor.id,
+        origin: rpOrigin,
+        credentials: [{ credentialId }],
+      },
+      {
+        ownerId: fixture.actor.id,
+        origin: rpOrigin,
+        credentials: [null],
+      },
+    ]) {
+      setMultiApproval(invalid);
+      const { loadHarnessToolsConfig } = await import('@/lib/harness-tools/auth');
+      expect(loadHarnessToolsConfig()).toBeNull();
+      const res = await parseJson(
+        await approveChallengePOST(v2Request('approve-challenge', { credential: 'execute', body: basePayload })),
+        503,
+      );
+      expect(res.ok).toBe(false);
+    }
+
+    // Exact upper bound (8 entries) is accepted by parser
+    setMultiApproval({
+      ownerId: fixture.actor.id,
+      origin: rpOrigin,
+      credentials: Array.from({ length: 8 }, (_, i) => ({
+        credentialId: Buffer.from(`synthetic-cred-bound-${i}`).toString('base64url'),
+        publicKeySha256: sha256Hex(`fp-bound-${i}`),
+      })),
+    });
+    const { loadHarnessToolsConfig: loadConfigCheck } = await import('@/lib/harness-tools/auth');
+    expect(loadConfigCheck()).not.toBeNull();
+
+    // Fail-closed integrity: missing DB row or mismatched publicKeySha256 rejects whole approval policy
+    setMultiApproval({
+      ownerId: fixture.actor.id,
+      origin: rpOrigin,
+      credentials: [
+        { credentialId, publicKeySha256: keyPair.publicKeySha256 },
+        { credentialId: credentialId3, publicKeySha256: keyPair3.publicKeySha256 },
+      ],
+    });
+    const missingRow = await parseJson(
+      await approveChallengePOST(v2Request('approve-challenge', { credential: 'execute', body: basePayload })),
+      403,
+    );
+    expect(missingRow.code).toBe('BRAIN_V2_YUBIKEY_FORBIDDEN');
+
+    setMultiApproval({
+      ownerId: fixture.actor.id,
+      origin: rpOrigin,
+      credentials: [
+        { credentialId, publicKeySha256: keyPair.publicKeySha256 },
+        { credentialId: credentialId2, publicKeySha256: 'f'.repeat(64) },
+      ],
+    });
+    const badPin = await parseJson(
+      await approveChallengePOST(v2Request('approve-challenge', { credential: 'execute', body: basePayload })),
+      403,
+    );
+    expect(badPin.code).toBe('BRAIN_V2_YUBIKEY_FORBIDDEN');
+
+    // Configure valid dual-key policy
+    setMultiApproval({
+      ownerId: fixture.actor.id,
+      origin: rpOrigin,
+      credentials: [
+        { credentialId, publicKeySha256: keyPair.publicKeySha256 },
+        { credentialId: credentialId2, publicKeySha256: keyPair2.publicKeySha256 },
+      ],
+    });
+
+    const ch1 = await parseJson(
+      await approveChallengePOST(v2Request('approve-challenge', { credential: 'execute', body: basePayload })),
+      200,
+    );
+    expect(ch1.data.allowedCredentialIds).toEqual([credentialId, credentialId2]);
+
+    // Cross-key mismatch (Key 2 credentialId signed by Key 1 private key) -> 403 BRAIN_V2_YUBIKEY_INVALID
+    const crossKey = await execV2({
+      ...basePayload,
+      yubikeyAssertion: buildWebAuthnAssertion({
+        challengeId: ch1.data.challengeId,
+        challenge: ch1.data.challenge,
+        counter: 40,
+        credentialId: credentialId2,
+        privateKey: keyPair.privateKey,
+      }),
+    }, 403);
+    expect(crossKey.code).toBe('BRAIN_V2_YUBIKEY_INVALID');
+
+    // Unlisted Key 3 -> 403 BRAIN_V2_YUBIKEY_INVALID
+    const unlistedKey = await execV2({
+      ...basePayload,
+      yubikeyAssertion: buildWebAuthnAssertion({
+        challengeId: ch1.data.challengeId,
+        challenge: ch1.data.challenge,
+        counter: 1,
+        credentialId: credentialId3,
+        privateKey: keyPair3.privateKey,
+      }),
+    }, 403);
+    expect(unlistedKey.code).toBe('BRAIN_V2_YUBIKEY_INVALID');
+
+    // Equal counter (39) on Key 2 is rejected before advancing
+    const equalCounterKey2 = await execV2({
+      ...basePayload,
+      yubikeyAssertion: buildWebAuthnAssertion({
+        challengeId: ch1.data.challengeId,
+        challenge: ch1.data.challenge,
+        counter: 39,
+        credentialId: credentialId2,
+        privateKey: keyPair2.privateKey,
+      }),
+    }, 403);
+    expect(equalCounterKey2.code).toBe('BRAIN_V2_YUBIKEY_INVALID');
+
+    // Valid Key 2 signature succeeds, advances ONLY Key 2 counter, logs Key 2 authenticator id
+    const postedByKey2 = await execV2({
+      ...basePayload,
+      yubikeyAssertion: buildWebAuthnAssertion({
+        challengeId: ch1.data.challengeId,
+        challenge: ch1.data.challenge,
+        counter: 40,
+        credentialId: credentialId2,
+        privateKey: keyPair2.privateKey,
+      }),
+    }, 200);
+    expect(postedByKey2.data.status).toBe('posted');
+
+    const row1AfterKey2 = await prisma.userAuthenticator.findUniqueOrThrow({ where: { credentialId } });
+    const row2AfterKey2 = await prisma.userAuthenticator.findUniqueOrThrow({ where: { credentialId: credentialId2 } });
+    expect(JSON.parse(row1AfterKey2.credentialData!).counter).toBe(0);
+    expect(JSON.parse(row2AfterKey2.credentialData!).counter).toBe(40);
+    const audit1 = await prisma.auditLog.findFirstOrThrow({
+      where: { action: 'harness.brain.v2.executed', targetId: fixture.orderId },
+      orderBy: { createdAt: 'desc' },
+    });
+    expect(JSON.parse(audit1.metadata!).yubikeyAuthenticatorId).toBe(row2AfterKey2.id);
+
+    // Valid Key 1 signature on second posting succeeds, advances ONLY Key 1 counter
+    const afterFirst = await readV2Order();
+    const payload2 = {
+      ...basePayload,
+      amountCents: 5000,
+      bankTrace: 'TRACE-MULTI-KEY-2',
+      reference: 'BANK-MULTI-2',
+      sha256: sha256Hex('slip-multi-2'),
+      idempotencyKey: 'cash-multi-key-2',
+      expectedVersion: afterFirst.data.financeExpectedVersion,
+    };
+    const ch2 = await parseJson(
+      await approveChallengePOST(v2Request('approve-challenge', { credential: 'execute', body: payload2 })),
+      200,
+    );
+    const postedByKey1 = await execV2({
+      ...payload2,
+      yubikeyAssertion: buildWebAuthnAssertion({
+        challengeId: ch2.data.challengeId,
+        challenge: ch2.data.challenge,
+        counter: 1,
+        credentialId,
+        privateKey: keyPair.privateKey,
+      }),
+    }, 200);
+    expect(postedByKey1.data.status).toBe('posted');
+    const row1AfterKey1 = await prisma.userAuthenticator.findUniqueOrThrow({ where: { credentialId } });
+    const row2AfterKey1 = await prisma.userAuthenticator.findUniqueOrThrow({ where: { credentialId: credentialId2 } });
+    expect(JSON.parse(row1AfterKey1.credentialData!).counter).toBe(1);
+    expect(JSON.parse(row2AfterKey1.credentialData!).counter).toBe(40);
+    const audit2 = await prisma.auditLog.findFirstOrThrow({
+      where: { action: 'harness.brain.v2.executed', targetId: fixture.orderId },
+      orderBy: { createdAt: 'desc' },
+    });
+    expect(JSON.parse(audit2.metadata!).yubikeyAuthenticatorId).toBe(row1AfterKey1.id);
+
+    // Revocation: disable Key 1 AFTER issuing an in-flight challenge
+    const afterSecond = await readV2Order();
+    const payload3 = {
+      ...basePayload,
+      amountCents: 5000,
+      bankTrace: 'TRACE-MULTI-KEY-3',
+      reference: 'BANK-MULTI-3',
+      sha256: sha256Hex('slip-multi-3'),
+      idempotencyKey: 'cash-multi-key-3',
+      expectedVersion: afterSecond.data.financeExpectedVersion,
+    };
+    const inFlightCh = await parseJson(
+      await approveChallengePOST(v2Request('approve-challenge', { credential: 'execute', body: payload3 })),
+      200,
+    );
+    await prisma.userAuthenticator.update({ where: { credentialId }, data: { enabled: false } });
+
+    // In-flight challenge invalidated by changed enabled-credential binding
+    const invalidated = await execV2({
+      ...payload3,
+      yubikeyAssertion: buildWebAuthnAssertion({
+        challengeId: inFlightCh.data.challengeId,
+        challenge: inFlightCh.data.challenge,
+        counter: 41,
+        credentialId: credentialId2,
+        privateKey: keyPair2.privateKey,
+      }),
+    }, 409);
+    expect(invalidated.code).toBe('BRAIN_V2_CHALLENGE_INVALID_OR_REPLAYED');
+
+    // Disabling Key 1 blocks replaying payload2's receipt (signed by Key 1) even if caller substitutes Key 2 credentialId
+    const replayPayload2WithKey1 = await execV2({
+      ...payload2,
+      yubikeyAssertion: buildWebAuthnAssertion({
+        challengeId: ch2.data.challengeId,
+        challenge: ch2.data.challenge,
+        counter: 1,
+        credentialId,
+        privateKey: keyPair.privateKey,
+      }),
+    }, 403);
+    expect(replayPayload2WithKey1.code).toBe('BRAIN_V2_YUBIKEY_INVALID');
+
+    const replayPayload2WithKey2 = await execV2({
+      ...payload2,
+      yubikeyAssertion: buildWebAuthnAssertion({
+        challengeId: ch2.data.challengeId,
+        challenge: ch2.data.challenge,
+        counter: 41,
+        credentialId: credentialId2,
+        privateKey: keyPair2.privateKey,
+      }),
+    }, 403);
+    expect(replayPayload2WithKey2.code).toBe('BRAIN_V2_YUBIKEY_FORBIDDEN');
+
+    // Conflict-recovery catch path enforces approvedBrainV2Credential & per-key replay check
+    const originalTx = prisma.$transaction.bind(prisma);
+    const txSpy = vi.spyOn(prisma, '$transaction').mockImplementationOnce(async () => {
+      throw Object.assign(new Error('serialization conflict'), { code: 'P2034' });
+    });
+    try {
+      const recoveryBlocked = await execV2({
+        ...payload2,
+        yubikeyAssertion: buildWebAuthnAssertion({
+          challengeId: ch2.data.challengeId,
+          challenge: ch2.data.challenge,
+          counter: 41,
+          credentialId: credentialId2,
+          privateKey: keyPair2.privateKey,
+        }),
+      }, 403);
+      expect(recoveryBlocked.code).toBe('BRAIN_V2_YUBIKEY_FORBIDDEN');
+    } finally {
+      txSpy.mockRestore();
+      expect(typeof originalTx).toBe('function');
+    }
+
+    // Fresh challenge returns ONLY Key 2; Key 1 assertion rejected; Key 2 succeeds
+    const ch3 = await parseJson(
+      await approveChallengePOST(v2Request('approve-challenge', { credential: 'execute', body: payload3 })),
+      200,
+    );
+    expect(ch3.data.allowedCredentialIds).toEqual([credentialId2]);
+    const disabledKey1 = await execV2({
+      ...payload3,
+      yubikeyAssertion: buildWebAuthnAssertion({
+        challengeId: ch3.data.challengeId,
+        challenge: ch3.data.challenge,
+        counter: 2,
+        credentialId,
+        privateKey: keyPair.privateKey,
+      }),
+    }, 403);
+    expect(disabledKey1.code).toBe('BRAIN_V2_YUBIKEY_INVALID');
+
+    const postedAfterRevoke = await execV2({
+      ...payload3,
+      yubikeyAssertion: buildWebAuthnAssertion({
+        challengeId: ch3.data.challengeId,
+        challenge: ch3.data.challenge,
+        counter: 41,
+        credentialId: credentialId2,
+        privateKey: keyPair2.privateKey,
+      }),
+    }, 200);
+    expect(postedAfterRevoke.data.status).toBe('posted');
+
+    // Disabling BOTH keys fails closed with 403 BRAIN_V2_YUBIKEY_FORBIDDEN
+    await prisma.userAuthenticator.update({ where: { credentialId: credentialId2 }, data: { enabled: false } });
+    const bothDisabled = await parseJson(
+      await approveChallengePOST(v2Request('approve-challenge', { credential: 'execute', body: payload3 })),
+      403,
+    );
+    expect(bothDisabled.code).toBe('BRAIN_V2_YUBIKEY_FORBIDDEN');
+  });
 });

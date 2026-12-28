@@ -143,7 +143,17 @@ export type MonitorDomain = (typeof MONITOR_DOMAINS)[number];
 export type MonitorRegion = 'cn' | 'intl';
 export type MonitorScope = 'supervisor.workspace.verify' | 'supervisor.business.read';
 const BRAIN_MONITOR_ORIGIN = LOCALHOST_MONITOR_URL.slice(0, -1);
-export type BrainApprovalPolicy = { ownerId: string; credentialId: string; publicKeySha256: string; origin: string };
+export type BrainApprovalCredential = {
+  credentialId: string;
+  publicKeySha256: string;
+};
+export type BrainApprovalPolicy = {
+  ownerId: string;
+  origin: string;
+  credentials: BrainApprovalCredential[];
+  credentialId: string;
+  publicKeySha256: string;
+};
 type BrainWritePolicy = {
   inquiryIds?: string[];
   orderIds?: string[];
@@ -227,16 +237,56 @@ function configFields(value: unknown, fields: readonly string[]): value is Recor
     && Object.keys(value).every(key => fields.includes(key)));
 }
 
+const MAX_BRAIN_APPROVAL_CREDENTIALS = 8;
+
 function parseBrainApprovalPolicy(approval: unknown): BrainApprovalPolicy | null {
-  if (!configFields(approval, ['ownerId', 'credentialId', 'publicKeySha256', 'origin'])
-    || !isMonitorId(approval.ownerId) || !isCanonicalBase64url(approval.credentialId, 2, 1366)
-    || !isHarnessDigest(approval.publicKeySha256)
-    || (approval.origin !== BRAIN_MONITOR_ORIGIN && approval.origin !== SUPERVISOR_STAGING_ORIGIN)) return null;
+  if (!approval || typeof approval !== 'object' || Array.isArray(approval)) return null;
+  const candidate = approval as Record<string, unknown>;
+  const ownerId = candidate.ownerId;
+  const origin = candidate.origin;
+  if (!isMonitorId(ownerId)
+    || (origin !== BRAIN_MONITOR_ORIGIN && origin !== SUPERVISOR_STAGING_ORIGIN)) {
+    return null;
+  }
+
+  let credentials: BrainApprovalCredential[];
+  if (configFields(approval, ['ownerId', 'credentialId', 'publicKeySha256', 'origin'])) {
+    if (!isCanonicalBase64url(approval.credentialId, 2, 1366) || !isHarnessDigest(approval.publicKeySha256)) {
+      return null;
+    }
+    credentials = [{ credentialId: approval.credentialId, publicKeySha256: approval.publicKeySha256 }];
+  } else if (configFields(approval, ['ownerId', 'credentials', 'origin'])) {
+    if (!Array.isArray(approval.credentials)
+      || approval.credentials.length < 1
+      || approval.credentials.length > MAX_BRAIN_APPROVAL_CREDENTIALS) {
+      return null;
+    }
+    const seenCredentialIds = new Set<string>();
+    const seenFingerprints = new Set<string>();
+    credentials = [];
+    for (const entry of approval.credentials) {
+      if (!configFields(entry, ['credentialId', 'publicKeySha256'])
+        || !isCanonicalBase64url(entry.credentialId, 2, 1366)
+        || !isHarnessDigest(entry.publicKeySha256)) {
+        return null;
+      }
+      if (seenCredentialIds.has(entry.credentialId) || seenFingerprints.has(entry.publicKeySha256)) {
+        return null;
+      }
+      seenCredentialIds.add(entry.credentialId);
+      seenFingerprints.add(entry.publicKeySha256);
+      credentials.push({ credentialId: entry.credentialId, publicKeySha256: entry.publicKeySha256 });
+    }
+  } else {
+    return null;
+  }
+
   return {
-    ownerId: approval.ownerId,
-    credentialId: approval.credentialId,
-    publicKeySha256: approval.publicKeySha256,
-    origin: approval.origin,
+    ownerId,
+    origin,
+    credentials,
+    credentialId: credentials[0].credentialId,
+    publicKeySha256: credentials[0].publicKeySha256,
   };
 }
 

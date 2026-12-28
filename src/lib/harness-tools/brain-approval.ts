@@ -50,36 +50,57 @@ function parseCredentialData(raw: string | null, onInvalid: () => never) {
   }
 }
 
-async function resolveApprovedAuthenticator(
+async function resolveApprovedAuthenticators(
   db: Prisma.TransactionClient,
   policy: BrainApprovalPolicy,
   assertCurrent: () => void,
   options: { requireActiveOwner?: boolean; onInvalid: () => never },
 ) {
-  const row = await db.userAuthenticator.findUnique({ where: { credentialId: policy.credentialId }, select: {
-    id: true, userId: true, type: true, enabled: true, credentialData: true,
-    user: { select: { id: true, role: true, email: true, approvalStatus: true, isBlacklisted: true, isFrozen: true } },
-  } });
+  const rows = await db.userAuthenticator.findMany({
+    where: { credentialId: { in: policy.credentials.map(c => c.credentialId) } },
+    select: {
+      id: true, userId: true, type: true, enabled: true, credentialId: true, credentialData: true,
+      user: { select: { id: true, role: true, email: true, approvalStatus: true, isBlacklisted: true, isFrozen: true } },
+    },
+  });
   assertCurrent();
-  if (!row?.enabled || row.type !== 'passkey' || row.userId !== policy.ownerId || row.user.role !== 'admin'
-    || row.user.approvalStatus !== 'approved' || row.user.isBlacklisted
-    || (options.requireActiveOwner && row.user.isFrozen)) {
-    return options.onInvalid();
+  const rowsByCredentialId = new Map<string, typeof rows[number]>();
+  for (const row of rows) {
+    if (row.credentialId) rowsByCredentialId.set(row.credentialId, row);
   }
-  const key = parseCredentialData(row.credentialData, options.onInvalid);
-  const fingerprint = createHash('sha256').update(key.bytes).digest('hex');
-  if (fingerprint !== policy.publicKeySha256) return options.onInvalid();
-  return { row, key, policy, rpId: new URL(policy.origin).hostname };
+  const credentials: Array<{
+    row: typeof rows[number];
+    key: ReturnType<typeof parseCredentialData>;
+    credentialId: string;
+    publicKeySha256: string;
+  }> = [];
+  for (const entry of policy.credentials) {
+    const row = rowsByCredentialId.get(entry.credentialId);
+    if (!row || row.type !== 'passkey' || row.userId !== policy.ownerId || row.user.role !== 'admin'
+      || row.user.approvalStatus !== 'approved' || row.user.isBlacklisted
+      || (options.requireActiveOwner && row.user.isFrozen)) {
+      return options.onInvalid();
+    }
+    const key = parseCredentialData(row.credentialData, options.onInvalid);
+    const fingerprint = createHash('sha256').update(key.bytes).digest('hex');
+    if (fingerprint !== entry.publicKeySha256) return options.onInvalid();
+    if (row.enabled) {
+      credentials.push({ row, key, credentialId: entry.credentialId, publicKeySha256: entry.publicKeySha256 });
+    }
+  }
+  if (credentials.length === 0) return options.onInvalid();
+  return { owner: credentials[0].row.user, policy, rpId: new URL(policy.origin).hostname, credentials };
 }
 
-type ResolvedAuthenticator = Awaited<ReturnType<typeof resolveApprovedAuthenticator>>;
+export type ResolvedApprovalAuthority = Awaited<ReturnType<typeof resolveApprovedAuthenticators>>;
+export type ResolvedApprovedCredential = ResolvedApprovalAuthority['credentials'][number];
 
 async function issueChallengeRecord(
   db: Prisma.TransactionClient,
   params: {
     namespace: string;
     clientId: string;
-    credential: ResolvedAuthenticator;
+    authority: ResolvedApprovalAuthority;
     computeBinding: (challengeId: string, expiresAt: Date) => string;
     assertCurrent: () => void;
     onLimit: () => never;
@@ -103,9 +124,9 @@ async function issueChallengeRecord(
   return {
     challengeId,
     challenge,
-    rpId: params.credential.rpId,
-    origin: params.credential.policy.origin,
-    allowedCredentialIds: [params.credential.policy.credentialId],
+    rpId: params.authority.rpId,
+    origin: params.authority.policy.origin,
+    allowedCredentialIds: params.authority.credentials.map(c => c.credentialId),
     expiresAt: expiresAt.toISOString(),
   };
 }
@@ -116,14 +137,14 @@ async function consumeChallengeRecord(
     namespace: string;
     clientId: string;
     assertion: YubikeyAssertion;
-    credential: ResolvedAuthenticator;
+    authority: ResolvedApprovalAuthority;
     computeBinding: (challengeId: string, expiresAt: Date) => string;
     assertCurrent: () => void;
     onChallengeRejected: () => never;
     onAssertionRejected: () => never;
   },
 ) {
-  const { assertion, credential } = params;
+  const { assertion, authority } = params;
   const key = params.namespace + sha256Hex(params.clientId) + ':' + sha256Hex(assertion.challengeId);
   const row = await db.transientEntry.findUnique({ where: { key } });
   params.assertCurrent();
@@ -131,7 +152,8 @@ async function consumeChallengeRecord(
   const binding = params.computeBinding(assertion.challengeId, row.expiresAt);
   const [savedBinding, challengeHash] = row.value.split(':');
   if (savedBinding !== binding || !isHarnessDigest(challengeHash)) return params.onChallengeRejected();
-  if (assertion.credentialId !== credential.policy.credentialId) return params.onAssertionRejected();
+  const matched = authority.credentials.find(c => c.credentialId === assertion.credentialId);
+  if (!matched) return params.onAssertionRejected();
 
   let counter: number;
   try {
@@ -146,14 +168,14 @@ async function consumeChallengeRecord(
         clientExtensionResults: {},
       },
       expectedChallenge: value => isCanonicalBase64url(value, 43, 43) && sha256Hex(value) === challengeHash,
-      expectedOrigin: credential.policy.origin, expectedRPID: credential.rpId,
-      credential: { id: credential.policy.credentialId, publicKey: credential.key.bytes, counter: credential.key.counter },
+      expectedOrigin: authority.policy.origin, expectedRPID: authority.rpId,
+      credential: { id: matched.credentialId, publicKey: matched.key.bytes, counter: matched.key.counter },
       // A user must touch the enrolled hardware. Clients may additionally request PIN verification.
       requireUserVerification: false,
     });
     const info = check.authenticationInfo;
     if (!check.verified || info.credentialDeviceType !== 'singleDevice' || info.credentialBackedUp
-      || info.newCounter <= credential.key.counter) return params.onAssertionRejected();
+      || info.newCounter <= matched.key.counter) return params.onAssertionRejected();
     counter = info.newCounter;
   } catch { return params.onAssertionRejected(); }
 
@@ -163,36 +185,42 @@ async function consumeChallengeRecord(
   if (consumed.count !== 1) return params.onChallengeRejected();
   params.assertCurrent();
   const advanced = await db.userAuthenticator.updateMany({
-    where: { id: credential.row.id, userId: credential.policy.ownerId, type: 'passkey', enabled: true,
-      credentialId: credential.policy.credentialId, credentialData: credential.row.credentialData },
-    data: { credentialData: JSON.stringify({ ...credential.key.data, counter }), lastUsedAt: now },
+    where: { id: matched.row.id, userId: authority.policy.ownerId, type: 'passkey', enabled: true,
+      credentialId: matched.credentialId, credentialData: matched.row.credentialData },
+    data: { credentialData: JSON.stringify({ ...matched.key.data, counter }), lastUsedAt: now },
   });
   if (advanced.count !== 1) return params.onChallengeRejected();
   params.assertCurrent();
-  return { credentialReference: credential.row.id };
+  return { credentialReference: matched.row.id, credential: matched };
 }
 
 export async function approvedBrainCredential(db: Prisma.TransactionClient, identity: BrainWriteAuthority) {
   const policy = identity.approval;
   if (!policy) throw new BrainWriteError(503, 'disabled', 'BRAIN_YUBIKEY_UNAVAILABLE', '网站尚未配置本区域的 YubiKey 签批凭证。');
-  return resolveApprovedAuthenticator(db, policy, identity.assertCurrent, { onInvalid: credentialRejected });
+  return resolveApprovedAuthenticators(db, policy, identity.assertCurrent, { onInvalid: credentialRejected });
 }
 
 type Credential = Awaited<ReturnType<typeof approvedBrainCredential>>;
-function challengeBinding(input: BrainWriteInput, identity: BrainWriteAuthority, credential: Credential,
+function challengeBinding(input: BrainWriteInput, identity: BrainWriteAuthority, authority: Credential,
   challengeId: string, expiresAt: Date) {
-  const { row, policy } = credential;
-  return sha256Hex(JSON.stringify([brainRequestBinding(input, identity), challengeId, expiresAt.toISOString(),
-    row.id, policy.ownerId, policy.credentialId, policy.publicKeySha256, policy.origin, credential.rpId]));
+  return sha256Hex(JSON.stringify([
+    brainRequestBinding(input, identity),
+    challengeId,
+    expiresAt.toISOString(),
+    authority.policy.ownerId,
+    authority.policy.origin,
+    authority.rpId,
+    authority.credentials.map(c => [c.row.id, c.credentialId, c.publicKeySha256]),
+  ]));
 }
 
 export async function issueBrainApproval(db: Prisma.TransactionClient, input: BrainWriteInput, identity: BrainWriteAuthority,
-  credential: Credential) {
+  authority: Credential) {
   const { challengeId, challenge, rpId, allowedCredentialIds, expiresAt } = await issueChallengeRecord(db, {
     namespace: CHALLENGE_NAMESPACE,
     clientId: identity.clientId,
-    credential,
-    computeBinding: (id, exp) => challengeBinding(input, identity, credential, id, exp),
+    authority,
+    computeBinding: (id, exp) => challengeBinding(input, identity, authority, id, exp),
     assertCurrent: identity.assertCurrent,
     onLimit: () => {
       throw new BrainWriteError(429, 'awaiting_human', 'BRAIN_CHALLENGE_LIMIT', '尚有过多签批在等待，请稍候重新发起签批。');
@@ -202,15 +230,15 @@ export async function issueBrainApproval(db: Prisma.TransactionClient, input: Br
 }
 
 export async function consumeBrainApproval(db: Prisma.TransactionClient, input: BrainWriteInput, identity: BrainWriteAuthority,
-  credential: Credential) {
+  authority: Credential) {
   const { assertion } = input;
   if (!assertion) throw new BrainWriteError(403, 'forbidden', 'BRAIN_YUBIKEY_REQUIRED', '请使用 YubiKey 核对此项操作并触碰确认。');
   return consumeChallengeRecord(db, {
     namespace: CHALLENGE_NAMESPACE,
     clientId: identity.clientId,
     assertion,
-    credential,
-    computeBinding: (id, exp) => challengeBinding(input, identity, credential, id, exp),
+    authority,
+    computeBinding: (id, exp) => challengeBinding(input, identity, authority, id, exp),
     assertCurrent: identity.assertCurrent,
     onChallengeRejected: challengeRejected,
     onAssertionRejected: assertionRejected,
@@ -221,7 +249,7 @@ export async function approvedBrainV2Credential(db: Prisma.TransactionClient, id
   const policy = identity.client.brainV2?.approval;
   if (!policy) throw new BrainV2Error(503, 'BRAIN_V2_YUBIKEY_UNAVAILABLE');
   if (policy.ownerId !== identity.client.brainV2?.actorId) return v2CredentialRejected();
-  return resolveApprovedAuthenticator(db, policy, identity.assertCurrent, {
+  return resolveApprovedAuthenticators(db, policy, identity.assertCurrent, {
     requireActiveOwner: true,
     onInvalid: v2CredentialRejected,
   });
@@ -229,19 +257,16 @@ export async function approvedBrainV2Credential(db: Prisma.TransactionClient, id
 
 type V2Credential = Awaited<ReturnType<typeof approvedBrainV2Credential>>;
 
-function v2ChallengeBinding(actionBinding: string, credential: V2Credential, challengeId: string, expiresAt: Date) {
-  const { row, policy } = credential;
+function v2ChallengeBinding(actionBinding: string, authority: V2Credential, challengeId: string, expiresAt: Date) {
   return sha256Hex(JSON.stringify([
     'brain_v2_tier3',
     actionBinding,
     challengeId,
     expiresAt.toISOString(),
-    row.id,
-    policy.ownerId,
-    policy.credentialId,
-    policy.publicKeySha256,
-    policy.origin,
-    credential.rpId,
+    authority.policy.ownerId,
+    authority.policy.origin,
+    authority.rpId,
+    authority.credentials.map(c => [c.row.id, c.credentialId, c.publicKeySha256]),
   ]));
 }
 
@@ -249,13 +274,13 @@ export function issueBrainV2Approval(
   db: Prisma.TransactionClient,
   actionBinding: string,
   identity: BrainV2Identity,
-  credential: V2Credential,
+  authority: V2Credential,
 ) {
   return issueChallengeRecord(db, {
     namespace: V2_CHALLENGE_NAMESPACE,
     clientId: identity.client.clientId,
-    credential,
-    computeBinding: (id, exp) => v2ChallengeBinding(actionBinding, credential, id, exp),
+    authority,
+    computeBinding: (id, exp) => v2ChallengeBinding(actionBinding, authority, id, exp),
     assertCurrent: identity.assertCurrent,
     onLimit: () => {
       throw new BrainV2Error(429, 'BRAIN_V2_CHALLENGE_LIMIT');
@@ -268,14 +293,14 @@ export async function consumeBrainV2Approval(
   actionBinding: string,
   assertion: YubikeyAssertion,
   identity: BrainV2Identity,
-  credential: V2Credential,
+  authority: V2Credential,
 ) {
   const { credentialReference } = await consumeChallengeRecord(db, {
     namespace: V2_CHALLENGE_NAMESPACE,
     clientId: identity.client.clientId,
     assertion,
-    credential,
-    computeBinding: (id, exp) => v2ChallengeBinding(actionBinding, credential, id, exp),
+    authority,
+    computeBinding: (id, exp) => v2ChallengeBinding(actionBinding, authority, id, exp),
     assertCurrent: identity.assertCurrent,
     onChallengeRejected: v2ChallengeRejected,
     onAssertionRejected: v2AssertionRejected,
