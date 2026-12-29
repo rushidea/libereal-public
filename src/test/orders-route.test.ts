@@ -511,7 +511,9 @@ describe('POST /api/orders', () => {
     const response = await POST(request(keyedRequest()) as never);
     expect(response.status).toBe(400);
     expect(await response.json()).toMatchObject({
-      error: expect.stringContaining(state === 'inactive-package' ? '规格' : '下架或不可用'),
+      error: state === 'hazardous'
+        ? '该产品无法订购，请联系客服'
+        : expect.stringContaining(state === 'inactive-package' ? '规格' : '下架或不可用'),
     });
     expect(mocks.verifyAndPriceItems).toHaveBeenCalledOnce();
     expect(mocks.transactionProducts).toHaveBeenCalledOnce();

@@ -659,8 +659,8 @@ function buildCatalogFilterSql(filters: FtsQueryFilters): { clauses: string[]; p
   const params: unknown[] = [];
 
   if (filters.scope === 'storefront') {
-    clauses.push('p.isListed = 1', 'p.hazardous = 0');
-    if (!filters.canViewLoginOnly) clauses.push('p.loginOnly = 0');
+    clauses.push('p.isListed = 1');
+    if (!filters.canViewLoginOnly) clauses.push('p.hazardous = 0', 'p.loginOnly = 0');
   }
 
   if (filters.brands && filters.brands.length > 0) {

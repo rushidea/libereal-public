@@ -24,18 +24,54 @@ describe('storefront product detail visibility', () => {
     const db = getTestDb();
     clearAllTables(db);
     mocks.auth.mockResolvedValue(null);
-    db.prepare(`INSERT INTO Product (id, catalogNumber, name, brand, spec, price, originalPrice, costPrice, isListed, loginOnly, pricingMode, updatedAt) VALUES
-      ('hidden','CAT-HIDDEN','隐藏商品','示例品牌','50 mL',100,200,60,0,0,'fixed',datetime('now')),
-      ('inquiry','CAT-INQUIRY','询价商品','示例品牌','50 mL',100,200,60,1,0,'inquiry',datetime('now')),
-      ('memberonly','CAT-MEMBER','仅会员询价商品','示例品牌','50 mL',100,200,60,1,1,'fixed',datetime('now'))`).run();
+    db.prepare(`INSERT INTO Product (id, catalogNumber, name, brand, spec, price, originalPrice, costPrice, isListed, loginOnly, hazardous, pricingMode, updatedAt) VALUES
+      ('hidden','CAT-HIDDEN','隐藏商品','示例品牌','50 mL',100,200,60,0,0,0,'fixed',datetime('now')),
+      ('inquiry','CAT-INQUIRY','询价商品','示例品牌','50 mL',100,200,60,1,0,0,'inquiry',datetime('now')),
+      ('memberonly','CAT-MEMBER','仅会员询价商品','示例品牌','50 mL',100,200,60,1,1,0,'fixed',datetime('now')),
+      ('haz-listed','CAT-HAZ-LISTED','已上架危化品','示例品牌','500 mL',100,200,60,1,0,1,'fixed',datetime('now')),
+      ('haz-unlisted','CAT-HAZ-UNLISTED','未上架管制危化品','示例品牌','500 mL',100,200,60,0,1,1,'inquiry',datetime('now'))`).run();
     db.prepare(`INSERT INTO ProductVariant (id, productId, catalogNumber, spec, price, costPrice, isActive) VALUES
       ('active','inquiry','CAT-INQUIRY-50','50 mL',100,50,1),
       ('inactive','inquiry','CAT-INQUIRY-99','99 mL',99,40,0)`).run();
   });
 
-  it.each(['hidden', 'CAT-HIDDEN', 'memberonly', 'CAT-MEMBER'])('returns not found for unlisted or loginOnly products via %s for guests', async (id) => {
+  it.each(['hidden', 'CAT-HIDDEN', 'memberonly', 'CAT-MEMBER', 'haz-listed', 'CAT-HAZ-LISTED', 'haz-unlisted', 'CAT-HAZ-UNLISTED'])('returns not found for unlisted, loginOnly or hazardous products via %s for guests', async (id) => {
     await expect(ProductDetailPage(detailProps(id))).rejects.toThrow('not-found');
     await expect(generateMetadata(detailProps(id))).rejects.toThrow('not-found');
+  });
+
+  it('serves listed hazardous products only to formal members with noindex, no canonical/OG, no JSON-LD, while keeping unlisted hazardous hidden and unapproved users blocked', async () => {
+    const db = getTestDb();
+    db.prepare(`INSERT INTO User (id, email, name, role, approvalStatus, isNewUser, isFrozen, isBlacklisted, registrationStage, updatedAt)
+      VALUES
+        ('new-1', 'new@example.com', '待审核用户', 'USER', 'pending', 1, 0, 0, 'profile_complete', datetime('now')),
+        ('formal-haz', 'formal-haz@example.com', '正式会员', 'USER', 'approved', 0, 0, 0, 'profile_complete', datetime('now'))`).run();
+
+    mocks.auth.mockResolvedValue({ user: { id: 'new-1' } });
+    await expect(ProductDetailPage(detailProps('haz-listed'))).rejects.toThrow('not-found');
+    await expect(generateMetadata(detailProps('haz-listed'))).rejects.toThrow('not-found');
+
+    mocks.auth.mockResolvedValue({ user: { id: 'formal-haz' } });
+    await expect(ProductDetailPage(detailProps('haz-unlisted'))).rejects.toThrow('not-found');
+    await expect(generateMetadata(detailProps('haz-unlisted'))).rejects.toThrow('not-found');
+
+    const meta = await generateMetadata(detailProps('haz-listed'));
+    expect(meta.robots).toEqual({
+      index: false,
+      follow: false,
+      googleBot: { index: false, follow: false, noimageindex: true },
+    });
+    expect(meta.alternates).toBeUndefined();
+    expect(meta.openGraph).toBeUndefined();
+    expect(meta.twitter).toBeUndefined();
+
+    const page = await ProductDetailPage(detailProps('haz-listed')) as ReactElement<{ children: Array<ReactElement | null> }>;
+    const [productLd, breadcrumbLd, clientEl] = page.props.children;
+    expect(productLd).toBeNull();
+    expect(breadcrumbLd).toBeNull();
+    expect(clientEl?.props).toMatchObject({
+      product: { id: 'haz-listed', hazardous: true },
+    });
   });
 
   it('serves loginOnly products to formal members with strict noindex, no canonical/OG, no JSON-LD, and forced inquiry', async () => {

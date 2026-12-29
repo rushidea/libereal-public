@@ -5,6 +5,7 @@ import { prisma } from '@/lib/prisma';
 import { requireActiveSession } from '@/lib/session';
 import { AMBIGUOUS_PRODUCT_CATALOG_NUMBER, assertBrandDiscountPricesCurrent, CustomerUnavailableProductError, discountPricingFailure, getVerifiedInventoryError, revalidateReferencePriceEvidence, verifyAndPriceItems, type PriceLookupItem, type VerifiedItem } from '@/lib/pricing';
 import { assertCatalogLinesAvailable } from '@/lib/product-visibility';
+import { isFormalMemberUser } from '@/lib/product-pricing';
 import { reportError } from '@/lib/errorReporting';
 import type { Prisma } from '@prisma/client';
 import { sendAdminOperationalEmail } from '@/lib/mail';
@@ -385,7 +386,7 @@ async function post(req: NextRequest, dependencies: UnifiedOrderDependencies) {
 
     const user = await prisma.user.findUnique({
       where: { id: session.user.id as string },
-      select: { email: true, role: true, isBlacklisted: true, isFrozen: true, deactivatedAt: true, approvalStatus: true, registrationStage: true, creditAccount: { select: { status: true } } },
+      select: { email: true, role: true, isNewUser: true, isBlacklisted: true, isFrozen: true, deactivatedAt: true, approvalStatus: true, registrationStage: true, creditAccount: { select: { status: true } } },
     });
     if (!user) {
       return NextResponse.json({ error: 'User not found' }, { status: 404 });
@@ -826,7 +827,7 @@ async function post(req: NextRequest, dependencies: UnifiedOrderDependencies) {
     try {
       order = await withAllocatedOrderNumber(prisma, async (tx, orderId) => {
           await assertCustomerNotDeactivated(tx, session.user!.id as string);
-          await assertCatalogLinesAvailable(tx, verifiedItems);
+          await assertCatalogLinesAvailable(tx, verifiedItems, { canViewLoginOnly: isFormalMemberUser(user) });
           let txDualPreview: { allocation: import('@/lib/points-tier-engine').DualWalletCheckoutAllocation; groupId: string | null } | null = null;
           if (dualIntent.mode === 'dual_wallet' && dualPreview) {
             const recheck = await previewDualWalletCheckout(tx, {
@@ -1125,11 +1126,21 @@ async function post(req: NextRequest, dependencies: UnifiedOrderDependencies) {
     if (discountError) return NextResponse.json({ error: discountError }, { status: 409 });
     if (err instanceof CustomerUnavailableProductError) {
       return NextResponse.json(
-        { error: `${err.customerMessage}，无法提交订单。`, catalogNumber: err.catalogNumber },
+        {
+          error: err.isHazardous ? err.customerMessage : `${err.customerMessage}，无法提交订单。`,
+          catalogNumber: err.catalogNumber,
+          ...(err.isHazardous ? { code: 'HAZARDOUS_PRODUCT_UNAVAILABLE' } : {}),
+        },
         { status: 400 },
       );
     }
     if (err instanceof Error) {
+      if (err.message === 'HAZARDOUS_PRODUCT_UNAVAILABLE') {
+        return NextResponse.json(
+          { error: '该产品无法订购，请联系客服', code: 'HAZARDOUS_PRODUCT_UNAVAILABLE' },
+          { status: 400 },
+        );
+      }
       if (err.message === INVALID_PROMOTION_PREFERENCE) return NextResponse.json({ error: '优惠方案格式无效', code: err.message }, { status: 400 });
       if (err.message === PROMOTION_PREFERENCE_UNAVAILABLE) return NextResponse.json({ error: '所选优惠方案已不可用，请刷新后重新选择', code: err.message }, { status: 409 });
       if (err.message === 'PROMOTION_UNIFIED_RUNTIME_REQUIRED') return NextResponse.json({ error: '促销定价暂不可用，请稍后重试', code: err.message }, { status: 503 });

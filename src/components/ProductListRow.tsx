@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import Link from 'next/link';
-import { ArrowRight, Check, Package } from 'lucide-react';
+import { AlertTriangle, ArrowRight, Check, MessageCircle, Package } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import type { Product, ProductVariant } from '@/types/Product';
 import { useCart } from '@/context/CartContext';
@@ -16,6 +16,7 @@ import VariantSelectModal from '@/components/VariantSelectModal';
 import { sortProductVariants } from '@/lib/product-variants';
 import { PriceTraceCode } from '@/components/price-trace/PriceTraceCode';
 import { PriceTraceSurface } from '@/components/price-trace/PriceTraceSurface';
+import { HAZARDOUS_UNORDERABLE_MESSAGE, openSupportConsultation } from '@/lib/open-support-chat';
 
 type ProductListRowProps = {
   product: Product;
@@ -92,6 +93,10 @@ export default function ProductListRow({
   };
 
   const handleCart = () => {
+    if (product.hazardous) {
+      openSupportConsultation(() => router.push('/support'));
+      return;
+    }
     if (inCart) {
       onRemoveFromCart(product.id);
       return;
@@ -178,6 +183,12 @@ export default function ProductListRow({
                 ) : null}
               </div>
             ) : null}
+            {product.hazardous ? (
+              <p className="mt-1 flex items-center gap-1 text-[length:var(--type-card-meta)] text-[var(--brand-color-error-text)] dark:text-red-200">
+                <AlertTriangle aria-hidden="true" className="h-3 w-3 shrink-0" />
+                {HAZARDOUS_UNORDERABLE_MESSAGE}
+              </p>
+            ) : null}
             {showFulfillment ? (
               <p className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[length:var(--type-card-meta)]" aria-label={[fulfillment.label, fulfillment.detail].filter(Boolean).join('，')}>
                 <StatusDot label={fulfillment.label} tone={fulfillment.tone} />
@@ -191,7 +202,9 @@ export default function ProductListRow({
           <div className={`relative isolate overflow-hidden rounded px-1.5 py-0.5 ${isPromotionDensity ? 'text-left lg:text-right' : 'text-left sm:text-right'}`}>
             <PriceTraceSurface itemKey={`row:${displayCatalog || product.id}`} />
             <div className="relative z-10">
-              {!hasPrice ? (
+              {product.hazardous ? (
+                <p className="text-[length:var(--type-card-body)] font-medium text-[var(--brand-color-error-text)] dark:text-red-200">无法订购</p>
+              ) : !hasPrice ? (
                 <p className={`text-[length:var(--type-card-body)] font-medium ${uiSurfaces.textSecondary}`}>询价</p>
               ) : (
                 <>
@@ -206,7 +219,17 @@ export default function ProductListRow({
             </div>
           </div>
 
-          {promotionAction ? (
+          {product.hazardous ? (
+            <button
+              type="button"
+              onClick={() => openSupportConsultation(() => router.push('/support'))}
+              className={`min-h-[44px] shrink-0 text-[length:var(--type-card-button)] ${uiSurfaces.buttonPrimary} hover:bg-[var(--brand-color-primary-active)]!`}
+              aria-label={HAZARDOUS_UNORDERABLE_MESSAGE}
+              title={HAZARDOUS_UNORDERABLE_MESSAGE}
+            >
+              <MessageCircle aria-hidden="true" size={14} />联系客服
+            </button>
+          ) : promotionAction ? (
             <Link
               href={promotionAction.href}
               className={`min-h-[44px] shrink-0 text-[length:var(--type-card-button)] ${uiSurfaces.buttonSecondary} ${uiSurfaces.focusRing}`}
@@ -217,7 +240,7 @@ export default function ProductListRow({
           ) : <button
             type="button"
             onClick={handleCart}
-            disabled={product.hazardous || (hasPrice && !inCart && soldOut)}
+            disabled={hasPrice && !inCart && soldOut}
             className={`min-h-[44px] shrink-0 text-[length:var(--type-card-button)] ${inCart ? uiSurfaces.buttonSecondary : `${uiSurfaces.buttonPrimary} hover:bg-[var(--brand-color-primary-active)]!`}`}
           >
             {inCart ? <><Check size={14} strokeWidth={2.5} />已加入</> : <>{hasPrice ? '订购' : '询价'}<ArrowRight size={14} className="opacity-70" /></>}

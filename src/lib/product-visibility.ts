@@ -2,8 +2,7 @@ import { Prisma } from '@prisma/client';
 
 /**
  * 顾客端商品查询的可见性条件（默认未登录/访客安全基线）。
- * 危险化学品（hazardous = true）仅后台可见；
- * 仅正式会员可见商品（loginOnly = true）不对访客、未审核账号及搜索引擎开放。
+ * 危险化学品（hazardous = true）和仅正式会员可见商品（loginOnly = true）不对访客、未审核账号及搜索引擎开放。
  * 仅展示已上架、未删除的商品；下架和软删除均保留历史业务记录。
  * 顾客端列表、搜索、详情、推荐和筛选计数应附带该条件。
  */
@@ -14,8 +13,14 @@ export const STOREFRONT_HIDDEN_HAZARDOUS: Prisma.ProductWhereInput = {
   loginOnly: false,
 };
 
-/** 正式会员可见范围（含 loginOnly 商品；仍排除危化、下架及软删除）。 */
+/** 正式会员可浏览/可搜索范围（含已上架的 loginOnly 与 hazardous 商品；排除下架及软删除）。 */
 export const STOREFRONT_MEMBER_VISIBLE_WHERE: Prisma.ProductWhereInput = {
+  isListed: true,
+  deletedAt: null,
+};
+
+/** 正式会员可下单/可交易范围（含 loginOnly 商品；仍排除危化、下架及软删除）。 */
+export const STOREFRONT_MEMBER_ORDERABLE_WHERE: Prisma.ProductWhereInput = {
   hazardous: false,
   isListed: true,
   deletedAt: null,
@@ -25,13 +30,23 @@ export function getStorefrontProductWhere(canViewLoginOnly = false): Prisma.Prod
   return canViewLoginOnly ? STOREFRONT_MEMBER_VISIBLE_WHERE : STOREFRONT_HIDDEN_HAZARDOUS;
 }
 
+export function getStorefrontOrderableProductWhere(canViewLoginOnly = false): Prisma.ProductWhereInput {
+  return canViewLoginOnly ? STOREFRONT_MEMBER_ORDERABLE_WHERE : STOREFRONT_HIDDEN_HAZARDOUS;
+}
+
 export class CustomerUnavailableProductError extends Error {
-  constructor(readonly catalogNumber: string, readonly productName: string, readonly isVariant = false) {
+  constructor(
+    readonly catalogNumber: string,
+    readonly productName: string,
+    readonly isVariant = false,
+    readonly isHazardous = false,
+  ) {
     super(`Product ${catalogNumber} is unavailable to customers`);
     this.name = 'CustomerUnavailableProductError';
   }
 
   get customerMessage() {
+    if (this.isHazardous) return '该产品无法订购，请联系客服';
     return this.isVariant
       ? `商品「${this.productName}」的规格「${this.catalogNumber}」已停用或不可用`
       : `商品「${this.productName}」已下架或不可用`;
@@ -42,7 +57,24 @@ export function isStorefrontProductVisible(
   product: { isListed: boolean; deletedAt: Date | null; hazardous: boolean; loginOnly?: boolean | null },
   options: { canViewLoginOnly?: boolean } = {},
 ) {
-  return product.isListed && !product.deletedAt && !product.hazardous && (!product.loginOnly || Boolean(options.canViewLoginOnly));
+  return (
+    product.isListed
+    && !product.deletedAt
+    && (!product.hazardous || Boolean(options.canViewLoginOnly))
+    && (!product.loginOnly || Boolean(options.canViewLoginOnly))
+  );
+}
+
+export function isStorefrontProductOrderable(
+  product: { isListed: boolean; deletedAt: Date | null; hazardous: boolean; loginOnly?: boolean | null },
+  options: { canViewLoginOnly?: boolean } = {},
+) {
+  return (
+    product.isListed
+    && !product.deletedAt
+    && !product.hazardous
+    && (!product.loginOnly || Boolean(options.canViewLoginOnly))
+  );
 }
 
 type CatalogLine = {
@@ -126,6 +158,9 @@ export async function assertCatalogLinesAvailable(
     }
     if (product ? !isStorefrontProductVisible(product, { canViewLoginOnly }) : Boolean(line.variantId || (line.productId && !allowUnknownProducts))) {
       throw new CustomerUnavailableProductError(product?.catalogNumber ?? line.catalogNumber ?? line.productId ?? '', product?.name ?? line.name);
+    }
+    if (product && !isStorefrontProductOrderable(product, { canViewLoginOnly })) {
+      throw new CustomerUnavailableProductError(product.catalogNumber, product.name, false, product.hazardous);
     }
     if (!product) return { productId: line.productId || null, variantId: null, spec: line.spec ?? null, inventoryExempt: true };
     const resolved = { productId: product.id, variantId: variant?.id ?? null, spec: variant ? variant.spec : product.spec, inventoryExempt: false };

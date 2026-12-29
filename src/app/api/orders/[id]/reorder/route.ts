@@ -10,7 +10,7 @@ import { computeBrandDefaultPrice } from '@/lib/supplier-quote-policy';
 import { hasValidPromoPrice } from '@/lib/cart-promotions/matching';
 import { canReorderFromOrderStatus } from '@/lib/order-domain';
 import { emailKeyedAccess } from '@/lib/verified-email-access';
-import { getStorefrontProductWhere } from '@/lib/product-visibility';
+import { getStorefrontOrderableProductWhere } from '@/lib/product-visibility';
 import { variantIdFromItemMetadata } from '@/lib/variant-removal-guard';
 import { assertFormalRegistration } from '@/lib/registration-stage';
 
@@ -135,7 +135,7 @@ export async function POST(
   ];
   const isFormalMember = isFormalMemberUser(current);
   const products = productConditions.length
-    ? await prisma.product.findMany({ where: { ...getStorefrontProductWhere(isFormalMember), OR: productConditions }, select: reorderSelect })
+    ? await prisma.product.findMany({ where: { ...getStorefrontOrderableProductWhere(isFormalMember), OR: productConditions }, select: reorderSelect })
     : [];
   const productById = new Map(products.map((product) => [product.id, product]));
   const productByCatalog = new Map(products.map((product) => [`${product.brand}:${product.catalogNumber}`, product]));

@@ -72,8 +72,31 @@ describe('商品卡片操作', () => {
     expect(actions.push).toHaveBeenCalledWith('/inquiry');
     view.rerender(<ProductCard product={{ ...product, inStock: false }} isInCart={false} onAddToCart={vi.fn()} onRemoveFromCart={vi.fn()} />);
     expect(screen.getByRole('button', { name: '加入购物车' })).toBeDisabled();
-    view.rerender(<ProductCard product={{ ...product, hazardous: true }} isInCart={false} onAddToCart={vi.fn()} onRemoveFromCart={vi.fn()} />);
-    expect(screen.getByRole('button', { name: '不可订购' })).toBeDisabled();
+
+    const launcher = document.createElement('button');
+    launcher.setAttribute('data-support-launcher', 'true');
+    const launcherClick = vi.fn();
+    launcher.addEventListener('click', launcherClick);
+    const widget = document.createElement('div');
+    widget.setAttribute('data-native-support-widget', 'true');
+    widget.appendChild(launcher);
+    document.body.appendChild(widget);
+    try {
+      const addHaz = vi.fn();
+      actions.addQuickOrderItem.mockClear();
+      for (const inStock of [true, false]) {
+        view.rerender(<ProductCard product={{ ...product, hazardous: true, inStock }} isInCart={false} onAddToCart={addHaz} onRemoveFromCart={vi.fn()} />);
+        expect(screen.getByText('该产品无法订购，请联系客服')).toBeVisible();
+        expect(screen.getByText('无法订购')).toBeVisible();
+        const supportBtn = screen.getByRole('button', { name: '该产品无法订购，请联系客服' });
+        fireEvent.click(supportBtn);
+        expect(addHaz).not.toHaveBeenCalled();
+        expect(actions.addQuickOrderItem).not.toHaveBeenCalled();
+      }
+      expect(launcherClick).toHaveBeenCalledTimes(2);
+    } finally {
+      widget.remove();
+    }
   });
 
   it('活动链接可收缩并保留目的地，收藏与购买按钮仍在同一行', () => {

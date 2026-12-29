@@ -49,8 +49,11 @@ describe('ProductSearchService', () => {
     expect(result.products[0].applications).toEqual(['WB', 'IHC']);
   });
 
-  it('hides hazardous products from storefront searches and includes them for administrators', async () => {
+  it('hides hazardous products from guest storefront searches, exposes listed hazardous to formal members, and hides unlisted hazardous from members', async () => {
     expect((await ProductSearchService.search({ keyword: '受限' })).pagination.total).toBe(0);
+    expect((await ProductSearchService.search({ keyword: '受限' }, { canViewLoginOnly: true })).pagination.total).toBe(1);
+    getTestDb().prepare(`UPDATE Product SET isListed = 0 WHERE id = 'p3'`).run();
+    expect((await ProductSearchService.search({ keyword: '受限' }, { canViewLoginOnly: true })).pagination.total).toBe(0);
     expect((await ProductSearchService.search({ keyword: '受限' }, { scope: 'admin' })).pagination.total).toBe(1);
   });
 

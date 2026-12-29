@@ -180,7 +180,7 @@ export async function generateMetadata({ params, searchParams }: PageProps): Pro
     target: product.target,
     spec: product.spec,
   });
-  if (product.loginOnly) {
+  if (product.loginOnly || product.hazardous) {
     return {
       title: { absolute: title },
       description,
@@ -622,7 +622,8 @@ export default async function ProductDetailPage({ params, searchParams }: PagePr
     category: product.category ?? undefined,
     subcategory: product.subcategory ?? undefined,
   });
-  const productJsonLd = product.loginOnly
+  const suppressSeoIndexing = Boolean(product.loginOnly || product.hazardous);
+  const productJsonLd = suppressSeoIndexing
     ? null
     : buildProductJsonLd({
         name: product.name,
@@ -640,7 +641,7 @@ export default async function ProductDetailPage({ params, searchParams }: PagePr
   return (
     <>
       {productJsonLd ? <JsonLd data={productJsonLd} /> : null}
-      {product.loginOnly ? null : (
+      {suppressSeoIndexing ? null : (
         <JsonLd
           data={buildBreadcrumbListJsonLd([
             { name: '首页', path: '/' },

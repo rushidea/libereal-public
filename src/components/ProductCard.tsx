@@ -2,7 +2,7 @@
 
 import { useLayoutEffect, useRef, useState } from 'react';
 import Link from 'next/link';
-import { Package, ShoppingCart, Check, Info, GitCompare, Heart, AlertTriangle, Flame } from 'lucide-react';
+import { Package, ShoppingCart, Check, Info, GitCompare, Heart, AlertTriangle, Flame, MessageCircle } from 'lucide-react';
 import { Product, ProductVariant } from '@/types/Product';
 import { useCompare } from '@/context/CompareContext';
 import { useWishlist } from '@/context/WishlistContext';
@@ -23,6 +23,7 @@ import VariantSelectModal from '@/components/VariantSelectModal';
 import { sortProductVariants } from '@/lib/product-variants';
 import { PriceTraceCode } from '@/components/price-trace/PriceTraceCode';
 import { PriceTraceSurface } from '@/components/price-trace/PriceTraceSurface';
+import { HAZARDOUS_UNORDERABLE_MESSAGE, openSupportConsultation } from '@/lib/open-support-chat';
 
 interface ProductCardProps {
   product: Product;
@@ -176,7 +177,7 @@ export default function ProductCard({
         {product.hazardous ? (
           <div className="absolute top-2 right-2 z-10 flex items-center gap-1 rounded-[var(--brand-border-radius-pill)] bg-red-600/92 px-2 py-0.5 text-[length:var(--type-card-meta)] font-medium text-white">
             <AlertTriangle className="h-3 w-3" />
-            <span>暂不可订购</span>
+            <span>不可订购</span>
           </div>
         ) : priceDisplay?.isPromo ? (
           <div className="absolute top-2 right-2 z-10 flex items-center gap-1 rounded-[var(--brand-border-radius-pill)] bg-amber-800 px-2 py-0.5 text-[length:var(--type-card-meta)] font-medium text-white">
@@ -228,7 +229,9 @@ export default function ProductCard({
               <PriceTraceSurface itemKey={`card:${displayCatalogNumber || product.id}`} />
               <div className="relative z-10 flex items-baseline gap-1.5">
                 {promotionAction ? <span className={`text-[length:var(--type-card-meta)] ${uiSurfaces.textSecondary}`}>原价</span> : null}
-                {!hasDisplayPrice ? (
+                {product.hazardous ? (
+                  <span className="text-[length:var(--type-card-body)] font-medium text-[var(--brand-color-error-text)] dark:text-red-200">无法订购</span>
+                ) : !hasDisplayPrice ? (
                   <span className="text-[length:var(--type-card-body)] font-medium tabular-nums text-[var(--brand-color-text-secondary)]">待报价</span>
               ) : hasMultipleVariants ? (
                 <>
@@ -317,6 +320,22 @@ export default function ProductCard({
               <span className="sr-only">收藏</span>
             </button>
 
+            {product.hazardous ? (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  openSupportConsultation(() => router.push('/support'));
+                }}
+                className={`flex h-[44px] min-w-0 flex-1 items-center justify-center gap-1 whitespace-nowrap rounded-[var(--brand-border-radius-pill)] bg-[var(--brand-color-primary)] px-2 text-[length:var(--type-card-button)] font-medium text-[var(--brand-color-primary-text)] transition-colors hover:bg-[var(--brand-color-primary-hover)] sm:h-[36px] ${uiSurfaces.focusRing}`}
+                aria-label={HAZARDOUS_UNORDERABLE_MESSAGE}
+                title={HAZARDOUS_UNORDERABLE_MESSAGE}
+              >
+                <MessageCircle aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
+                <span>联系客服</span>
+              </button>
+            ) : (
             <button
               onClick={(e) => {
                 e.preventDefault();
@@ -343,7 +362,7 @@ export default function ProductCard({
                 }
                 handleAddToCart();
               }}
-              disabled={(!needsQuote && !isInCart && soldOut) || product.hazardous}
+              disabled={!needsQuote && !isInCart && soldOut}
               className={`flex h-[44px] min-w-0 items-center justify-center gap-1 whitespace-nowrap rounded-[var(--brand-border-radius-pill)] px-2 text-[length:var(--type-card-button)] font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-60 sm:h-[36px] ${promotionAction ? 'shrink-0' : 'flex-1'} ${uiSurfaces.focusRing} ${
                 isInCart || inQuickOrder
                   ? 'bg-[var(--brand-color-primary)] text-[var(--brand-color-primary-text)] hover:bg-[var(--brand-color-primary-active)]'
@@ -353,8 +372,8 @@ export default function ProductCard({
                       ? 'bg-[var(--brand-color-primary)] text-[var(--brand-color-primary-text)] hover:bg-[var(--brand-color-primary-active)]'
                       : 'cursor-not-allowed bg-[var(--brand-color-bg-disabled)] text-[var(--brand-color-text-placeholder)]'
               }`}
-              aria-label={isInCart ? '已加入购物车' : product.hazardous ? '不可订购' : needsQuote ? '加入询价清单' : '加入购物车'}
-              title={isInCart ? '已加入购物车' : product.hazardous ? '危险化学品暂不可订购' : needsQuote ? '加入询价清单' : '加入购物车'}
+              aria-label={isInCart ? '已加入购物车' : needsQuote ? '加入询价清单' : '加入购物车'}
+              title={isInCart ? '已加入购物车' : needsQuote ? '加入询价清单' : '加入购物车'}
             >
               {needsQuote ? (
                 <span className="px-1">询价</span>
@@ -364,12 +383,13 @@ export default function ProductCard({
                 <><ShoppingCart className="h-3.5 w-3.5" /><span>加入购物车</span></>
               )}
             </button>
+            )}
           </div>
 
-          {product.hazardous && product.inStock && (
+          {product.hazardous && (
             <p className="mt-1.5 flex items-center gap-1 text-[length:var(--type-card-meta)] text-[var(--brand-color-error-text)] dark:text-red-200">
               <Info className="h-3 w-3 flex-shrink-0" />
-              危险化学品暂不可线上订购，请联系客服
+              {HAZARDOUS_UNORDERABLE_MESSAGE}
             </p>
           )}
         </div>

@@ -299,7 +299,11 @@ export async function POST(req: NextRequest) {
   } catch (err) {
     if (err instanceof CustomerUnavailableProductError) {
       return NextResponse.json(
-        { error: `${err.customerMessage}，无法提交询价。`, catalogNumber: err.catalogNumber },
+        {
+          error: err.isHazardous ? err.customerMessage : `${err.customerMessage}，无法提交询价。`,
+          catalogNumber: err.catalogNumber,
+          ...(err.isHazardous ? { code: 'HAZARDOUS_PRODUCT_UNAVAILABLE' } : {}),
+        },
         { status: 400 },
       );
     }

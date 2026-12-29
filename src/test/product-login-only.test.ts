@@ -3,9 +3,12 @@ import { describe, expect, it, vi } from 'vitest';
 vi.mock('@/lib/wechat-articles', () => ({ getAllWechatArticleMetas: () => [] }));
 import {
   assertCatalogLinesAvailable,
+  getStorefrontOrderableProductWhere,
   getStorefrontProductWhere,
+  isStorefrontProductOrderable,
   isStorefrontProductVisible,
   STOREFRONT_HIDDEN_HAZARDOUS,
+  STOREFRONT_MEMBER_ORDERABLE_WHERE,
   STOREFRONT_MEMBER_VISIBLE_WHERE,
 } from '@/lib/product-visibility';
 import { attachDisplayPrice } from '@/lib/product-display';
@@ -23,26 +26,75 @@ describe('Product.loginOnly visibility core', () => {
       loginOnly: false,
     });
     expect(STOREFRONT_MEMBER_VISIBLE_WHERE).toEqual({
+      isListed: true,
+      deletedAt: null,
+    });
+    expect(STOREFRONT_MEMBER_ORDERABLE_WHERE).toEqual({
       hazardous: false,
       isListed: true,
       deletedAt: null,
     });
     expect(getStorefrontProductWhere(false)).toEqual(STOREFRONT_HIDDEN_HAZARDOUS);
     expect(getStorefrontProductWhere(true)).toEqual(STOREFRONT_MEMBER_VISIBLE_WHERE);
+    expect(getStorefrontOrderableProductWhere(false)).toEqual(STOREFRONT_HIDDEN_HAZARDOUS);
+    expect(getStorefrontOrderableProductWhere(true)).toEqual(STOREFRONT_MEMBER_ORDERABLE_WHERE);
   });
 
-  it('gates loginOnly products strictly to callers with canViewLoginOnly=true', () => {
+  it('gates loginOnly and listed hazardous products strictly to formal members for viewing, while blocking hazardous ordering', () => {
     const restricted = { isListed: true, deletedAt: null, hazardous: false, loginOnly: true };
-    const hazAndLoginOnly = { isListed: false, deletedAt: null, hazardous: true, loginOnly: true };
+    const listedHaz = { isListed: true, deletedAt: null, hazardous: true, loginOnly: false };
+    const listedHazLoginOnly = { isListed: true, deletedAt: null, hazardous: true, loginOnly: true };
+    const hazAndUnlisted = { isListed: false, deletedAt: null, hazardous: true, loginOnly: true };
     const unlistedNotFound = { isListed: false, deletedAt: null, hazardous: false, loginOnly: true };
 
     expect(isStorefrontProductVisible(restricted)).toBe(false);
     expect(isStorefrontProductVisible(restricted, { canViewLoginOnly: false })).toBe(false);
     expect(isStorefrontProductVisible(restricted, { canViewLoginOnly: true })).toBe(true);
+    expect(isStorefrontProductOrderable(restricted, { canViewLoginOnly: true })).toBe(true);
 
-    // Hazardous and unlisted stay hidden even for formal members
-    expect(isStorefrontProductVisible(hazAndLoginOnly, { canViewLoginOnly: true })).toBe(false);
+    // Listed hazardous is viewable by formal members only, never orderable
+    expect(isStorefrontProductVisible(listedHaz, { canViewLoginOnly: false })).toBe(false);
+    expect(isStorefrontProductVisible(listedHaz, { canViewLoginOnly: true })).toBe(true);
+    expect(isStorefrontProductOrderable(listedHaz, { canViewLoginOnly: true })).toBe(false);
+    expect(isStorefrontProductVisible(listedHazLoginOnly, { canViewLoginOnly: false })).toBe(false);
+    expect(isStorefrontProductVisible(listedHazLoginOnly, { canViewLoginOnly: true })).toBe(true);
+    expect(isStorefrontProductOrderable(listedHazLoginOnly, { canViewLoginOnly: true })).toBe(false);
+
+    // Unlisted stays hidden even for formal members
+    expect(isStorefrontProductVisible(hazAndUnlisted, { canViewLoginOnly: true })).toBe(false);
     expect(isStorefrontProductVisible(unlistedNotFound, { canViewLoginOnly: true })).toBe(false);
+  });
+
+  it('blocks hazardous lines in assertCatalogLinesAvailable with customer-facing contact message', async () => {
+    const tx = {
+      productVariant: { findMany: vi.fn().mockResolvedValue([]) },
+      product: {
+        findMany: vi.fn().mockResolvedValue([
+          {
+            id: 'p-haz',
+            catalogNumber: 'HZ-100',
+            spec: '500 mL',
+            name: 'Hazardous Reagent',
+            brand: 'Sigma-Aldrich',
+            isListed: true,
+            deletedAt: null,
+            hazardous: true,
+            loginOnly: false,
+          },
+        ]),
+      },
+    } as unknown as Parameters<typeof assertCatalogLinesAvailable>[0];
+
+    await expect(
+      assertCatalogLinesAvailable(
+        tx,
+        [{ productId: 'p-haz', name: 'Hazardous Reagent' }],
+        { canViewLoginOnly: true },
+      ),
+    ).rejects.toMatchObject({
+      isHazardous: true,
+      customerMessage: '该产品无法订购，请联系客服',
+    });
   });
 
   it('enforces canViewLoginOnly in assertCatalogLinesAvailable', async () => {
@@ -107,8 +159,9 @@ describe('Product.loginOnly search and sitemap gating', () => {
     const adminWhere = buildProductSearchWhere({ keyword: 'D2650' }, 'admin', undefined, undefined, false);
 
     expect(guestWhere).toMatchObject({ isListed: true, hazardous: false, deletedAt: null, loginOnly: false });
-    expect(memberWhere).toMatchObject({ isListed: true, hazardous: false, deletedAt: null });
+    expect(memberWhere).toMatchObject({ isListed: true, deletedAt: null });
     expect(memberWhere).not.toHaveProperty('loginOnly');
+    expect(memberWhere).not.toHaveProperty('hazardous');
     expect(adminWhere).not.toHaveProperty('loginOnly');
   });
 

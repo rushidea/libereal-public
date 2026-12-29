@@ -144,7 +144,7 @@ export function ProductsTable({ rows, selected, canWrite, onToggle, onTogglePage
                     <button type="button" className={catalogLink} onClick={() => onOpen(product)}>
                       {canWrite && !product.deletedAt ? '编辑' : '查看'}
                     </button>
-                    {product.isListed && !product.hazardous && !product.deletedAt && (
+                    {product.isListed && !product.deletedAt && (
                       <Link className={catalogLink} href={storefrontHref(product.id)} target="_blank" rel="noreferrer">
                         前台预览
                       </Link>
