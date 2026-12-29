@@ -318,6 +318,18 @@ describe('AdminStickyBatchBar', () => {
     expect(exportRows).toHaveBeenCalledOnce();
     expect(remove).not.toHaveBeenCalled();
   });
+
+  it('keeps overflow visible so upward batch popovers are not clipped', () => {
+    render(
+      <AdminStickyBatchBar selectedCount={2} onClearSelection={vi.fn()} actions={[]}>
+        <div role="menu" aria-label="更多批量操作">菜单</div>
+      </AdminStickyBatchBar>,
+    );
+    const bar = screen.getByRole('region', { name: '批量操作' });
+    expect(bar.className).toContain('overflow-visible');
+    expect(bar.className).not.toContain('overflow-y-auto');
+    expect(bar.className).not.toContain('overflow-hidden');
+  });
 });
 
 describe('AdminConfirmDialog', () => {
