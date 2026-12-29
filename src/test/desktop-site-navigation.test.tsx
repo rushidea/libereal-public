@@ -114,6 +114,31 @@ it('renders resources as a viewport-centered split dropdown and keeps ELISA scen
     );
   }
 
+  const firstGroup = PROTOCOL_DISCIPLINE_GROUPS[0];
+  const firstGroupLink = scoped.getByRole('link', { name: firstGroup.label });
+  expect(firstGroupLink).toHaveAttribute('aria-current', 'true');
+  for (const category of firstGroup.categories) {
+    expect(scoped.getByRole('link', { name: category })).toHaveAttribute(
+      'href',
+      `/protocols?group=${encodeURIComponent(firstGroup.id)}&category=${encodeURIComponent(category)}`,
+    );
+  }
+
+  const proteinGroup = PROTOCOL_DISCIPLINE_GROUPS.find((group) => group.id === 'protein-immune')!;
+  const proteinGroupLink = scoped.getByRole('link', { name: proteinGroup.label });
+  fireEvent.mouseEnter(proteinGroupLink);
+  expect(proteinGroupLink).toHaveAttribute('aria-current', 'true');
+  expect(firstGroupLink).not.toHaveAttribute('aria-current');
+  for (const category of proteinGroup.categories) {
+    expect(scoped.getByRole('link', { name: category })).toHaveAttribute(
+      'href',
+      `/protocols?group=${encodeURIComponent(proteinGroup.id)}&category=${encodeURIComponent(category)}`,
+    );
+  }
+
+  fireEvent.click(scoped.getByRole('link', { name: proteinGroup.categories[0] }));
+  expect(onActiveNavChange).toHaveBeenCalledWith(null);
+
   fireEvent.focus(buffersLink);
   expect(buffersLink).toHaveAttribute('aria-current', 'true');
   expect(protocolsLink).not.toHaveAttribute('aria-current');

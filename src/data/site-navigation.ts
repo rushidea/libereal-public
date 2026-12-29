@@ -204,6 +204,11 @@ const protocolGroupLinks: SiteNavigationLink[] = PROTOCOL_DISCIPLINE_GROUPS.map(
   id: `protocol-group-${group.id}`,
   label: group.label,
   href: `/protocols?group=${encodeURIComponent(group.id)}`,
+  children: group.categories.map((category) => ({
+    id: `protocol-category-${group.id}-${category}`,
+    label: category,
+    href: `/protocols?group=${encodeURIComponent(group.id)}&category=${encodeURIComponent(category)}`,
+  })),
 }));
 
 const bufferCategoryLinks: SiteNavigationLink[] = BUFFER_CATEGORY_ORDER.map((category) => ({

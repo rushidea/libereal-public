@@ -239,13 +239,25 @@ function SplitCascadeDropdown({
 }) {
   const firstBranch = links.find((link) => Boolean(link.children?.length));
   const [activeLinkId, setActiveLinkId] = useState<string>(firstBranch?.id ?? '');
+  const [activeSubLinkId, setActiveSubLinkId] = useState<string | null>(null);
   const activeLink = links.find((link) => link.id === activeLinkId && Boolean(link.children?.length)) ?? firstBranch;
   const childLinks = activeLink?.children ?? [];
+  const hasThirdLevel = childLinks.some((child) => Boolean(child.children?.length));
+  const activeSubLink = hasThirdLevel
+    ? (childLinks.find((child) => child.id === activeSubLinkId && Boolean(child.children?.length))
+      ?? childLinks.find((child) => Boolean(child.children?.length))
+      ?? childLinks[0])
+    : undefined;
+  const thirdLevelLinks = activeSubLink?.children ?? [];
   const useThreeColumns = childLinks.length > 8;
 
   return (
     <div data-header-popup className={`w-[min(62rem,calc(100vw-2rem))] overflow-hidden ${popupSurface}`}>
-      <div className="grid min-h-72 max-h-[calc(100vh-8rem)] grid-cols-[12rem_minmax(0,1fr)] divide-x divide-[var(--brand-color-border-secondary)]">
+      <div
+        className={`grid min-h-72 max-h-[calc(100vh-8rem)] divide-x divide-[var(--brand-color-border-secondary)] ${
+          hasThirdLevel ? 'grid-cols-[12rem_18rem_minmax(0,1fr)]' : 'grid-cols-[12rem_minmax(0,1fr)]'
+        }`}
+      >
         <div className="min-w-0 overflow-y-auto p-2">
           <p className={popupColumnHeading}>{label}</p>
           <div className="space-y-0.5">
@@ -270,8 +282,14 @@ function SplitCascadeDropdown({
                   href={link.href ?? '#'}
                   aria-current={isSelected ? 'true' : undefined}
                   onClick={onClose}
-                  onMouseEnter={() => setActiveLinkId(link.id)}
-                  onFocus={() => setActiveLinkId(link.id)}
+                  onMouseEnter={() => {
+                    setActiveLinkId(link.id);
+                    setActiveSubLinkId(link.children?.[0]?.id ?? null);
+                  }}
+                  onFocus={() => {
+                    setActiveLinkId(link.id);
+                    setActiveSubLinkId(link.children?.[0]?.id ?? null);
+                  }}
                   className={`flex items-center justify-between gap-2 text-left ${popupPrimaryLink} ${isSelected ? popupActiveItem : popupItem}`}
                 >
                   <span className="min-w-0 truncate">{link.label}</span>
@@ -282,20 +300,95 @@ function SplitCascadeDropdown({
           </div>
         </div>
 
-        <div className="min-w-0 overflow-y-auto p-2">
-          <p className={popupColumnHeading}>{activeLink?.label ?? label}</p>
-          <div className={useThreeColumns ? 'grid grid-cols-1 gap-1 sm:grid-cols-2 lg:grid-cols-3' : 'grid grid-cols-1 gap-1 sm:grid-cols-2'}>
-            {childLinks.map((child) => (
-              <LinkItem
-                key={child.id}
-                link={child}
-                onClose={onClose}
-                onQuickOrder={onQuickOrder}
-                className={`flex items-center gap-2 ${popupLeafLink} ${popupItem}`}
-              />
-            ))}
+        {hasThirdLevel ? (
+          <>
+            <div className="min-w-0 overflow-y-auto p-2">
+              <p className={popupColumnHeading}>{activeLink?.label ?? label}</p>
+              <div className="space-y-0.5">
+                {childLinks.map((sub) => {
+                  if (!sub.children?.length) {
+                    return (
+                      <LinkItem
+                        key={sub.id}
+                        link={sub}
+                        onClose={onClose}
+                        onQuickOrder={onQuickOrder}
+                        className={`flex items-center gap-2 ${popupSecondaryLink} ${popupItem}`}
+                      />
+                    );
+                  }
+
+                  const isSubSelected = activeSubLink?.id === sub.id;
+                  const subClassName = `flex w-full items-start justify-between gap-2 text-left ${popupSecondaryLink} ${isSubSelected ? popupActiveItem : popupItem}`;
+                  const subContent = (
+                    <>
+                      <span className="min-w-0">{sub.label}</span>
+                      <ChevronRight aria-hidden="true" className={`mt-0.5 h-3.5 w-3.5 shrink-0 ${isSubSelected ? headerInteractiveActive : headerMutedText}`} />
+                    </>
+                  );
+
+                  if (sub.href) {
+                    return (
+                      <Link
+                        key={sub.id}
+                        href={sub.href}
+                        aria-current={isSubSelected ? 'true' : undefined}
+                        onClick={onClose}
+                        onMouseEnter={() => setActiveSubLinkId(sub.id)}
+                        onFocus={() => setActiveSubLinkId(sub.id)}
+                        className={subClassName}
+                      >
+                        {subContent}
+                      </Link>
+                    );
+                  }
+
+                  return (
+                    <button
+                      key={sub.id}
+                      type="button"
+                      onMouseEnter={() => setActiveSubLinkId(sub.id)}
+                      onFocus={() => setActiveSubLinkId(sub.id)}
+                      className={subClassName}
+                    >
+                      {subContent}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="min-w-0 overflow-y-auto p-2">
+              <p className={popupColumnHeading}>{activeSubLink?.label ?? activeLink?.label ?? label}</p>
+              <div className="grid grid-cols-1 gap-1 sm:grid-cols-2">
+                {thirdLevelLinks.map((leaf) => (
+                  <LinkItem
+                    key={leaf.id}
+                    link={leaf}
+                    onClose={onClose}
+                    onQuickOrder={onQuickOrder}
+                    className={`flex items-center gap-2 ${popupLeafLink} ${popupItem}`}
+                  />
+                ))}
+              </div>
+            </div>
+          </>
+        ) : (
+          <div className="min-w-0 overflow-y-auto p-2">
+            <p className={popupColumnHeading}>{activeLink?.label ?? label}</p>
+            <div className={useThreeColumns ? 'grid grid-cols-1 gap-1 sm:grid-cols-2 lg:grid-cols-3' : 'grid grid-cols-1 gap-1 sm:grid-cols-2'}>
+              {childLinks.map((child) => (
+                <LinkItem
+                  key={child.id}
+                  link={child}
+                  onClose={onClose}
+                  onQuickOrder={onQuickOrder}
+                  className={`flex items-center gap-2 ${popupLeafLink} ${popupItem}`}
+                />
+              ))}
+            </div>
           </div>
-        </div>
+        )}
       </div>
     </div>
   );
@@ -312,20 +405,6 @@ function CascadeDropdown({
   onClose: () => void;
   onQuickOrder: () => void;
 }) {
-  const deepLinks = links.filter((link) => link.children?.some((child) => child.children?.length));
-
-  if (deepLinks.length > 0) {
-    return (
-      <DeepCascadeDropdown
-        label={label}
-        links={links}
-        deepLinks={deepLinks}
-        onClose={onClose}
-        onQuickOrder={onQuickOrder}
-      />
-    );
-  }
-
   if (links.some((link) => Boolean(link.children?.length))) {
     return (
       <SplitCascadeDropdown
@@ -350,108 +429,6 @@ function CascadeDropdown({
             className={`flex items-center gap-2 ${popupPrimaryLink} ${popupItem}`}
           />
         ))}
-      </div>
-    </div>
-  );
-}
-
-function DeepCascadeDropdown({
-  label,
-  links,
-  deepLinks,
-  onClose,
-  onQuickOrder,
-}: {
-  label: string;
-  links: SiteNavigationLink[];
-  deepLinks: SiteNavigationLink[];
-  onClose: () => void;
-  onQuickOrder: () => void;
-}) {
-  const [activeDeepLinkId, setActiveDeepLinkId] = useState<string>(deepLinks[0]?.id ?? '');
-  const [activeCategoryId, setActiveCategoryId] = useState<string | null>(null);
-  const deepLinkIds = new Set(deepLinks.map((item) => item.id));
-  const activeDeepLink = deepLinks.find((item) => item.id === activeDeepLinkId) ?? deepLinks[0];
-  const activeCategory =
-    activeDeepLink?.children?.find((link) => link.id === activeCategoryId) ?? activeDeepLink?.children?.[0];
-
-  return (
-    <div data-header-popup className={`w-[min(62rem,calc(100vw-2rem))] overflow-hidden ${popupSurface}`}>
-      <div className="grid min-h-72 max-h-[calc(100vh-8rem)] grid-cols-[12rem_18rem_minmax(0,1fr)] divide-x divide-[var(--brand-color-border-secondary)]">
-        <div className="min-w-0 overflow-y-auto p-2">
-          <p className={popupColumnHeading}>{label}</p>
-          <div className="space-y-0.5">
-            {links.map((link) => {
-              const isDeepLink = deepLinkIds.has(link.id);
-              if (!isDeepLink) {
-                return (
-                  <LinkItem
-                    key={link.id}
-                    link={link}
-                    onClose={onClose}
-                    onQuickOrder={onQuickOrder}
-                    className={`flex items-center gap-2 ${popupPrimaryLink} ${popupItem}`}
-                  />
-                );
-              }
-
-              const isSelected = activeDeepLink?.id === link.id;
-              return (
-                <Link
-                  key={link.id}
-                  href={link.href ?? '#'}
-                  aria-current={isSelected ? 'true' : undefined}
-                  onClick={onClose}
-                  onMouseEnter={() => {
-                    setActiveDeepLinkId(link.id);
-                    setActiveCategoryId(link.children?.[0]?.id ?? null);
-                  }}
-                  onFocus={() => {
-                    setActiveDeepLinkId(link.id);
-                    setActiveCategoryId(link.children?.[0]?.id ?? null);
-                  }}
-                  className={`flex items-center justify-between gap-2 text-left ${popupPrimaryLink} ${isSelected ? popupActiveItem : popupItem}`}
-                >
-                  <span className="min-w-0 truncate">{link.label}</span>
-                  <ChevronRight aria-hidden="true" className={`h-3.5 w-3.5 shrink-0 ${isSelected ? headerInteractiveActive : headerMutedText}`} />
-                </Link>
-              );
-            })}
-          </div>
-        </div>
-
-        <div className="min-w-0 overflow-y-auto p-2">
-          <p className={popupColumnHeading}>{activeDeepLink?.label ?? label}</p>
-          <div className="space-y-0.5">
-            {activeDeepLink?.children?.map((category) => (
-              <button
-                key={category.id}
-                type="button"
-                onMouseEnter={() => setActiveCategoryId(category.id)}
-                onFocus={() => setActiveCategoryId(category.id)}
-                className={`flex w-full items-start justify-between gap-2 text-left ${popupSecondaryLink} ${activeCategory?.id === category.id ? popupActiveItem : popupItem}`}
-              >
-                <span className="min-w-0">{category.label}</span>
-                <ChevronRight aria-hidden="true" className={`mt-0.5 h-3.5 w-3.5 shrink-0 ${activeCategory?.id === category.id ? headerInteractiveActive : headerMutedText}`} />
-              </button>
-            ))}
-          </div>
-        </div>
-
-        <div className="min-w-0 overflow-y-auto p-2">
-          <p className={popupColumnHeading}>{activeCategory?.label ?? '选择工具分类'}</p>
-          <div className="grid grid-cols-1 gap-1 sm:grid-cols-2">
-            {activeCategory?.children?.map((tool) => (
-              <LinkItem
-                key={tool.id}
-                link={tool}
-                onClose={onClose}
-                onQuickOrder={onQuickOrder}
-                className={`flex items-center gap-2 ${popupLeafLink} ${popupItem}`}
-              />
-            ))}
-          </div>
-        </div>
       </div>
     </div>
   );

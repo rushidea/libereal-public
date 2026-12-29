@@ -66,6 +66,11 @@ describe('site navigation', () => {
         id: `protocol-group-${group.id}`,
         label: group.label,
         href: `/protocols?group=${encodeURIComponent(group.id)}`,
+        children: group.categories.map((category) => ({
+          id: `protocol-category-${group.id}-${category}`,
+          label: category,
+          href: `/protocols?group=${encodeURIComponent(group.id)}&category=${encodeURIComponent(category)}`,
+        })),
       })),
     );
     const buffersLink = resources?.groups[0]?.links.find((link) => link.id === 'buffers');
