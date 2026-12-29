@@ -503,4 +503,124 @@ describe('Harness public customer service routes', () => {
       }],
     });
   });
+
+  it('relays viewingProduct/selfOrders context and allows verified own tracking numbers while still redacting phones and costs', async () => {
+    const signal = new AbortController().signal;
+    // Register live worker heartbeat
+    expect(await claimNextJob(clients[0], 'cn', 0, signal)).toBeNull();
+
+    const waitJob = workerClaim('cn');
+    const answerPromise = enqueueAndWait(
+      {
+        model: 'libereal-cs-v1',
+        messages: [{ role: 'user', content: '我的订单发货了吗，运单号是多少？' }],
+        context: {
+          viewingProduct: 'L267',
+          entryPath: '/products/L267',
+          signedIn: true,
+          selfOrders: [{
+            orderId: 'ORD-SELF-001',
+            status: 'shipped',
+            createdAt: '2026-12-28T08:00:00.000Z',
+            itemCount: 2,
+            itemSkus: ['L267'],
+            invoiceIssued: true,
+            shipments: [{
+              carrier: '中通快递',
+              trackingNumber: '75890123456789',
+              status: 'shipped',
+              displayStage: 'in_transit',
+              latestRemark: '快件已到达南京转运中心',
+              shippedAt: '2026-12-28T10:00:00.000Z',
+              deliveredAt: null,
+            }],
+          }],
+        },
+      },
+      signal,
+      'cn',
+    );
+
+    const job = await waitJob;
+    expect(job.context).toMatchObject({
+      viewingProduct: 'L267',
+      entryPath: '/products/L267',
+      signedIn: true,
+      selfOrders: [expect.objectContaining({ orderId: 'ORD-SELF-001', invoiceIssued: true })],
+    });
+
+    // Verified numeric self-order tracking number 75890123456789 must pass without false phone redaction
+    const replyRes = await sendReply(job, '您的订单 ORD-SELF-001 已由中通快递发出，运单号 75890123456789，电子发票已开具。');
+    expect(replyRes.status).toBe(200);
+    const result = await answerPromise;
+    expect(result.status).toBe('answered');
+    expect(result.replyText).toContain('75890123456789');
+    expect(result.replyText).toContain('ORD-SELF-001');
+
+    // Unverified mobile number or cost leak must still be redacted even if present in context/reply
+    const waitJob2 = workerClaim('cn');
+    const answerPromise2 = enqueueAndWait(
+      {
+        model: 'libereal-cs-v1',
+        messages: [{ role: 'user', content: '再问一下' }],
+        context: {
+          signedIn: true,
+          selfOrders: [{
+            orderId: 'ORD-SELF-001',
+            status: 'shipped',
+            createdAt: '2026-12-28T08:00:00.000Z',
+            itemCount: 1,
+            itemSkus: ['L267'],
+            invoiceIssued: false,
+            shipments: [{
+              carrier: '顺丰',
+              trackingNumber: '13812345678',
+              status: 'shipped',
+              displayStage: null,
+              latestRemark: null,
+              shippedAt: null,
+              deliveredAt: null,
+            }],
+          }],
+        },
+      },
+      signal,
+      'cn',
+    );
+    const job2 = await waitJob2;
+    await sendReply(job2, '请联系快递员 13812345678 查询。');
+    const result2 = await answerPromise2;
+    expect(result2.replyText).toBe(SUPPORT_FALLBACK);
+
+    // Landlines, 400 hotlines, and free-text phones in trackingNumber must NEVER enter allowlist
+    const waitJob3 = workerClaim('cn');
+    const answerPromise3 = enqueueAndWait(
+      {
+        model: 'libereal-cs-v1',
+        messages: [{ role: 'user', content: '查快递电话' }],
+        context: {
+          signedIn: true,
+          selfOrders: [{
+            orderId: 'ORD-SELF-001',
+            status: 'shipped',
+            createdAt: '2026-12-28T08:00:00.000Z',
+            itemCount: 1,
+            itemSkus: ['L267'],
+            invoiceIssued: false,
+            shipments: [
+              { carrier: '顺丰', trackingNumber: '010-55550101', status: 'shipped', displayStage: null, latestRemark: null, shippedAt: null, deliveredAt: null },
+              { carrier: '顺丰', trackingNumber: '400-800-1234', status: 'shipped', displayStage: null, latestRemark: null, shippedAt: null, deliveredAt: null },
+              { carrier: '顺丰', trackingNumber: '司机张师傅 13800138000', status: 'shipped', displayStage: null, latestRemark: null, shippedAt: null, deliveredAt: null },
+            ],
+          }],
+        },
+      },
+      signal,
+      'cn',
+    );
+    const job3 = await waitJob3;
+    await sendReply(job3, '请拨打 010-55550101 或 400-800-1234 核实。');
+    const result3 = await answerPromise3;
+    expect(result3.replyText).toBe(SUPPORT_FALLBACK);
+  });
 });

@@ -6,13 +6,9 @@ import {
   isSupportTurnstileEnforced,
 } from '@/lib/support-anti-abuse';
 import {
-  buildSupportSessionCookieHeader,
-  findActiveSupportConversation,
-  hashVisitorToken,
   isNativeSupportWidgetEnabled,
-  issueVisitorToken,
   readSignedInVisitorContext,
-  readVisitorTokenFromRequest,
+  resolveSupportVisitorSession,
   serializeSupportConversation,
   serializeSupportMessage,
   supportJsonError,
@@ -27,15 +23,8 @@ export async function GET(req: NextRequest) {
     return supportJsonError(404, 'SUPPORT_DISABLED', 'Native support widget is disabled.');
   }
 
-  let token = readVisitorTokenFromRequest(req);
-  let setCookieHeader: string | null = null;
-  if (!token) {
-    token = issueVisitorToken();
-    setCookieHeader = buildSupportSessionCookieHeader(token, req);
-  }
-
-  const tokenHash = hashVisitorToken(token);
-  const conversation = await findActiveSupportConversation(tokenHash);
+  const signedIn = await readSignedInVisitorContext();
+  const { visitorTokenHash: tokenHash, setCookieHeader, existingConversation: conversation } = await resolveSupportVisitorSession(req, signedIn);
   const afterId = req.nextUrl.searchParams.get('afterId')?.trim() || null;
 
   let messages: ReturnType<typeof serializeSupportMessage>[] = [];
@@ -76,7 +65,6 @@ export async function GET(req: NextRequest) {
     }
   }
 
-  const signedIn = await readSignedInVisitorContext();
   const humanVerificationRequired = Boolean(
     isSupportTurnstileEnforced()
     && !signedIn.userId

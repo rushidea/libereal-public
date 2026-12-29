@@ -8,14 +8,11 @@ import { MonitorFailure } from '@/lib/harness-tools/monitor-request';
 import { prisma } from '@/lib/prisma';
 import { consumeSupportResetLimits, extractSupportClientIp } from '@/lib/support-anti-abuse';
 import {
-  buildSupportSessionCookieHeader,
-  findActiveSupportConversation,
-  hashVisitorToken,
   isNativeSupportWidgetEnabled,
   isSameOriginSupportRequest,
-  issueVisitorToken,
   parseBoundedSupportJson,
-  readVisitorTokenFromRequest,
+  readSignedInVisitorContext,
+  resolveSupportVisitorSession,
   serializeSupportConversation,
   serializeSupportMessage,
   supportJsonError,
@@ -60,15 +57,9 @@ export async function POST(req: NextRequest) {
     return supportJsonError(400, 'INVALID_RESET_ACTION', 'Invalid reset action.');
   }
 
-  let token = readVisitorTokenFromRequest(req);
-  let setCookieHeader: string | null = null;
-  if (!token) {
-    token = issueVisitorToken();
-    setCookieHeader = buildSupportSessionCookieHeader(token, req);
-  }
-
+  const signedIn = await readSignedInVisitorContext();
+  const { setCookieHeader, existingConversation: existing } = await resolveSupportVisitorSession(req, signedIn);
   const headers = supportSuccessHeaders(setCookieHeader ? { 'Set-Cookie': setCookieHeader } : undefined);
-  const existing = await findActiveSupportConversation(hashVisitorToken(token));
 
   if (!existing) {
     return Response.json(

@@ -5,6 +5,7 @@ import {
   enqueueAndWait,
   notifySupportBridgeEvent,
   resolveRelayRegion,
+  type SupportRelayContext,
 } from '@/lib/harness-tools/knocket-relay';
 import { MonitorFailure } from '@/lib/harness-tools/monitor-request';
 import { prisma } from '@/lib/prisma';
@@ -18,19 +19,19 @@ import {
   resolveSupportHumanVerification,
 } from '@/lib/support-anti-abuse';
 import {
-  buildSupportSessionCookieHeader,
-  findActiveSupportConversation,
   getOrCreateActiveSupportConversation,
-  hashVisitorToken,
+  hasSelfOrderLookupIntent,
   isNativeSupportWidgetEnabled,
   isSameOriginSupportRequest,
-  issueVisitorToken,
+  loadAuthenticatedSelfOrdersSummary,
   MAX_SUPPORT_CONTENT_CHARS,
   MAX_SUPPORT_MESSAGES_PER_CONVERSATION,
   parseBoundedSupportJson,
   readSignedInVisitorContext,
-  readVisitorTokenFromRequest,
+  resolveSupportVisitorSession,
   sanitizeSupportContent,
+  sanitizeSupportPath,
+  sanitizeViewingProduct,
   serializeSupportConversation,
   serializeSupportMessage,
   SUPPORT_AI_HISTORY_TURNS,
@@ -84,14 +85,8 @@ export async function POST(req: NextRequest) {
     return supportJsonError(400, 'INVALID_MESSAGE', '请输入有效的咨询内容。');
   }
 
-  let token = readVisitorTokenFromRequest(req);
-  let setCookieHeader: string | null = null;
-  if (!token) {
-    token = issueVisitorToken();
-    setCookieHeader = buildSupportSessionCookieHeader(token, req);
-  }
-  const visitorTokenHash = hashVisitorToken(token);
   const signedIn = await readSignedInVisitorContext();
+  const { visitorTokenHash, setCookieHeader, existingConversation: existingConv } = await resolveSupportVisitorSession(req, signedIn);
 
   const verification = await resolveSupportHumanVerification({
     req,
@@ -118,7 +113,6 @@ export async function POST(req: NextRequest) {
       });
     }
 
-    const existingConv = await findActiveSupportConversation(visitorTokenHash);
     const isAiMode = !existingConv || existingConv.status === 'ai';
     const rateVerdict = consumeSupportMessageLimits(visitorTokenHash, ip, isAiMode);
     if (!rateVerdict.ok) {
@@ -140,7 +134,7 @@ export async function POST(req: NextRequest) {
     const conversation = await getOrCreateActiveSupportConversation(visitorTokenHash, {
       viewingProduct: parsed.data.viewingProduct,
       entryPath: parsed.data.entryPath,
-    });
+    }, signedIn);
 
     const existingCount = await prisma.supportMessage.count({
       where: { conversationId: conversation.id },
@@ -195,8 +189,22 @@ export async function POST(req: NextRequest) {
       content: row.content,
     }));
 
+    const selfOrders = signedIn.userId && hasSelfOrderLookupIntent(history)
+      ? await loadAuthenticatedSelfOrdersSummary(signedIn)
+      : [];
+    const relayContext: SupportRelayContext = {
+      viewingProduct: parsed.data.viewingProduct === undefined
+        ? conversation.viewingProduct
+        : sanitizeViewingProduct(parsed.data.viewingProduct),
+      entryPath: parsed.data.entryPath === undefined
+        ? conversation.entryPath
+        : sanitizeSupportPath(parsed.data.entryPath),
+      signedIn: Boolean(signedIn.userId),
+      ...(selfOrders.length > 0 ? { selfOrders } : {}),
+    };
+
     const relayResult = await enqueueAndWait(
-      { model: 'libereal-cs-v1', messages: history },
+      { model: 'libereal-cs-v1', messages: history, context: relayContext },
       req.signal,
       resolveRelayRegion(),
     );

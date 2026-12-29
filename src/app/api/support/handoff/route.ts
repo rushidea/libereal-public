@@ -12,15 +12,12 @@ import {
   resolveSupportHumanVerification,
 } from '@/lib/support-anti-abuse';
 import {
-  buildSupportSessionCookieHeader,
   getOrCreateActiveSupportConversation,
-  hashVisitorToken,
   isNativeSupportWidgetEnabled,
   isSameOriginSupportRequest,
-  issueVisitorToken,
   parseBoundedSupportJson,
   readSignedInVisitorContext,
-  readVisitorTokenFromRequest,
+  resolveSupportVisitorSession,
   sanitizeSupportContent,
   serializeSupportConversation,
   serializeSupportMessage,
@@ -72,14 +69,8 @@ export async function POST(req: NextRequest) {
     return supportJsonError(400, 'BOT_DETECTED', '请求校验失败。');
   }
 
-  let token = readVisitorTokenFromRequest(req);
-  let setCookieHeader: string | null = null;
-  if (!token) {
-    token = issueVisitorToken();
-    setCookieHeader = buildSupportSessionCookieHeader(token, req);
-  }
-  const visitorTokenHash = hashVisitorToken(token);
   const signedIn = await readSignedInVisitorContext();
+  const { visitorTokenHash, setCookieHeader } = await resolveSupportVisitorSession(req, signedIn);
 
   const verification = await resolveSupportHumanVerification({
     req,
@@ -96,7 +87,7 @@ export async function POST(req: NextRequest) {
   const conversation = await getOrCreateActiveSupportConversation(visitorTokenHash, {
     viewingProduct: parsed.data.viewingProduct,
     entryPath: parsed.data.entryPath,
-  });
+  }, signedIn);
 
   const headers = supportSuccessHeaders();
   if (setCookieHeader) headers.append('Set-Cookie', setCookieHeader);
