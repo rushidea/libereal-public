@@ -7,7 +7,7 @@ export interface FilterBand {
   color: string;
 }
 
-interface LaserConfig {
+export interface LaserConfig {
   wavelength: number;
   name: string;
   color: string;
@@ -22,23 +22,44 @@ export interface Instrument {
   category: 'classic' | 'compact' | 'research' | 'highend';
 }
 
-const laserConfigs: Record<number, LaserConfig> = {
-  405: { wavelength: 405, name: 'Violet', color: '#8B00FF' },
-  488: { wavelength: 488, name: 'Blue', color: '#00BFFF' },
-  561: { wavelength: 561, name: 'Yellow-Green', color: '#ADFF2F' },
-  640: { wavelength: 640, name: 'Red', color: '#FF0000' },
-  785: { wavelength: 785, name: 'Near-IR', color: '#800080' },
+export const laserConfigs: Record<number, LaserConfig> = {
+  405: { wavelength: 405, name: 'Violet', color: '#8B5CF6' },
+  488: { wavelength: 488, name: 'Blue', color: '#0EA5E9' },
+  561: { wavelength: 561, name: 'Yellow-Green', color: '#84CC16' },
+  640: { wavelength: 640, name: 'Red', color: '#EF4444' },
+  785: { wavelength: 785, name: 'Near-IR', color: '#A855F7' },
+};
+
+const yg610Channel: FilterBand = {
+  name: 'YG610',
+  center: 610,
+  bandwidth: 20,
+  min: 600,
+  max: 620,
+  color: '#F97316',
 };
 
 const bdChannels: FilterBand[] = [
-  { name: 'FL1', center: 530, bandwidth: 30, min: 515, max: 545, color: '#00FF00' },
+  { name: 'FL1', center: 530, bandwidth: 30, min: 515, max: 545, color: '#22C55E' },
   { name: 'FL2', center: 585, bandwidth: 42, min: 564, max: 606, color: '#FFA500' },
   { name: 'FL3', center: 670, bandwidth: 30, min: 655, max: 685, color: '#FF6347' },
-  { name: 'FL4', center: 660, bandwidth: 20, min: 650, max: 670, color: '#FF0000' },
+  { name: 'FL4', center: 660, bandwidth: 20, min: 650, max: 670, color: '#EF4444' },
   { name: 'FL5', center: 710, bandwidth: 50, min: 685, max: 735, color: '#DC143C' },
-  { name: 'FL6', center: 780, bandwidth: 60, min: 750, max: 810, color: '#8B008B' },
-  { name: 'FL7', center: 450, bandwidth: 50, min: 425, max: 475, color: '#4169E1' },
+  { name: 'FL6', center: 780, bandwidth: 60, min: 750, max: 810, color: '#A855F7' },
+  { name: 'FL7', center: 450, bandwidth: 50, min: 425, max: 475, color: '#4F7DF3' },
   { name: 'FL8', center: 525, bandwidth: 50, min: 500, max: 550, color: '#00CED1' },
+];
+
+export const MANUAL_FILTER_OPTIONS: FilterBand[] = [
+  bdChannels[6], // FL7 450/50
+  bdChannels[7], // FL8 525/50
+  bdChannels[0], // FL1 530/30
+  bdChannels[1], // FL2 585/42
+  yg610Channel,  // YG610 610/20
+  bdChannels[3], // FL4 660/20
+  bdChannels[2], // FL3 670/30
+  bdChannels[4], // FL5 710/50
+  bdChannels[5], // FL6 780/60
 ];
 
 const beckmanChannels: FilterBand[] = [
@@ -73,7 +94,7 @@ export const instruments: Instrument[] = [
     name: 'BD FACSAria III',
     brand: 'BD Biosciences',
     lasers: [laserConfigs[405], laserConfigs[488], laserConfigs[561], laserConfigs[640]],
-    filters: [...bdChannels],
+    filters: [...bdChannels, yg610Channel],
     category: 'classic',
   },
   {
@@ -107,7 +128,7 @@ export const instruments: Instrument[] = [
     name: 'BD LSRFortessa',
     brand: 'BD Biosciences',
     lasers: [laserConfigs[405], laserConfigs[488], laserConfigs[561], laserConfigs[640]],
-    filters: [...bdChannels],
+    filters: [...bdChannels, yg610Channel],
     category: 'research',
   },
   {
@@ -115,7 +136,7 @@ export const instruments: Instrument[] = [
     name: 'BD FACSymphony',
     brand: 'BD Biosciences',
     lasers: [laserConfigs[405], laserConfigs[488], laserConfigs[561], laserConfigs[640], laserConfigs[785]],
-    filters: [...bdChannels, { name: 'FL9', center: 820, bandwidth: 60, min: 790, max: 850, color: '#4B0082' }],
+    filters: [...bdChannels, yg610Channel, { name: 'FL9', center: 820, bandwidth: 60, min: 790, max: 850, color: '#4B0082' }],
     category: 'highend',
   },
   {
@@ -123,7 +144,7 @@ export const instruments: Instrument[] = [
     name: 'BD FACSMelody',
     brand: 'BD Biosciences',
     lasers: [laserConfigs[405], laserConfigs[488], laserConfigs[561], laserConfigs[640]],
-    filters: [...bdChannels],
+    filters: [...bdChannels, yg610Channel],
     category: 'compact',
   },
   {
@@ -131,7 +152,7 @@ export const instruments: Instrument[] = [
     name: 'BD FACSDiscover S8',
     brand: 'BD Biosciences',
     lasers: [laserConfigs[405], laserConfigs[488], laserConfigs[561], laserConfigs[640], laserConfigs[785]],
-    filters: [...bdChannels, { name: 'FL9', center: 820, bandwidth: 60, min: 790, max: 850, color: '#4B0082' }],
+    filters: [...bdChannels, yg610Channel, { name: 'FL9', center: 820, bandwidth: 60, min: 790, max: 850, color: '#4B0082' }],
     category: 'highend',
   },
   {
@@ -182,16 +203,20 @@ export const categoryLabels: Record<Instrument['category'], string> = {
 };
 
 export function checkDyeCompatibility(
-  dye: { laserLine: number[]; emissionPeak: number },
-  instrument: Instrument
+  dye: { laserLine: number[]; emissionPeak: number; fwhm?: number },
+  instrument: Pick<Instrument, 'lasers' | 'filters'>
 ): { laserCompatible: boolean; filterCompatible: boolean; matchingFilters: FilterBand[] } {
   const laserCompatible = dye.laserLine.some(wl =>
     instrument.lasers.some(l => l.wavelength === wl)
   );
 
-  const matchingFilters = instrument.filters.filter(f =>
-    dye.emissionPeak >= f.min && dye.emissionPeak <= f.max
-  );
+  const halfWidth = Math.min(18, (dye.fwhm ?? 28) * 0.45);
+  const windowMin = dye.emissionPeak - halfWidth;
+  const windowMax = dye.emissionPeak + halfWidth;
+
+  const matchingFilters = instrument.filters
+    .filter(f => f.min <= windowMax && f.max >= windowMin)
+    .sort((a, b) => Math.abs(a.center - dye.emissionPeak) - Math.abs(b.center - dye.emissionPeak));
   const filterCompatible = matchingFilters.length > 0;
 
   return { laserCompatible, filterCompatible, matchingFilters };
