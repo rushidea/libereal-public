@@ -2,6 +2,7 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import { afterEach, expect, it, vi } from 'vitest';
 import DesktopSiteNavigation from '@/components/DesktopSiteNavigation';
 import { BUFFER_CATEGORY_ORDER } from '@/data/buffer-categories';
+import { DISCOVERY_JOURNALS } from '@/data/discoveries';
 import { PROTOCOL_DISCIPLINE_GROUPS } from '@/data/protocol-taxonomy';
 import { getUniquePublicTools, groupPublicTools } from '@/lib/public-tools';
 
@@ -77,35 +78,102 @@ it('renders synced 5-group calculators by default and switches to 7-group public
   expect(elisaCalc).not.toHaveAttribute('target');
 });
 
-it('renders protocol and buffer second-level menus and keeps ELISA scene link icon-free', () => {
-  render(<DesktopSiteNavigation activeNavId="resources" onActiveNavChange={vi.fn()} onQuickOrder={vi.fn()} />);
+it('renders resources as a viewport-centered split dropdown and keeps ELISA scene link icon-free', () => {
+  const onActiveNavChange = vi.fn();
+  render(<DesktopSiteNavigation activeNavId="resources" onActiveNavChange={onActiveNavChange} onQuickOrder={vi.fn()} />);
 
   const resourcesMenu = screen.getByText('实验资源').closest('[data-header-popup]');
   expect(resourcesMenu).not.toBeNull();
+  const dropdownWrapper = resourcesMenu?.closest('[data-nav-dropdown]');
+  expect(dropdownWrapper).toHaveAttribute('data-nav-viewport-dropdown', 'true');
   const scoped = within(resourcesMenu as HTMLElement);
 
+  const scenesLink = scoped.getByRole('link', { name: '应用与场景' });
   const protocolsLink = scoped.getByRole('link', { name: '标准实验方法' });
-  expect(protocolsLink).toHaveAttribute('href', '/protocols');
-  const protocolsScoped = within(protocolsLink.closest('[data-nav-item]') as HTMLElement);
-  for (const group of PROTOCOL_DISCIPLINE_GROUPS) {
-    expect(protocolsScoped.getByRole('link', { name: group.label })).toHaveAttribute(
-      'href',
-      `/protocols?group=${encodeURIComponent(group.id)}`,
-    );
-  }
-
   const buffersLink = scoped.getByRole('link', { name: '缓冲液配制' });
+
+  expect(scenesLink).toHaveAttribute('href', '/scenes');
+  expect(scenesLink).toHaveAttribute('aria-current', 'true');
+  expect(protocolsLink).toHaveAttribute('href', '/protocols');
+  expect(protocolsLink).not.toHaveAttribute('aria-current');
   expect(buffersLink).toHaveAttribute('href', '/protocols?tab=buffers');
-  const buffersScoped = within(buffersLink.closest('[data-nav-item]') as HTMLElement);
-  for (const category of BUFFER_CATEGORY_ORDER) {
-    expect(buffersScoped.getByRole('link', { name: category })).toHaveAttribute(
-      'href',
-      `/protocols?tab=buffers&category=${encodeURIComponent(category)}`,
-    );
-  }
+  expect(buffersLink).not.toHaveAttribute('aria-current');
 
   const elisaSceneLink = scoped.getByRole('link', { name: 'ELISA' });
   expect(elisaSceneLink).toHaveAttribute('href', '/scenes/elisa');
   expect(elisaSceneLink.querySelector('svg')).toBeNull();
   expect(elisaSceneLink.querySelector('[style*="background-image"]')).toBeNull();
+
+  fireEvent.mouseEnter(protocolsLink);
+  expect(protocolsLink).toHaveAttribute('aria-current', 'true');
+  expect(scenesLink).not.toHaveAttribute('aria-current');
+  for (const group of PROTOCOL_DISCIPLINE_GROUPS) {
+    expect(scoped.getByRole('link', { name: group.label })).toHaveAttribute(
+      'href',
+      `/protocols?group=${encodeURIComponent(group.id)}`,
+    );
+  }
+
+  fireEvent.focus(buffersLink);
+  expect(buffersLink).toHaveAttribute('aria-current', 'true');
+  expect(protocolsLink).not.toHaveAttribute('aria-current');
+  for (const category of BUFFER_CATEGORY_ORDER) {
+    expect(scoped.getByRole('link', { name: category })).toHaveAttribute(
+      'href',
+      `/protocols?tab=buffers&category=${encodeURIComponent(category)}`,
+    );
+  }
+
+  const firstBufferLink = scoped.getByRole('link', { name: BUFFER_CATEGORY_ORDER[0] });
+  fireEvent.click(firstBufferLink);
+  expect(onActiveNavChange).toHaveBeenCalledWith(null);
+});
+
+it('renders academic-support as a viewport-centered dropdown with 120ms hover-intent tabs', () => {
+  vi.useFakeTimers();
+  render(<DesktopSiteNavigation activeNavId="academic-support" onActiveNavChange={vi.fn()} onQuickOrder={vi.fn()} />);
+
+  const tablist = screen.getByRole('tablist', { name: '学术支持' });
+  const academicMenu = tablist.closest('[data-header-popup]');
+  expect(academicMenu).not.toBeNull();
+  expect(academicMenu?.closest('[data-nav-dropdown]')).toHaveAttribute('data-nav-viewport-dropdown', 'true');
+  const scoped = within(academicMenu as HTMLElement);
+
+  const trendsTab = scoped.getByRole('tab', { name: '研究热点' });
+  const journalsTab = scoped.getByRole('tab', { name: '期刊论文' });
+  const articlesTab = scoped.getByRole('tab', { name: '服务号文章' });
+
+  expect(trendsTab).toHaveAttribute('aria-selected', 'true');
+
+  fireEvent.mouseEnter(journalsTab);
+  act(() => vi.advanceTimersByTime(119));
+  expect(trendsTab).toHaveAttribute('aria-selected', 'true');
+  act(() => vi.advanceTimersByTime(1));
+  expect(journalsTab).toHaveAttribute('aria-selected', 'true');
+
+  for (const journal of DISCOVERY_JOURNALS) {
+    expect(scoped.getByRole('link', { name: journal.name })).toHaveAttribute(
+      'href',
+      `/academic-support/journals?journal=${journal.id}`,
+    );
+  }
+
+  fireEvent.focus(articlesTab);
+  expect(articlesTab).toHaveAttribute('aria-selected', 'true');
+  expect(scoped.getByRole('link', { name: '前往服务号文章 →' })).toHaveAttribute(
+    'href',
+    '/academic-support/articles',
+  );
+});
+
+it('renders about as a compact non-viewport dropdown with flat links', () => {
+  render(<DesktopSiteNavigation activeNavId="about" onActiveNavChange={vi.fn()} onQuickOrder={vi.fn()} />);
+
+  const aboutMenu = screen.getByText('公司信息').closest('[data-header-popup]');
+  expect(aboutMenu).not.toBeNull();
+  expect(aboutMenu?.closest('[data-nav-dropdown]')).not.toHaveAttribute('data-nav-viewport-dropdown');
+
+  const scoped = within(aboutMenu as HTMLElement);
+  expect(scoped.getByRole('link', { name: '公司介绍' })).toHaveAttribute('href', '/about');
+  expect(scoped.getByRole('link', { name: '法律条款' })).toHaveAttribute('href', '/legal');
 });
