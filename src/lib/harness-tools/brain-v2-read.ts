@@ -8,18 +8,20 @@ import { orderItemView } from '@/lib/commerce-records';
 import { isAdminEmail } from '@/lib/auth-helpers';
 import { userSearch } from '@/lib/admin-user-query';
 import { creditLimitForAccount, evaluatePostDeliveryCredit, retentionProgress, spend24mByUser } from '@/lib/customer-credit';
-import { type FinanceWorkspace, type InvoiceTrigger, invoiceStatus } from '@/lib/finance-workspace';
+import { type FinanceWorkspace, type InvoiceTrigger, financeQueueAttention, invoiceStatus } from '@/lib/finance-workspace';
 import { hasEncryptedInvoiceFile } from '@/lib/invoice-storage';
 import { ORDER_APPROVAL_INCLUDE, merchantOrderApprovalPreview } from '@/lib/order-approval';
 import { jsonObject } from '@/lib/order-catalog-repricing';
 import { receivableOccupiesCredit } from '@/lib/order-finance-access';
 import { isFullyPaidByBluePointsOrder, requiresOrderInvoice } from '@/lib/order-invoice';
+import { alipayReconciliationCount } from '@/lib/payment-concurrency';
 import { resolveTaxInclusiveUnitCostCents } from '@/lib/points-tier-engine';
 import { pricingContentHash } from '@/lib/pricing-adjustment-approval';
 import { prisma } from '@/lib/prisma';
-import { previewPurchaseDraftRequirements, purchaseWorkspace } from '@/lib/purchase-orders';
+import { purchaseWorkspace, previewPurchaseDraftRequirements } from '@/lib/purchase-orders';
 import { loadPurchaseLines, loadPurchaseOrderSource } from '@/lib/purchase-source';
 import { positiveCents } from '@/lib/purchase-terms';
+import { effectiveInquiryStatus } from '@/lib/quote-expiry';
 import { recordedSupplierOffers, supplierQuoteReviewView } from '@/lib/supplier-quote-review';
 import { getFinanceSnapshotForBrainV2, readMonitorFinanceSummary } from './business-finance';
 import { previewMerchantApprovalForHarness } from './business-order-pricing';
@@ -28,6 +30,7 @@ import { brainV2OrderShippingVersion } from './brain-v2-wave3-helpers';
 import { previewInquiryQuoteForHarness } from './inquiry-tools-service';
 import { brainV2BrandId, brainV2Id, brainV2PageNumber, brainV2Pagination, brainV2QueryText, BrainV2Error } from './brain-v2-route';
 import { brainV2Privacy } from './brain-v2-redaction';
+import { computeInquiryWorkbenchProjection, computeOrderWorkbenchProjection } from './brain-v2-v4-contract';
 
 const CUSTOMER_INVOICE_TRIGGER_WAITING_REASONS: Record<InvoiceTrigger, string> = {
   delivered: '等待客户签收后开票（物流签收后自动放行）',
@@ -881,7 +884,7 @@ export function readBrainV2Inquiry(id: string, page: Page) {
   return prisma.$transaction(async tx => {
     const { preview, expectedVersion } = await brainV2InquiryPreview(tx, id);
     const now = new Date();
-    const [inquiry, lines, quotes, quoteLines, feedback, supplierReview, writtenOffers] = await Promise.all([
+    const [inquiry, lines, quotes, quoteLines, feedback, supplierReview, writtenOffers, convertedOrder, pendingFeedbackCount, pendingPriceNegotiationCount, latestQuote] = await Promise.all([
       tx.inquiry.findUniqueOrThrow({ where: { id }, include: { user: { select: customerSelect }, organization: { select: organizationSelect } } }),
       tx.inquiryItem.findMany({ ...take(page), where: { inquiryId: id }, orderBy: { position: 'asc' } }),
       tx.quote.findMany({ ...take(page), where: { inquiryId: id }, orderBy: { version: 'desc' } }),
@@ -889,6 +892,10 @@ export function readBrainV2Inquiry(id: string, page: Page) {
       tx.inquiryFeedback.findMany({ ...take(page), where: { inquiryId: id }, orderBy: [...recent] }),
       supplierQuoteReviewView(tx, id),
       recordedSupplierOffers(tx, id, now),
+      tx.order.findFirst({ where: { inquiryId: id }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], select: { id: true } }),
+      tx.inquiryFeedback.count({ where: { inquiryId: id, handlingStatus: 'pending' } }),
+      tx.inquiryFeedback.count({ where: { inquiryId: id, handlingStatus: 'pending', feedbackType: 'price_negotiation' } }),
+      tx.quote.findFirst({ where: { inquiryId: id }, orderBy: { version: 'desc' }, select: { status: true, validUntil: true } }),
     ]);
     const catalogCosts = await loadCatalogUnitCostMap(
       tx,
@@ -903,6 +910,24 @@ export function readBrainV2Inquiry(id: string, page: Page) {
     );
     const pricing = new Map(preview.data.lines.map(line => [line.inquiryItemId, line]));
     const pricingBasis = new Map(preview.pricingEvidence?.map(line => [line.inquiryItemId, line.snapshot]));
+    const inquiryAvailableActions = [
+      { action: 'inquiry.publish_quote', enabled: preview.data.readyToDraft && !preview.data.lineReview.warnings.length, expectedVersion },
+      { action: 'inquiry.record_supplier_quote', enabled: !inquiry.archivedAt && inquiry.status !== 'declined' && supplierReview.some(entry => !entry.error), expectedVersion },
+    ];
+    const effectiveStatus = effectiveInquiryStatus(inquiry.status, latestQuote, now);
+    const workbenchProjection = computeInquiryWorkbenchProjection({
+      inquiryId: id,
+      status: effectiveStatus,
+      archivedAt: inquiry.archivedAt,
+      userId: inquiry.userId,
+      convertedOrderId: convertedOrder?.id ?? null,
+      pendingFeedbackCount,
+      hasPendingPriceNegotiation: pendingPriceNegotiationCount > 0,
+      unresolvedLineCount: preview.data.missingInfo.length,
+      hasUnresolvedPricing: inquiry.hasUnresolvedPricing,
+      pricedSubtotalYuan: preview.data.pricedSubtotal,
+      availableActions: inquiryAvailableActions,
+    });
     return {
       ...brainV2Privacy('business_sensitive', 'customer_contact', 'customer_institution', 'commercial_pricing', 'inquiry_feedback', 'supplier_quote'),
       inquiry, expectedVersion,
@@ -917,10 +942,8 @@ export function readBrainV2Inquiry(id: string, page: Page) {
       pricing: { subtotal: preview.data.pricedSubtotal, missingReasons: resultPage(preview.data.missingInfo, page, false),
         lineReview: { errors: resultPage(preview.data.lineReview.errors, page, false), warnings: resultPage(preview.data.lineReview.warnings, page, false) },
         catalogRepricingDraft: preview.data.catalogRepricingDraft },
-      availableActions: [
-        { action: 'inquiry.publish_quote', enabled: preview.data.readyToDraft && !preview.data.lineReview.warnings.length, expectedVersion },
-        { action: 'inquiry.record_supplier_quote', enabled: !inquiry.archivedAt && inquiry.status !== 'declined' && supplierReview.some(entry => !entry.error), expectedVersion },
-      ],
+      workbenchProjection,
+      availableActions: inquiryAvailableActions,
     };
   }, { timeout: 15_000 });
 }
@@ -1164,7 +1187,7 @@ export function readBrainV2Order(id: string, page: Page) {
     await brainV2OrderBounds(tx, id);
     let financeExpectedVersion = '';
     const [purchase, acceptance, credit, payments, creditEntries, adjustments, statusHistory, shipments, allShipmentIdRows, parcels, parcelLines, receipts,
-      allReceipts, allInboundLines, allParcelIds, orderTrackings, fulfillmentWarehouseVersion, afterSales, saleEvents, finance, financeSnapshot, financialEvents, cashPostings, invoicePlans, invoiceAllocations] = await Promise.all([
+      allReceipts, allInboundLines, allParcelIds, orderTrackings, fulfillmentWarehouseVersion, afterSales, openAfterSaleCount, saleEvents, finance, financeSnapshot, financialEvents, cashPostings, invoicePlans, invoiceAllocations] = await Promise.all([
       brainV2PurchaseContext(tx, id),
       brainV2OrderAcceptance(tx, id),
       evaluatePostDeliveryCredit(tx, { userId: order.customerId, email: order.email, total: order.total, paymentMethod: order.paymentMethod }),
@@ -1207,6 +1230,9 @@ export function readBrainV2Order(id: string, page: Page) {
       brainV2FulfillmentWarehouseVersion(tx, id),
       tx.afterSaleCase.findMany({ ...take(page), where: { orderId: id }, orderBy: [...recent],
         include: { events: { orderBy: [{ createdAt: 'asc' }, { id: 'asc' }], select: { id: true } } } }),
+      tx.afterSaleCase.count({
+        where: { orderId: id, NOT: { customerState: 'closed', supplierState: { in: ['resolved', 'no_claim'] } } },
+      }),
       tx.afterSaleEvent.findMany({ ...take(page), where: { case: { orderId: id } }, orderBy: [...recent] }),
       readMonitorFinanceSummary(tx, id, new Date(), version => { financeExpectedVersion = version; }),
       getFinanceSnapshotForBrainV2(tx, id),
@@ -1418,6 +1444,214 @@ export function readBrainV2Order(id: string, page: Page) {
       .map(p => p.id);
     const allShipmentIds = allShipmentIdRows.map(s => s.id);
     const shippingExpectedVersion = brainV2OrderShippingVersion(order, dispatchedCustomerParcelIds, allShipmentIds);
+    const orderInvoiceRequired = requiresOrderInvoice({
+      paymentMethod: order.paymentMethod,
+      fullyPaidByBluePoints: isFullyPaidByBluePointsOrder({
+        cashWalletCentsUsed: order.cashWalletCentsUsed,
+        totalYuan: order.total,
+      }),
+    });
+    const orderAvailableActions = [
+      { action: 'order.accept', enabled: acceptance.allowed, blockers: acceptance.blockers, expectedVersion: acceptance.expectedVersion },
+      { action: 'purchase.create_order', enabled: hasCreatablePurchaseLine },
+      { action: 'purchase.set_delivery_route', enabled: !order.archivedAt && ['confirmed', 'partially_shipped'].includes(order.status)
+        && purchase.lines.some(line => !line.requirement?.purchaseOrderId
+          || purchase.workspace.orders.some(po => po.id === line.requirement?.purchaseOrderId && po.status === 'draft')),
+      expectedVersion: purchase.expectedVersion },
+      { action: 'purchase.approve', riskTier: 3, enabled: !order.archivedAt && ['confirmed', 'partially_shipped'].includes(order.status)
+        && (purchase.workspace.orders.some(po => po.status === 'draft' && !po.orderedBefore && po.paidCents === 0)
+          || hasCreatablePurchaseLine
+          || hasTier3CreatablePurchaseLine),
+      expectedVersion: purchase.expectedVersion },
+      { action: 'purchase.confirm_and_pay', riskTier: 3, enabled: !order.archivedAt && ['confirmed', 'partially_shipped'].includes(order.status)
+        && (purchase.workspace.orders.some(po => po.status === 'draft' && !po.orderedBefore && po.paidCents === 0)
+          || hasCreatablePurchaseLine
+          || hasTier3CreatablePurchaseLine),
+      expectedVersion: purchase.expectedVersion },
+      { action: 'purchase.record_payment', riskTier: 3, enabled: !order.archivedAt && !['cancelled', 'closed'].includes(order.status)
+        && purchase.workspace.orders.some(po => ['approved', 'ordered'].includes(po.status) && (po.dueCents ?? 0) > 0),
+      expectedVersion: purchase.expectedVersion },
+      { action: 'purchase.record_offline_or_manual', enabled: purchase.workspace.eligibility.eligible && !order.archivedAt
+        && ['confirmed', 'partially_shipped'].includes(order.status), expectedVersion: purchase.expectedVersion },
+      {
+        action: 'purchase.register_order',
+        enabled: !order.archivedAt && ['confirmed', 'partially_shipped'].includes(order.status)
+          && purchase.workspace.orders.some(po => po.status === 'approved' && !po.orderedBefore
+            && po.commitmentState === 'ordinary' && !po.paymentExceptions.some(ex => !ex.postingId)),
+        expectedVersion: purchase.expectedVersion,
+      },
+      {
+        action: 'fulfillment.record_dispatch',
+        enabled: !order.archivedAt && ['confirmed', 'partially_shipped'].includes(order.status)
+          && purchase.workspace.orders.some(po => Boolean(po.orderReceipt?.occurredAt) && po.commitmentState !== 'supplier_cancelled'
+            && po.remaining.some(line => line.quantity > 0)),
+        expectedVersion: pricingContentHash({
+          subject: 'fulfillment_dispatch',
+          orderStatus: order.status,
+          purchaseVersions: purchase.workspace.orders.map(po => [po.id, po.version]),
+          parcelIds: allParcelIds.map(parcel => parcel.id),
+        }),
+      },
+      {
+        action: 'fulfillment.confirm_inbound_receipt',
+        enabled: canInboundReceipt,
+        expectedVersion: fulfillmentWarehouseVersion,
+      },
+      {
+        action: 'fulfillment.dispatch_from_warehouse',
+        enabled: canWarehouseDispatch,
+        expectedVersion: fulfillmentWarehouseVersion,
+      },
+      {
+        action: 'fulfillment.update_parcel_tracking',
+        enabled: canUpdateParcelTracking,
+        expectedVersion: fulfillmentWarehouseVersion,
+      },
+      {
+        action: 'fulfillment.sync_tracking',
+        enabled: canSyncTracking,
+        expectedVersion: fulfillmentWarehouseVersion,
+      },
+      {
+        action: 'finance.record_cash_posting',
+        riskTier: 3,
+        enabled: !order.archivedAt && !['cancelled', 'closed'].includes(order.status)
+          && (financeView.postingOutstandingCents ?? 0) > 0 && !financeView.authorityConflict && !financeView.nativePaymentId,
+        expectedVersion: financeExpectedVersion,
+      },
+      {
+        action: 'finance.record_supplier_invoice',
+        enabled: !order.archivedAt && financeView.purchases.some(po => (po.pendingInvoiceCents ?? 0) > 0),
+        expectedVersion: financeExpectedVersion,
+      },
+      {
+        action: 'finance.set_customer_invoice_condition',
+        enabled: canSetCustomerInvoiceCondition,
+        expectedVersion: financeExpectedVersion,
+      },
+      {
+        action: 'finance.record_customer_invoice',
+        riskTier: 3,
+        enabled: !order.archivedAt && !['cancelled', 'closed'].includes(order.status)
+          && customerRemainingInvoiceableCents > 0,
+        expectedVersion: financeExpectedVersion,
+      },
+      {
+        action: 'order.adjust_amount',
+        riskTier: 3,
+        enabled: !order.archivedAt && order.status === 'pending',
+        expectedVersion: acceptance.expectedVersion,
+      },
+      {
+        action: 'order.update_invoice_profile',
+        enabled: !order.archivedAt
+          && !['completed', 'cancelled', 'closed'].includes(order.status)
+          && orderInvoiceRequired,
+        expectedVersion: invoiceExpectedVersion,
+      },
+      {
+        action: 'order.update_shipping_info',
+        enabled: !order.archivedAt
+          && !['partially_shipped', 'shipped', 'completed', 'cancelled', 'closed'].includes(order.status)
+          && dispatchedCustomerParcelIds.length === 0
+          && allShipmentIds.length === 0,
+        expectedVersion: shippingExpectedVersion,
+      },
+      {
+        action: 'order.archive_settled',
+        enabled: !order.archivedAt
+          && ['completed', 'cancelled', 'closed'].includes(order.status)
+          && !receivableOccupiesCredit(order.receivable?.status),
+        expectedVersion: acceptance.expectedVersion,
+      },
+      {
+        action: 'after_sale.create_case',
+        enabled: !order.archivedAt && purchase.lines.length > 0,
+        expectedVersion: acceptance.expectedVersion,
+      },
+    ];
+    const [
+      activeReservationCount,
+      alipayReconciliationPendingCount,
+      financeAttentionMap,
+      allCustomerInvoiceAllocations,
+    ] = await Promise.all([
+      tx.inventoryReservation.count({ where: { orderId: id, status: 'active' } }),
+      tx.paymentAttempt.count({ where: { orderId: id, ...alipayReconciliationCount.select.paymentAttempts.where } }),
+      financeQueueAttention(tx, new Date(), [id]),
+      tx.financeInvoiceAllocation.findMany({
+        where: { plan: { orderId: id, side: 'customer' } },
+        select: {
+          invoice: {
+            select: {
+              id: true,
+              sha256: true,
+              events: { orderBy: [{ createdAt: 'asc' }, { id: 'asc' }], select: { action: true, detail: true } },
+            },
+          },
+        },
+      }),
+    ]);
+    const allCustomerInvoiceIds = [...new Set([
+      ...customerInvoiceIds,
+      ...allCustomerInvoiceAllocations.map(a => a.invoice.id),
+    ])];
+    const allUploadedCustomerLogs = allCustomerInvoiceIds.length > customerInvoiceIds.length
+      ? await tx.auditLog.findMany({
+          where: {
+            action: 'harness.brain.v2.invoice_uploaded',
+            targetType: 'FinanceInvoice',
+            targetId: { in: allCustomerInvoiceIds },
+          },
+          select: { targetId: true },
+        })
+      : uploadedInvoiceLogs;
+    const allUploadedCustomerInvoiceIds = new Set(allUploadedCustomerLogs.map(r => r.targetId));
+    const invoicePortalMounted = allCustomerInvoiceAllocations.some(a =>
+      invoiceStatus(a.invoice.events) === 'recorded'
+      && allUploadedCustomerInvoiceIds.has(a.invoice.id)
+      && hasEncryptedInvoiceFile(a.invoice.sha256).exists,
+    );
+    const shortageLineCount = purchase.lines.filter(line => line.shortageQuantity > 0 && !line.requirement?.purchaseOrderId).length;
+    const openPurchaseOrderCount = purchase.workspace.orders.filter(po => ['draft', 'approved', 'on_hold'].includes(po.status)).length;
+    const eligibleForFulfillment = ['confirmed', 'partially_shipped'].includes(order.status);
+    const orderedPurchaseOrderCount = eligibleForFulfillment
+      ? purchase.workspace.orders.filter(po => po.status === 'ordered').length
+      : 0;
+    const openFulfillmentCount = allParcelIds.filter(p => ['dispatched', 'in_transit', 'partially_received', 'exception'].includes(p.status)).length
+      + orderedPurchaseOrderCount
+      + (eligibleForFulfillment ? activeReservationCount : 0)
+      + (canInboundReceipt ? 1 : 0)
+      + (canWarehouseDispatch ? 1 : 0);
+    const openSupplierInvoiceCount = financeView.purchases.filter(po => (po.pendingInvoiceCents ?? 0) > 0).length;
+    const hasOpenFinanceWork = financeAttentionMap.has(id)
+      || order.receivable?.status === 'open'
+      || order.receivable?.status === 'overdue'
+      || alipayReconciliationPendingCount > 0;
+    const workbenchProjection = computeOrderWorkbenchProjection({
+      orderId: id,
+      status: order.status,
+      archivedAt: order.archivedAt,
+      customerId: order.customerId,
+      isPostDelivery: isPostDeliveryPaymentMethod(order.paymentMethod),
+      totalYuan: order.total,
+      subtotalYuan: order.subtotal,
+      principalCents: financeView.principalCents,
+      cashPostedCents: financeView.settlementCents,
+      postingOutstandingCents: financeView.postingOutstandingCents ?? financeView.receivable?.outstandingCents ?? null,
+      customerInvoicedCents,
+      customerRemainingInvoiceableCents,
+      invoiceRequired: orderInvoiceRequired,
+      invoiceConditionSatisfied: customerInvoiceCondition.satisfied,
+      invoicePortalMounted,
+      shortageLineCount,
+      openPurchaseOrderCount,
+      openFulfillmentCount,
+      openSupplierInvoiceCount,
+      openAfterSaleCount,
+      hasOpenFinanceWork,
+      availableActions: orderAvailableActions,
+    });
     return {
       ...brainV2Privacy('business_sensitive', 'customer_contact', 'customer_institution', 'commercial_pricing', 'inventory',
         'order_payment', 'procurement', 'supplier_contact', 'supplier_quote', 'fulfillment', 'finance', 'after_sales'),
@@ -1465,131 +1699,8 @@ export function readBrainV2Order(id: string, page: Page) {
         invoiceAllocations: resultPage(serializedAllocations, page),
       },
       afterSales: { cases: resultPage(afterSaleCaseRows, page), events: resultPage(saleEvents, page) },
-      availableActions: [
-        { action: 'order.accept', enabled: acceptance.allowed, blockers: acceptance.blockers, expectedVersion: acceptance.expectedVersion },
-        { action: 'purchase.create_order', enabled: hasCreatablePurchaseLine },
-        { action: 'purchase.set_delivery_route', enabled: !order.archivedAt && ['confirmed', 'partially_shipped'].includes(order.status)
-          && purchase.lines.some(line => !line.requirement?.purchaseOrderId
-            || purchase.workspace.orders.some(po => po.id === line.requirement?.purchaseOrderId && po.status === 'draft')),
-        expectedVersion: purchase.expectedVersion },
-        { action: 'purchase.approve', riskTier: 3, enabled: !order.archivedAt && ['confirmed', 'partially_shipped'].includes(order.status)
-          && (purchase.workspace.orders.some(po => po.status === 'draft' && !po.orderedBefore && po.paidCents === 0)
-            || hasCreatablePurchaseLine
-            || hasTier3CreatablePurchaseLine),
-        expectedVersion: purchase.expectedVersion },
-        { action: 'purchase.confirm_and_pay', riskTier: 3, enabled: !order.archivedAt && ['confirmed', 'partially_shipped'].includes(order.status)
-          && (purchase.workspace.orders.some(po => po.status === 'draft' && !po.orderedBefore && po.paidCents === 0)
-            || hasCreatablePurchaseLine
-            || hasTier3CreatablePurchaseLine),
-        expectedVersion: purchase.expectedVersion },
-        { action: 'purchase.record_payment', riskTier: 3, enabled: !order.archivedAt && !['cancelled', 'closed'].includes(order.status)
-          && purchase.workspace.orders.some(po => ['approved', 'ordered'].includes(po.status) && (po.dueCents ?? 0) > 0),
-        expectedVersion: purchase.expectedVersion },
-        { action: 'purchase.record_offline_or_manual', enabled: purchase.workspace.eligibility.eligible && !order.archivedAt
-          && ['confirmed', 'partially_shipped'].includes(order.status), expectedVersion: purchase.expectedVersion },
-        {
-          action: 'purchase.register_order',
-          enabled: !order.archivedAt && ['confirmed', 'partially_shipped'].includes(order.status)
-            && purchase.workspace.orders.some(po => po.status === 'approved' && !po.orderedBefore
-              && po.commitmentState === 'ordinary' && !po.paymentExceptions.some(ex => !ex.postingId)),
-          expectedVersion: purchase.expectedVersion,
-        },
-        {
-          action: 'fulfillment.record_dispatch',
-          enabled: !order.archivedAt && ['confirmed', 'partially_shipped'].includes(order.status)
-            && purchase.workspace.orders.some(po => Boolean(po.orderReceipt?.occurredAt) && po.commitmentState !== 'supplier_cancelled'
-              && po.remaining.some(line => line.quantity > 0)),
-          expectedVersion: pricingContentHash({
-            subject: 'fulfillment_dispatch',
-            orderStatus: order.status,
-            purchaseVersions: purchase.workspace.orders.map(po => [po.id, po.version]),
-            parcelIds: allParcelIds.map(parcel => parcel.id),
-          }),
-        },
-        {
-          action: 'fulfillment.confirm_inbound_receipt',
-          enabled: canInboundReceipt,
-          expectedVersion: fulfillmentWarehouseVersion,
-        },
-        {
-          action: 'fulfillment.dispatch_from_warehouse',
-          enabled: canWarehouseDispatch,
-          expectedVersion: fulfillmentWarehouseVersion,
-        },
-        {
-          action: 'fulfillment.update_parcel_tracking',
-          enabled: canUpdateParcelTracking,
-          expectedVersion: fulfillmentWarehouseVersion,
-        },
-        {
-          action: 'fulfillment.sync_tracking',
-          enabled: canSyncTracking,
-          expectedVersion: fulfillmentWarehouseVersion,
-        },
-        {
-          action: 'finance.record_cash_posting',
-          riskTier: 3,
-          enabled: !order.archivedAt && !['cancelled', 'closed'].includes(order.status)
-            && (financeView.postingOutstandingCents ?? 0) > 0 && !financeView.authorityConflict && !financeView.nativePaymentId,
-          expectedVersion: financeExpectedVersion,
-        },
-        {
-          action: 'finance.record_supplier_invoice',
-          enabled: !order.archivedAt && financeView.purchases.some(po => (po.pendingInvoiceCents ?? 0) > 0),
-          expectedVersion: financeExpectedVersion,
-        },
-        {
-          action: 'finance.set_customer_invoice_condition',
-          enabled: canSetCustomerInvoiceCondition,
-          expectedVersion: financeExpectedVersion,
-        },
-        {
-          action: 'finance.record_customer_invoice',
-          riskTier: 3,
-          enabled: !order.archivedAt && !['cancelled', 'closed'].includes(order.status)
-            && customerRemainingInvoiceableCents > 0,
-          expectedVersion: financeExpectedVersion,
-        },
-        {
-          action: 'order.adjust_amount',
-          riskTier: 3,
-          enabled: !order.archivedAt && order.status === 'pending',
-          expectedVersion: acceptance.expectedVersion,
-        },
-        {
-          action: 'order.update_invoice_profile',
-          enabled: !order.archivedAt
-            && !['completed', 'cancelled', 'closed'].includes(order.status)
-            && requiresOrderInvoice({
-              paymentMethod: order.paymentMethod,
-              fullyPaidByBluePoints: isFullyPaidByBluePointsOrder({
-                cashWalletCentsUsed: order.cashWalletCentsUsed,
-                totalYuan: order.total,
-              }),
-            }),
-          expectedVersion: invoiceExpectedVersion,
-        },
-        {
-          action: 'order.update_shipping_info',
-          enabled: !order.archivedAt
-            && !['partially_shipped', 'shipped', 'completed', 'cancelled', 'closed'].includes(order.status)
-            && dispatchedCustomerParcelIds.length === 0
-            && allShipmentIds.length === 0,
-          expectedVersion: shippingExpectedVersion,
-        },
-        {
-          action: 'order.archive_settled',
-          enabled: !order.archivedAt
-            && ['completed', 'cancelled', 'closed'].includes(order.status)
-            && !receivableOccupiesCredit(order.receivable?.status),
-          expectedVersion: acceptance.expectedVersion,
-        },
-        {
-          action: 'after_sale.create_case',
-          enabled: !order.archivedAt && purchase.lines.length > 0,
-          expectedVersion: acceptance.expectedVersion,
-        },
-      ],
+      workbenchProjection,
+      availableActions: orderAvailableActions,
     };
   }, { timeout: 15_000 });
 }
