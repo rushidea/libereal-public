@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import MobileSiteMenu from '@/components/mobile/MobileSiteMenu';
@@ -57,16 +57,32 @@ describe('MobileSiteMenu', () => {
     expect(screen.getByRole('link', { name: '前往标准实验方法' })).toHaveAttribute('href', '/protocols');
     fireEvent.click(screen.getByRole('button', { name: '标准实验方法' }));
     for (const group of PROTOCOL_DISCIPLINE_GROUPS) {
-      expect(screen.getByRole('link', { name: group.label })).toHaveAttribute(
+      expect(screen.getByRole('button', { name: group.label })).toBeInTheDocument();
+      expect(screen.getByRole('link', { name: `前往${group.label}` })).toHaveAttribute(
         'href',
         `/protocols?group=${encodeURIComponent(group.id)}`,
       );
     }
 
+    const firstGroup = PROTOCOL_DISCIPLINE_GROUPS[0];
+    fireEvent.click(screen.getByRole('button', { name: firstGroup.label }));
+    const protocolSubmenu = document.getElementById(`mobile-submenu-protocol-group-${firstGroup.id}`);
+    expect(protocolSubmenu).not.toBeNull();
+    const protocolScoped = within(protocolSubmenu as HTMLElement);
+    for (const category of firstGroup.categories) {
+      expect(protocolScoped.getByRole('link', { name: category })).toHaveAttribute(
+        'href',
+        `/protocols?group=${encodeURIComponent(firstGroup.id)}&category=${encodeURIComponent(category)}`,
+      );
+    }
+
     expect(screen.getByRole('link', { name: '前往缓冲液配制' })).toHaveAttribute('href', '/protocols?tab=buffers');
     fireEvent.click(screen.getByRole('button', { name: '缓冲液配制' }));
+    const bufferSubmenu = document.getElementById('mobile-submenu-buffers');
+    expect(bufferSubmenu).not.toBeNull();
+    const bufferScoped = within(bufferSubmenu as HTMLElement);
     for (const category of BUFFER_CATEGORY_ORDER) {
-      expect(screen.getByRole('link', { name: category })).toHaveAttribute(
+      expect(bufferScoped.getByRole('link', { name: category })).toHaveAttribute(
         'href',
         `/protocols?tab=buffers&category=${encodeURIComponent(category)}`,
       );
