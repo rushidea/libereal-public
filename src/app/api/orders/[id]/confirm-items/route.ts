@@ -770,7 +770,14 @@ export async function POST(
       if (e instanceof AmbiguousCheckoutCustomerError) return e.response();
       if (e instanceof DeactivatedCustomerError) return e.response();
       if (e instanceof CustomerUnavailableProductError) {
-        return NextResponse.json({ error: `${e.customerMessage}，无法确认报价。`, catalogNumber: e.catalogNumber }, { status: 400 });
+        return NextResponse.json(
+          {
+            error: e.isHazardous ? e.customerMessage : `${e.customerMessage}，无法确认报价。`,
+            catalogNumber: e.catalogNumber,
+            ...(e.isHazardous ? { code: 'HAZARDOUS_PRODUCT_UNAVAILABLE' } : {}),
+          },
+          { status: 400 },
+        );
       }
       if (isVariantStockInsufficientError(e)) {
         return NextResponse.json({ error: VARIANT_STOCK_INSUFFICIENT_MESSAGE, code: VARIANT_STOCK_INSUFFICIENT }, { status: 400 });

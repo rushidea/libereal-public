@@ -7,7 +7,7 @@ import Image from 'next/image';
 import { useRouter } from 'next/navigation';
 import {
   Package, ShoppingCart, Check,
-  Tag, AlertTriangle, ZoomIn, X, ChevronLeft, ChevronRight,
+  Tag, AlertTriangle, ZoomIn, X, ChevronLeft, ChevronRight, MessageCircle,
 } from 'lucide-react';
 
 import SiteFooter from '@/components/SiteFooter';
@@ -40,6 +40,7 @@ import {
 } from '@/lib/product-detail-content';
 import { getVariantOptionCopy, isSameNormalizedSpec, mergeProductPackageOptions, sortProductVariants } from '@/lib/product-variants';
 import { acquireSupportWidgetSuppression } from '@/lib/suppress-support-widget';
+import { HAZARDOUS_UNORDERABLE_MESSAGE, openSupportConsultation } from '@/lib/open-support-chat';
 import { getCartPromotionQualificationViews } from '@/lib/cart-promotions/detect';
 import { isEligibleMainProduct } from '@/lib/cart-promotions/matching';
 import { PROMOTION_RULES } from '@/lib/cart-promotions/rules';
@@ -348,12 +349,13 @@ export default function ProductDetailClient({
     selectedVariant.displayPrice ??
     { salePrice: 0, showGuestDiscount: false, isPromo: false, hasPrice: false };
   const selectedPrice = selectedDisplay.salePrice;
-  const requiresInquiry = (selectedVariant.pricingMode ?? product.pricingMode) === 'inquiry';
-  const selectedHasPrice = !requiresInquiry && selectedDisplay.hasPrice;
-  const selectedPointsBadge = selectedVariant.pointsBadge ?? product.pointsBadge ?? null;
+  const requiresInquiry = !selectedVariant.hazardous && (selectedVariant.pricingMode ?? product.pricingMode) === 'inquiry';
+  const selectedHasPrice = !selectedVariant.hazardous && !requiresInquiry && selectedDisplay.hasPrice;
+  const selectedPointsBadge = selectedVariant.hazardous ? null : (selectedVariant.pointsBadge ?? product.pointsBadge ?? null);
   const inventory = getProductFulfillmentPresentation(selectedVariant);
 
   const selectedPromotionViews = useMemo(() => {
+    if (selectedVariant.hazardous) return [];
     const rules = PROMOTION_RULES.filter((rule): rule is AddonRuleConfig =>
       rule.type === 'addon'
       && getRuleLifecycle(rule) === 'active'
@@ -365,7 +367,7 @@ export default function ProductDetailClient({
       view: cartViews.find((view) => view.ruleId === rule.id),
     }));
   }, [items, selectedVariant]);
-  const showPromoBadge = selectedDisplay.isPromo || selectedPromotionViews.length > 0;
+  const showPromoBadge = !selectedVariant.hazardous && (selectedDisplay.isPromo || selectedPromotionViews.length > 0);
 
   const formatPrice = (price: number) =>
     new Intl.NumberFormat('zh-CN', { style: 'currency', currency: 'CNY' }).format(price);
@@ -417,12 +419,16 @@ export default function ProductDetailClient({
   };
 
   useEffect(() => {
-    if (!hasVariants) return;
+    if (!hasVariants || selectedVariant.hazardous) return;
     // 客服气泡会挡住手机端加购区；有页内规格选择时临时隐藏。
     return acquireSupportWidgetSuppression();
-  }, [hasVariants]);
+  }, [hasVariants, selectedVariant.hazardous]);
 
   const handleToggleCart = () => {
+    if (selectedVariant.hazardous) {
+      openSupportConsultation(() => router.push('/support'));
+      return;
+    }
     const cartProduct = selectedVariant.variantId ? { ...selectedVariant, id: product.id } : selectedVariant;
     if (requiresInquiry) {
       addQuickOrderItem({
@@ -569,7 +575,7 @@ export default function ProductDetailClient({
                     {product.hazardous && (
                       <span className={uiSurfaces.badgeError}>
                         <AlertTriangle aria-hidden="true" className="size-3" />
-                        危险化学品 · 暂不可订购
+                        危险化学品 · 不可订购
                       </span>
                     )}
                     {showPromoBadge && <span className={uiSurfaces.badgeInfo}>促销中</span>}
@@ -635,7 +641,7 @@ export default function ProductDetailClient({
                     {product.hazardous && (
                       <span className={uiSurfaces.badgeError}>
                         <AlertTriangle aria-hidden="true" className="size-3" />
-                        危险化学品 · 暂不可订购
+                        危险化学品 · 不可订购
                       </span>
                     )}
                     {showPromoBadge && <span className={uiSurfaces.badgeInfo}>促销中</span>}
@@ -701,7 +707,7 @@ export default function ProductDetailClient({
                   {product.hazardous && (
                     <span className={uiSurfaces.badgeError}>
                       <AlertTriangle aria-hidden="true" className="size-3" />
-                      危险化学品 · 暂不可订购
+                      危险化学品 · 不可订购
                     </span>
                   )}
                   {showPromoBadge && <span className={uiSurfaces.badgeInfo}>促销中</span>}
@@ -777,6 +783,7 @@ export default function ProductDetailClient({
                               ) : null}
                               <span className="mt-1 whitespace-nowrap text-[13px] tabular-nums">
                                 {(() => {
+                                  if (v.hazardous || product.hazardous) return '无法订购';
                                   // 非正式会员若该规格有目录价则显示目录价；无目录价显示"登录查看"
                                   if ((v.pricingMode ?? product.pricingMode) === 'inquiry') return '需询价';
                                   const display = v.displayPrice;
@@ -796,7 +803,9 @@ export default function ProductDetailClient({
                   <PriceTraceSurface itemKey={`pdp-card:${selectedVariant.catalogNumber || product.id}`} guardTamper />
                   <div className="relative z-10">
                     <div className="mb-1 flex flex-wrap items-baseline gap-x-2">
-                      {!selectedHasPrice ? (
+                      {selectedVariant.hazardous ? (
+                        <span className="text-2xl font-medium text-[var(--brand-color-error-text)]">无法订购</span>
+                      ) : !selectedHasPrice ? (
                         <span className="text-2xl font-medium text-[var(--brand-color-warning-text)]">{requiresInquiry ? '需询价' : '待报价'}</span>
                       ) : (
                         <>
@@ -874,7 +883,7 @@ export default function ProductDetailClient({
                   </section>
                 )}
 
-                {selectedDisplay.isPromo && selectedPromotionViews.length === 0 && (
+                {!selectedVariant.hazardous && selectedDisplay.isPromo && selectedPromotionViews.length === 0 && (
                   <section
                     aria-label="当前活动"
                     className="mb-4 rounded-brand border border-[var(--brand-color-primary-border)] bg-[var(--brand-color-primary-bg)] p-3.5"
@@ -929,38 +938,59 @@ export default function ProductDetailClient({
                   </section>
                 )}
 
-                {/* Add to cart */}
-                <button
-                  onClick={handleToggleCart}
-                  disabled={Boolean(discontinuedNotice?.isDiscontinued || selectedVariant.hazardous || (!requiresInquiry && !selectedVariant.inStock))}
-                  className={`flex min-h-11 w-full items-center justify-center gap-2 rounded-brand px-3 py-2.5 text-[13px] font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-60 ${uiSurfaces.focusRing} ${
-                    inCart && !requiresInquiry && !discontinuedNotice?.isDiscontinued
-                      ? 'border border-[var(--brand-color-success-border)] bg-[var(--brand-color-success-bg)] text-[var(--brand-color-success-text)]'
-                      : discontinuedNotice?.isDiscontinued
-                        ? 'border border-[var(--brand-color-border-secondary)] bg-[var(--brand-color-bg-subtle)] text-[var(--brand-color-text-secondary)]'
-                        : 'bg-[var(--brand-color-primary)] text-[var(--brand-color-primary-text)] enabled:hover:bg-[var(--brand-color-primary-hover)]'
-                  }`}
-                >
-                  {discontinuedNotice?.isDiscontinued ? (
-                    <><Package className="w-5 h-5" /> 该商品已下架</>
-                  ) : selectedVariant.hazardous ? (
-                    <><AlertTriangle className="w-5 h-5" /> 危险化学品暂不可订购</>
-                  ) : requiresInquiry ? (
-                    <><Package className="w-5 h-5" /> 提交询价</>
-                  ) : inCart ? (
-                    <><Check className="w-5 h-5" /> {selectedHasPrice ? '已加入购物车' : '已加入询价清单'}</>
-                  ) : (
-                    <><ShoppingCart className="w-5 h-5" /> {!selectedHasPrice ? '加入询价清单' : selectedVariant.inStock ? '加入购物车' : '缺货'}</>
-                  )}
-                </button>
+                {!discontinuedNotice?.isDiscontinued && selectedVariant.hazardous ? (
+                  <div className="space-y-2.5">
+                    <div
+                      role="alert"
+                      data-testid="product-hazardous-notice"
+                      className="flex items-start gap-2 rounded-brand border border-[var(--brand-color-error-border)] bg-[var(--brand-color-error-bg)] px-3.5 py-2.5 text-[13px] font-medium text-[var(--brand-color-error-text)]"
+                    >
+                      <AlertTriangle aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0" />
+                      <span>{HAZARDOUS_UNORDERABLE_MESSAGE}</span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={handleToggleCart}
+                      aria-label={HAZARDOUS_UNORDERABLE_MESSAGE}
+                      className={`flex min-h-11 w-full items-center justify-center gap-2 rounded-brand bg-[var(--brand-color-primary)] px-3 py-2.5 text-[13px] font-medium text-[var(--brand-color-primary-text)] transition-colors hover:bg-[var(--brand-color-primary-hover)] ${uiSurfaces.focusRing}`}
+                    >
+                      <MessageCircle aria-hidden="true" className="h-5 w-5" /> 联系客服
+                    </button>
+                  </div>
+                ) : (
+                  <>
+                    {/* Add to cart */}
+                    <button
+                      onClick={handleToggleCart}
+                      disabled={Boolean(discontinuedNotice?.isDiscontinued || (!requiresInquiry && !selectedVariant.inStock))}
+                      className={`flex min-h-11 w-full items-center justify-center gap-2 rounded-brand px-3 py-2.5 text-[13px] font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-60 ${uiSurfaces.focusRing} ${
+                        inCart && !requiresInquiry && !discontinuedNotice?.isDiscontinued
+                          ? 'border border-[var(--brand-color-success-border)] bg-[var(--brand-color-success-bg)] text-[var(--brand-color-success-text)]'
+                          : discontinuedNotice?.isDiscontinued
+                            ? 'border border-[var(--brand-color-border-secondary)] bg-[var(--brand-color-bg-subtle)] text-[var(--brand-color-text-secondary)]'
+                            : 'bg-[var(--brand-color-primary)] text-[var(--brand-color-primary-text)] enabled:hover:bg-[var(--brand-color-primary-hover)]'
+                      }`}
+                    >
+                      {discontinuedNotice?.isDiscontinued ? (
+                        <><Package className="w-5 h-5" /> 该商品已下架</>
+                      ) : requiresInquiry ? (
+                        <><Package className="w-5 h-5" /> 提交询价</>
+                      ) : inCart ? (
+                        <><Check className="w-5 h-5" /> {selectedHasPrice ? '已加入购物车' : '已加入询价清单'}</>
+                      ) : (
+                        <><ShoppingCart className="w-5 h-5" /> {!selectedHasPrice ? '加入询价清单' : selectedVariant.inStock ? '加入购物车' : '缺货'}</>
+                      )}
+                    </button>
 
-                {inCart && !requiresInquiry && (
-                  <button
-                    onClick={() => router.push('/cart')}
-                    className={`mt-2 min-h-11 w-full rounded-brand border border-[var(--brand-color-border-secondary)] px-3 py-2.5 text-[13px] font-medium text-[var(--brand-color-text-interactive)] transition-colors hover:bg-[var(--brand-color-bg-subtle)] ${uiSurfaces.focusRing}`}
-                  >
-                    查看购物车 →
-                  </button>
+                    {inCart && !requiresInquiry && (
+                      <button
+                        onClick={() => router.push('/cart')}
+                        className={`mt-2 min-h-11 w-full rounded-brand border border-[var(--brand-color-border-secondary)] px-3 py-2.5 text-[13px] font-medium text-[var(--brand-color-text-interactive)] transition-colors hover:bg-[var(--brand-color-bg-subtle)] ${uiSurfaces.focusRing}`}
+                      >
+                        查看购物车 →
+                      </button>
+                    )}
+                  </>
                 )}
                 <p className={`mt-3 text-[11px] leading-5 ${uiSurfaces.textSecondary}`}>
                   支持对公转账、锐竞/喀斯玛平台采购及在线开票

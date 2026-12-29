@@ -310,6 +310,21 @@ describe('POST /api/inquiry', () => {
     expect(db.prepare('SELECT COUNT(*) AS count FROM Inquiry').get()).toEqual({ count: 0 });
   });
 
+  it('rejects a catalog inquiry for a hazardous item submitted by a formal member with contact-support message', async () => {
+    const db = getTestDb();
+    seedUser(db, { id: 'formal_buyer', email: 'formal@test.com', role: 'customer' });
+    db.prepare("UPDATE User SET isNewUser = 0, approvalStatus = 'approved', isFrozen = 0, isBlacklisted = 0, registrationStage = 'formal' WHERE id = 'formal_buyer'").run();
+    authMock.mockResolvedValue({ user: { id: 'formal_buyer', email: 'formal@test.com', role: 'customer', sessionId: 'formal-session' } });
+    db.prepare('UPDATE Product SET isListed = 1, deletedAt = NULL, hazardous = 1 WHERE id = ?').run('prod_1');
+    const response = await inquiryPOST(makeReq(validBody(), '10.0.15.12'));
+    expect(response.status).toBe(400);
+    expect(await response.json()).toMatchObject({
+      error: '该产品无法订购，请联系客服',
+      code: 'HAZARDOUS_PRODUCT_UNAVAILABLE',
+    });
+    expect(db.prepare('SELECT COUNT(*) AS count FROM Inquiry').get()).toEqual({ count: 0 });
+  });
+
   it('rechecks a catalog-only inquiry if the product is unlisted after lookup', async () => {
     const db = getTestDb();
     seedUser(db, { id: 'catalog_buyer', email: 'buyer@test.com', role: 'customer' });

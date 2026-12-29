@@ -436,6 +436,10 @@ export function CartProvider({ children }: { children: ReactNode }) {
   }, [status, syncToDb, toast]);
 
   const addItem = (product: Product) => {
+    if (product.hazardous) {
+      toast?.show('该产品无法订购，请联系客服', 'error');
+      return;
+    }
     setItemsAndSync((prev) => {
       const key = getProductCartKey(product);
       let found = false;
@@ -452,6 +456,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
   };
 
   const addAddonItem = (product: Product, ruleId: string, addonPrice: number, serverQualified = false) => {
+    if (product.hazardous) return;
     const key = getProductCartKey(product);
     setItemsAndSync((prev) => {
       // The server-qualified branch records cart intent only. Pricing, stock and
@@ -481,6 +486,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
   };
 
   const addPromotionItem = (product: Product, ruleId: string) => {
+    if (product.hazardous) return;
     const rule = PROMOTION_RULES.find((entry) => entry.id === ruleId);
     if (!rule || getRuleLifecycle(rule) !== 'active') return;
     const matchesRule = rule.type === 'addon'

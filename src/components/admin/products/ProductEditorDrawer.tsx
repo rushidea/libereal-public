@@ -328,7 +328,7 @@ function EditorForm({
               <input role="switch" type="checkbox" checked={draft.isListed} onChange={(event) => setField('isListed', event.target.checked)} />商品上架
             </label>
             <label className="flex min-h-11 items-center gap-2">
-              <input type="checkbox" checked={draft.hazardous} onChange={(event) => setField('hazardous', event.target.checked)} />危险化学品
+              <input type="checkbox" checked={draft.hazardous} onChange={(event) => setField('hazardous', event.target.checked)} />危险化学品（仅正式会员可见，不可订购）
             </label>
             <label className="inline-flex min-h-[44px] items-center gap-2 text-sm">
               <input type="checkbox" checked={draft.loginOnly} onChange={(event) => {
@@ -391,7 +391,7 @@ function EditorForm({
             )}
           </section>
           {textField('description', true)}
-          {product?.isListed && !product.deletedAt && !product.hazardous && (
+          {product?.isListed && !product.deletedAt && (
             <Link href={storefrontHref(product.id)} target="_blank" rel="noreferrer" className={catalogLink}>在前台查看商品</Link>
           )}
         </fieldset>

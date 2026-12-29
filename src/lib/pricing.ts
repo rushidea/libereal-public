@@ -759,6 +759,9 @@ export async function verifyAndPriceItems(
         if (context.requireCatalogAvailability && !isStorefrontProductVisible(product, { canViewLoginOnly })) {
           throw new CustomerUnavailableProductError(product.catalogNumber, product.name);
         }
+        if (product.hazardous && !context.allowHazardousProducts) {
+          throw new CustomerUnavailableProductError(product.catalogNumber, product.name, false, true);
+        }
         if (context.requireCatalogAvailability && variant?.isActive === false) {
           throw new CustomerUnavailableProductError(variant.catalogNumber, product.name, true);
         }
@@ -804,7 +807,7 @@ export async function verifyAndPriceItems(
         });
       }
       if (product?.hazardous && !context.allowHazardousProducts) {
-        throw new CustomerUnavailableProductError(product.catalogNumber, product.name);
+        throw new CustomerUnavailableProductError(product.catalogNumber, product.name, false, true);
       }
       const activePromotionLinks = product?.promotionLinks
           .filter((link) => (!link.variantId || link.variantId === variant?.id)

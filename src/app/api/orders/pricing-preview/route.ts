@@ -799,9 +799,19 @@ async function post(req: NextRequest, dependencies: UnifiedPreviewDependencies) 
     const discountError = discountPricingFailure(error);
     if (discountError) return NextResponse.json({ error: discountError }, { status: 409 });
     if (error instanceof CustomerUnavailableProductError) {
-      return NextResponse.json({ error: `${error.productName} 或所选规格当前不可购买`, catalogNumber: error.catalogNumber }, { status: 400 });
+      return NextResponse.json(
+        {
+          error: error.isHazardous ? error.customerMessage : `${error.productName} 或所选规格当前不可购买`,
+          catalogNumber: error.catalogNumber,
+          ...(error.isHazardous ? { code: 'HAZARDOUS_PRODUCT_UNAVAILABLE' } : {}),
+        },
+        { status: 400 },
+      );
     }
     const message = error instanceof Error ? error.message : '';
+    if (message === 'HAZARDOUS_PRODUCT_UNAVAILABLE') {
+      return NextResponse.json({ error: '该产品无法订购，请联系客服', code: 'HAZARDOUS_PRODUCT_UNAVAILABLE' }, { status: 400 });
+    }
     if (message === INVALID_PROMOTION_PREFERENCE) return NextResponse.json({ error: '优惠方案格式无效', code: message }, { status: 400 });
     if (message === PROMOTION_PREFERENCE_UNAVAILABLE) return NextResponse.json({ error: '所选优惠方案已不可用，请刷新后重新选择', code: message }, { status: 409 });
     if (message === 'PROMOTION_UNIFIED_RUNTIME_REQUIRED') return NextResponse.json({ error: '促销定价暂不可用，请稍后重试', code: message }, { status: 503 });

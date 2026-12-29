@@ -75,6 +75,33 @@ export async function PUT(req: NextRequest) {
       return NextResponse.json({ error: 'items must be an array' }, { status: 400 });
     }
 
+    const productIds = [
+      ...new Set(
+        items.flatMap((raw) => {
+          const item = raw as { isQuickOrder?: boolean; productId?: unknown; product?: { id?: unknown } };
+          if (!item || typeof item !== 'object') return [];
+          const candidateId = item.isQuickOrder ? item.productId : item.product?.id;
+          return typeof candidateId === 'string' && candidateId.trim() ? [candidateId.trim()] : [];
+        }),
+      ),
+    ];
+    if (productIds.length > 0 && typeof prisma.product?.findMany === 'function') {
+      const hazardousItems = await prisma.product.findMany({
+        where: { id: { in: productIds }, hazardous: true },
+        select: { id: true, catalogNumber: true },
+      });
+      if (hazardousItems.length > 0) {
+        return NextResponse.json(
+          {
+            error: '该产品无法订购，请联系客服',
+            code: 'HAZARDOUS_PRODUCT_UNAVAILABLE',
+            catalogNumber: hazardousItems[0].catalogNumber,
+          },
+          { status: 400 },
+        );
+      }
+    }
+
     await prisma.cart.upsert({
       where: { userId },
       update: { items: JSON.stringify(items) },
