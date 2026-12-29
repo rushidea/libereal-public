@@ -2,7 +2,7 @@ import { type NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { HARNESS_HEADER_TOKEN } from '@/lib/harness-tools/auth';
 import { authorizeKnocketHarness } from '@/lib/harness-tools/knocket-harness-route';
-import { completeJob, findUnmatchedPhoneCandidates, peekJobMessages } from '@/lib/harness-tools/knocket-relay';
+import { completeJob, findUnmatchedPhoneCandidates, peekJobContext, peekJobMessages, sanitizeSafeWaybillToken } from '@/lib/harness-tools/knocket-relay';
 import { boundedText, MonitorFailure, monitorError, monitorFail, monitorHeaders } from '@/lib/harness-tools/monitor-workspace-authorization';
 import { prisma } from '@/lib/prisma';
 
@@ -59,10 +59,15 @@ export async function POST(req: NextRequest) {
     if (!input.success) monitorFail(400, 'invalid_knocket_request');
     const { jobId, claimToken, ...payload } = input.data;
     const jobMessages = peekJobMessages(clientId, region, jobId, claimToken);
+    const jobContext = peekJobContext(clientId, region, jobId, claimToken);
+    const selfOrderTrackings = (jobContext?.selfOrders ?? [])
+      .flatMap(order => order.shipments.map(s => sanitizeSafeWaybillToken(s.trackingNumber)))
+      .filter((t): t is string => Boolean(t));
     const phoneCandidates = jobMessages ? findUnmatchedPhoneCandidates(payload.replyText, jobMessages) : [];
-    const allowedCatalogNumbers = phoneCandidates.length > 0
+    const catalogNumbers = phoneCandidates.length > 0
       ? await resolvePublicCatalogNumbers(phoneCandidates)
       : [];
+    const allowedCatalogNumbers = [...new Set([...catalogNumbers, ...selfOrderTrackings])];
     const result = completeJob(
       clientId,
       region,

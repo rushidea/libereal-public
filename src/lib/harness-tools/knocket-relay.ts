@@ -103,7 +103,23 @@ function isCatalogAllowlistEligible(candidate: string): boolean {
   if (candidate.startsWith('+') || candidate.startsWith('(')) return false;
   const compact = candidate.replace(/[ .-]/g, '');
   if (chinaMobileLikePattern.test(compact)) return false;
+  if (/^0\d{9,11}$/.test(compact) || /^[48]00\d{7}$/.test(compact)) return false;
   return true;
+}
+
+const STRICT_WAYBILL_TOKEN_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{5,39}$/;
+
+/** Validates a shipment tracking number before exposing it to AI context or outbound allowlists. */
+export function sanitizeSafeWaybillToken(raw: string | null | undefined): string | null {
+  if (!raw) return null;
+  const clean = normalizeKnocketText(raw).trim();
+  if (!STRICT_WAYBILL_TOKEN_RE.test(clean)) return null;
+  if (/[A-Za-z]/.test(clean)) return clean;
+  const compact = clean.replace(/[-_]/g, '');
+  if (!/^\d{10,24}$/.test(compact)) return null;
+  if (chinaMobileLikePattern.test(compact)) return null;
+  if (/^0\d{9,11}$/.test(compact) || /^[48]00\d{7}$/.test(compact)) return null;
+  return clean;
 }
 
 export function findUnmatchedPhoneCandidates(text: string, messages: RelayInput['messages'] = []): string[] {
@@ -144,7 +160,36 @@ function stripReasoning(text: string) {
   return /<\/?(?:think|analysis|reasoning|tool_calls?|function_calls?)\b/i.test(visible) ? null : visible;
 }
 
-type RelayInput = Pick<z.output<typeof knocketChatCompletionSchema>, 'model' | 'messages'>;
+export type SupportSelfOrderShipment = {
+  carrier: string | null;
+  trackingNumber: string | null;
+  status: string;
+  displayStage: string | null;
+  latestRemark: string | null;
+  shippedAt: string | null;
+  deliveredAt: string | null;
+};
+
+export type SupportSelfOrderItem = {
+  orderId: string;
+  status: string;
+  createdAt: string;
+  itemCount: number;
+  itemSkus: string[];
+  invoiceIssued: boolean;
+  shipments: SupportSelfOrderShipment[];
+};
+
+export type SupportRelayContext = {
+  viewingProduct?: string | null;
+  entryPath?: string | null;
+  signedIn: boolean;
+  selfOrders?: SupportSelfOrderItem[];
+};
+
+type RelayInput = Pick<z.output<typeof knocketChatCompletionSchema>, 'model' | 'messages'> & {
+  context?: SupportRelayContext;
+};
 
 export function redactKnocketOutboundText(
   text: string,
@@ -346,7 +391,15 @@ export async function enqueueAndWait(
       // A finished claim frees a slot. Defer dispatch to avoid re-entering the expiry sweep.
       queueMicrotask(() => wakeWorkers(state));
     };
-    state.jobs.set(jobId, { jobId, region, model: input.model, messages: input.messages, deadline, finish });
+    state.jobs.set(jobId, {
+      jobId,
+      region,
+      model: input.model,
+      messages: input.messages,
+      ...(input.context ? { context: input.context } : {}),
+      deadline,
+      finish,
+    });
     signal.addEventListener('abort', abort, { once: true });
     wakeWorkers(state, region);
   });
@@ -361,7 +414,13 @@ function claimJob(state: RelayState, clientId: string, region: MonitorRegion): C
   const claimToken = randomBytes(24).toString('hex');
   job.claim = { clientId, region, token: claimToken };
   return {
-    jobId: job.jobId, model: job.model, messages: job.messages, claimedBy: clientId, region, claimToken,
+    jobId: job.jobId,
+    model: job.model,
+    messages: job.messages,
+    ...(job.context ? { context: job.context } : {}),
+    claimedBy: clientId,
+    region,
+    claimToken,
     expiresAt: new Date(job.deadline).toISOString(),
   };
 }
@@ -412,6 +471,19 @@ export function peekJobMessages(
     return null;
   }
   return job.messages;
+}
+
+export function peekJobContext(
+  clientId: string, region: MonitorRegion, jobId: string, claimToken: string,
+): SupportRelayContext | null {
+  const state = relayState();
+  const job = state.jobs.get(jobId);
+  if (!job) return null;
+  if (job.claim?.clientId !== clientId || job.claim.region !== region
+    || !timingSafeEqual(digest(job.claim.token), digest(claimToken))) {
+    return null;
+  }
+  return job.context ?? null;
 }
 
 export function completeJob(
