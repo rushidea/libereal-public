@@ -15,6 +15,26 @@ export interface FluorescenceDye {
   category: 'blue' | 'violet' | 'green' | 'yellow' | 'red' | 'far-red';
 }
 
+export interface SpectrumDataPoint {
+  wavelength: number;
+  intensity: number;
+}
+
+export interface DyeSpectrum {
+  id: string;
+  name: string;
+  abbr: string;
+  excitationPeak: number;
+  emissionPeak: number;
+  excitation: SpectrumDataPoint[];
+  emission: SpectrumDataPoint[];
+  laserLine: number[];
+  channel: string;
+  color: string;
+}
+
+export const DEFAULT_SELECTED_DYE_IDS = ['bfluor450', 'cfse', 'af594', 'apc-cy7'] as const;
+
 export const fluorescenceDyes: FluorescenceDye[] = [
   {
     id: 'fitc',
@@ -27,7 +47,7 @@ export const fluorescenceDyes: FluorescenceDye[] = [
     secondaryFwhm: 35,
     laserLine: [488],
     channel: 'FL1',
-    color: '#00FF00',
+    color: '#22C55E',
     category: 'green',
   },
   {
@@ -68,14 +88,14 @@ export const fluorescenceDyes: FluorescenceDye[] = [
   },
   {
     id: 'bfluor450',
-    name: 'Brilliant Violet 450',
+    name: 'Brilliant Violet 421',
     abbr: 'BV421',
     excitationPeak: 405,
-    emissionPeak: 450,
-    fwhm: 25,
+    emissionPeak: 421,
+    fwhm: 32,
     laserLine: [405],
-    channel: 'FL6',
-    color: '#4169E1',
+    channel: 'FL7',
+    color: '#4F7DF3',
     category: 'violet',
   },
   {
@@ -135,7 +155,7 @@ export const fluorescenceDyes: FluorescenceDye[] = [
     fwhm: 30,
     laserLine: [405],
     channel: 'FL6',
-    color: '#8B0000',
+    color: '#DC2626',
     category: 'violet',
   },
   {
@@ -171,7 +191,7 @@ export const fluorescenceDyes: FluorescenceDye[] = [
     fwhm: 30,
     laserLine: [561],
     channel: 'FL4',
-    color: '#8B008B',
+    color: '#A855F7',
     category: 'far-red',
   },
   {
@@ -206,8 +226,8 @@ export const fluorescenceDyes: FluorescenceDye[] = [
     emissionPeak: 617,
     fwhm: 32,
     laserLine: [561],
-    channel: 'FL3',
-    color: '#FF6347',
+    channel: 'YG610',
+    color: '#F97316',
     category: 'yellow',
   },
   {
@@ -254,8 +274,8 @@ export const fluorescenceDyes: FluorescenceDye[] = [
     emissionPeak: 785,
     fwhm: 35,
     laserLine: [640],
-    channel: 'FL4',
-    color: '#8B008B',
+    channel: 'FL6',
+    color: '#A855F7',
     category: 'far-red',
   },
   {
@@ -281,7 +301,7 @@ export const fluorescenceDyes: FluorescenceDye[] = [
     fwhm: 30,
     laserLine: [640],
     channel: 'FL6',
-    color: '#800000',
+    color: '#E11D48',
     category: 'far-red',
   },
   {
@@ -321,15 +341,15 @@ export const fluorescenceDyes: FluorescenceDye[] = [
     category: 'violet',
   },
   {
-    id: 'cf绿',
-    name: 'CFSE',
+    id: 'cfse',
+    name: 'CFSE (Carboxyfluorescein succinimidyl ester)',
     abbr: 'CFSE',
     excitationPeak: 496,
     emissionPeak: 521,
     fwhm: 30,
     laserLine: [488],
     channel: 'FL1',
-    color: '#32CD32',
+    color: '#22C55E',
     category: 'green',
   },
   {
@@ -389,7 +409,7 @@ export const fluorescenceDyes: FluorescenceDye[] = [
     fwhm: 30,
     laserLine: [405],
     channel: 'FL8',
-    color: '#00FF7F',
+    color: '#10B981',
     category: 'violet',
   },
   {
@@ -413,7 +433,7 @@ export const fluorescenceDyes: FluorescenceDye[] = [
     fwhm: 35,
     laserLine: [640],
     channel: 'FL6',
-    color: '#800080',
+    color: '#A855F7',
     category: 'far-red',
   },
   {
@@ -425,7 +445,7 @@ export const fluorescenceDyes: FluorescenceDye[] = [
     fwhm: 30,
     laserLine: [488],
     channel: 'FL1',
-    color: '#00FF00',
+    color: '#22C55E',
     category: 'green',
   },
   {
@@ -437,7 +457,7 @@ export const fluorescenceDyes: FluorescenceDye[] = [
     fwhm: 30,
     laserLine: [561],
     channel: 'FL2',
-    color: '#00FF7F',
+    color: '#10B981',
     category: 'green',
   },
   {
@@ -461,7 +481,7 @@ export const fluorescenceDyes: FluorescenceDye[] = [
     fwhm: 30,
     laserLine: [488],
     channel: 'FL1',
-    color: '#00FF00',
+    color: '#22C55E',
     category: 'green',
   },
   {
@@ -473,7 +493,7 @@ export const fluorescenceDyes: FluorescenceDye[] = [
     fwhm: 28,
     laserLine: [405],
     channel: 'FL8',
-    color: '#00FF7F',
+    color: '#10B981',
     category: 'violet',
   },
   {
@@ -485,7 +505,7 @@ export const fluorescenceDyes: FluorescenceDye[] = [
     fwhm: 35,
     laserLine: [405],
     channel: 'FL6',
-    color: '#800080',
+    color: '#A855F7',
     category: 'far-red',
   },
   {
@@ -532,11 +552,13 @@ function generateGaussianSpectrum(
   return points;
 }
 
-export function generateDyeSpectrum(dye: FluorescenceDye) {
+export function generateDyeSpectrum(dye: FluorescenceDye): DyeSpectrum {
   return {
     id: dye.id,
     name: dye.name,
     abbr: dye.abbr,
+    excitationPeak: dye.excitationPeak,
+    emissionPeak: dye.emissionPeak,
     excitation: generateGaussianSpectrum(dye.excitationPeak, dye.fwhm, 'excitation', dye.secondaryPeak, dye.secondaryFwhm),
     emission: generateGaussianSpectrum(dye.emissionPeak, dye.fwhm, 'emission'),
     laserLine: dye.laserLine,
@@ -555,11 +577,23 @@ export interface SavedDyeSet {
 const SAVED_DYE_SETS_KEY = 'libereal_fluorescence_saved';
 export const MAX_DYES_DISPLAY = 8;
 
+export function normalizeDyeId(id: string): string {
+  return id === 'cf绿' ? 'cfse' : id;
+}
+
 export function getSavedDyeSets(): SavedDyeSet[] {
   if (typeof window === 'undefined') return [];
   try {
     const stored = localStorage.getItem(SAVED_DYE_SETS_KEY);
-    return stored ? JSON.parse(stored) : [];
+    if (!stored) return [];
+    const parsed = JSON.parse(stored);
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter((item): item is SavedDyeSet => Boolean(item && typeof item.id === 'string' && Array.isArray(item.dyeIds)))
+      .map((set) => ({
+        ...set,
+        dyeIds: Array.from(new Set(set.dyeIds.map((id) => normalizeDyeId(String(id))))),
+      }));
   } catch {
     return [];
   }
