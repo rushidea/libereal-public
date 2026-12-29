@@ -46,8 +46,9 @@ test.describe('Flow cytometry scene workbench', () => {
     await expect(section.getByRole('heading', { name: '荧光光谱与仪器通道' })).toBeVisible();
     await expect(section.getByRole('heading', { name: '荧光光谱查看器' })).toBeVisible();
 
+    await expect(section.getByText('已选 4 / 8')).toBeVisible();
     await section.getByRole('button', { name: /FITC/ }).click();
-    await expect(section.getByText('已选 1/8 条光谱')).toBeVisible();
+    await expect(section.getByText('已选 5 / 8')).toBeVisible();
   });
 
   test('direct hash URL lands on difficulty section', async ({ page }) => {
