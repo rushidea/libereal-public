@@ -459,4 +459,180 @@ describe('Logistics signed delivery recognition & synced customer invoice condit
     });
     expect(rejectedSplit.status).toBe(409);
   });
+
+  it('allows amending an accepted-trigger plan to manual with retroactive effectiveAt earlier than acceptedAt while keeping baseFloorMs invariants', async () => {
+    await seedAcceptedOrder();
+    const initial = await readOrderData();
+    const finInitial = await prisma.$transaction(tx => financeWorkspace(tx, f.orderId));
+    expect(finInitial.acceptedAt).toBeTruthy();
+    const acceptedMs = Date.parse(finInitial.acceptedAt!);
+
+    // 1) Create an accepted-trigger plan (matching ORD-20261217-001)
+    const createRes = await submit({
+      action: 'finance.set_customer_invoice_condition',
+      orderId: f.orderId,
+      trigger: 'accepted',
+      reason: '客户要求接单开票',
+      idempotencyKey: 'retro-1-accepted',
+      expectedVersion: initial.financeExpectedVersion,
+    });
+    expect(createRes.status, await createRes.clone().text()).toBe(200);
+
+    // 2) Amend accepted -> manual WITHOUT effectiveAt must still floor at acceptedAt
+    const afterAccepted = await readOrderData();
+    const amendNoDate = await submit({
+      action: 'finance.set_customer_invoice_condition',
+      orderId: f.orderId,
+      trigger: 'manual',
+      confirmManualNow: true,
+      reason: '无追溯日期的人工放行',
+      idempotencyKey: 'retro-2-manual-no-date',
+      expectedVersion: afterAccepted.financeExpectedVersion,
+    });
+    expect(amendNoDate.status, await amendNoDate.clone().text()).toBe(200);
+    const afterNoDate = await readOrderData();
+    expect(Date.parse(afterNoDate.finance.customerInvoiceCondition.readyAt)).toBeGreaterThanOrEqual(acceptedMs);
+
+    // 3) Reset to a fresh accepted plan (no prior startsAt) to test retroactive effectiveAt 5 days before acceptedAt
+    await prisma.$transaction(async tx => {
+      const fin = await financeWorkspace(tx, f.orderId);
+      const active = fin.invoicePlans.find(p => p.side === 'customer' && !p.closed && p.scheduledRemainingCents > 0)!;
+      const closeInput = {
+        orderId: f.orderId,
+        action: 'close_plan' as const,
+        requestId: 'close-before-retro',
+        version: fin.version,
+        data: { planId: active.id, occurredAt: new Date().toISOString(), reference: 'REF-CLOSE-RETRO', sha256: sha('d'), description: 'retro test' },
+      };
+      const prevClose = await previewFinanceAction(tx, closeInput, f.actor);
+      await applyFinanceAction(tx, closeInput, f.actor, prevClose.actionHash, financeAuth());
+    });
+    const afterClose = await readOrderData();
+    const recreateAccepted = await submit({
+      action: 'finance.set_customer_invoice_condition',
+      orderId: f.orderId,
+      trigger: 'accepted',
+      reason: '客户要求接单开票',
+      idempotencyKey: 'retro-3-accepted-fresh',
+      expectedVersion: afterClose.financeExpectedVersion,
+    });
+    expect(recreateAccepted.status, await recreateAccepted.clone().text()).toBe(200);
+
+    const retroactiveEffectiveAt = new Date(acceptedMs - 5 * 86_400_000).toISOString();
+    const preAcceptIssuedAt = new Date(acceptedMs - 4 * 86_400_000).toISOString();
+    const afterFreshAccepted = await readOrderData();
+    const amendRetro = await submit({
+      action: 'finance.set_customer_invoice_condition',
+      orderId: f.orderId,
+      trigger: 'manual',
+      confirmManualNow: true,
+      effectiveAt: retroactiveEffectiveAt,
+      reason: '先开票后接单追溯放行',
+      idempotencyKey: 'retro-4-manual-retro',
+      expectedVersion: afterFreshAccepted.financeExpectedVersion,
+    });
+    expect(amendRetro.status, await amendRetro.clone().text()).toBe(200);
+    const afterRetro = await readOrderData();
+    expect(afterRetro.finance.customerInvoiceCondition).toMatchObject({
+      source: 'plan',
+      effectiveTrigger: 'manual',
+      satisfied: true,
+      readyAt: retroactiveEffectiveAt,
+    });
+    expect(Date.parse(afterRetro.finance.customerInvoiceCondition.readyAt)).toBeLessThan(acceptedMs);
+
+    // 4) Record a customer invoice dated 4 days BEFORE acceptedAt (between effectiveAt and acceptedAt)
+    const retroPlanId = afterRetro.finance.customerInvoiceCondition.activePlanId;
+    await prisma.$transaction(async tx => {
+      const fin = await financeWorkspace(tx, f.orderId);
+      const recordInput = {
+        orderId: f.orderId,
+        action: 'record_invoice' as const,
+        requestId: 'record-pre-accept-inv',
+        version: fin.version,
+        data: {
+          planId: retroPlanId,
+          number: '26322000010584085996',
+          issuer: '南京天放生物科技有限公司',
+          recipient: f.institution,
+          grossCents: 20000,
+          amountCents: 20000,
+          issuedAt: preAcceptIssuedAt,
+          reference: 'SYNTH-PRE-ACCEPT-INV',
+          sha256: sha('f'),
+          description: '先开票后接单测试发票',
+        },
+      };
+      const prev = await previewFinanceAction(tx, recordInput, f.actor);
+      await applyFinanceAction(tx, recordInput, f.actor, prev.actionHash, financeAuth());
+    });
+    const afterInv = await readOrderData();
+    expect(afterInv.finance.customerInvoicedCents).toBe(20000);
+    expect(afterInv.finance.customerRemainingInvoiceableCents).toBe(0);
+
+    // 5) Amending a plan that already has an explicit startsAt (amendedFromPlanId) must NOT drop below startsAt
+    const floorStartAt = new Date(acceptedMs - 2 * 86_400_000).toISOString();
+    const evenEarlierAt = new Date(acceptedMs - 10 * 86_400_000).toISOString();
+    await prisma.$transaction(async tx => {
+      await tx.financeEvent.deleteMany({ where: { orderId: f.orderId } });
+      await tx.financeInvoiceAllocation.deleteMany({ where: { plan: { orderId: f.orderId } } });
+      await tx.financeInvoicePlan.deleteMany({ where: { orderId: f.orderId } });
+      await tx.financeInvoice.deleteMany({ where: { number: '26322000010584085996' } });
+      const fin2 = await financeWorkspace(tx, f.orderId);
+      const createInp = {
+        orderId: f.orderId,
+        action: 'create_plan' as const,
+        requestId: 'sa-create-base',
+        version: fin2.version,
+        data: {
+          side: 'customer',
+          issuer: '南京天放生物科技有限公司',
+          recipient: f.institution,
+          trigger: 'accepted',
+          grossCents: 20000,
+          reference: 'REF-SA-BASE',
+          sha256: sha('9'),
+          description: 'sa base',
+        },
+      };
+      const p1 = await previewFinanceAction(tx, createInp, f.actor);
+      const ev1 = await applyFinanceAction(tx, createInp, f.actor, p1.actionHash, financeAuth());
+      const evRow1 = await tx.financeEvent.findUniqueOrThrow({ where: { id: ev1 }, select: { planId: true } });
+      const fin3 = await financeWorkspace(tx, f.orderId);
+      const amendInp = {
+        orderId: f.orderId,
+        action: 'amend_plan' as const,
+        requestId: 'sa-amend-floor',
+        version: fin3.version,
+        data: {
+          planId: evRow1.planId!,
+          amountCents: 20000,
+          trigger: 'delivered',
+          occurredAt: new Date().toISOString(),
+          effectiveAt: floorStartAt,
+          retroactiveReference: '明确生效时间测试',
+          reference: 'REF-SA-AMEND',
+          sha256: sha('a'),
+          description: 'sa amend',
+        },
+      };
+      const p2 = await previewFinanceAction(tx, amendInp, f.actor);
+      await applyFinanceAction(tx, amendInp, f.actor, p2.actionHash, financeAuth());
+    });
+
+    const beforeClamp = await readOrderData();
+    const clampedManual = await submit({
+      action: 'finance.set_customer_invoice_condition',
+      orderId: f.orderId,
+      trigger: 'manual',
+      confirmManualNow: true,
+      effectiveAt: evenEarlierAt,
+      reason: '尝试早于已有 startsAt',
+      idempotencyKey: 'retro-5-clamped',
+      expectedVersion: beforeClamp.financeExpectedVersion,
+    });
+    expect(clampedManual.status, await clampedManual.clone().text()).toBe(200);
+    const afterClamp = await readOrderData();
+    expect(Date.parse(afterClamp.finance.customerInvoiceCondition.readyAt)).toBe(Date.parse(floorStartAt));
+  });
 });

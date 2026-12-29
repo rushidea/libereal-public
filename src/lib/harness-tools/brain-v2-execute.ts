@@ -3540,11 +3540,13 @@ async function setCustomerInvoiceCondition(
         .filter(a => a.status !== 'voided')
         .reduce((m, a) => Math.max(m, Date.parse(a.issuedAt) || 0), 0);
       const acceptedMs = currentView.acceptedAt ? Date.parse(currentView.acceptedAt) || 0 : 0;
-      const floorMs = Math.min(nowMs, Math.max(minStartMs, latestAllocMs > 0 ? latestAllocMs + 1_000 : 0, acceptedMs));
       const requestedMs = input.effectiveAt && Number.isFinite(Date.parse(input.effectiveAt))
         ? Date.parse(input.effectiveAt)
-        : floorMs;
-      const effectiveMs = Math.min(nowMs, Math.max(floorMs, requestedMs));
+        : null;
+      const baseFloorMs = Math.min(nowMs, Math.max(minStartMs, latestAllocMs > 0 ? latestAllocMs + 1_000 : 0));
+      const defaultFloorMs = Math.min(nowMs, Math.max(baseFloorMs, acceptedMs));
+      const floorMs = input.trigger === 'manual' && requestedMs !== null ? baseFloorMs : defaultFloorMs;
+      const effectiveMs = Math.min(nowMs, Math.max(floorMs, requestedMs ?? floorMs));
       const effectiveAt = new Date(effectiveMs).toISOString();
       const retroactiveReference = effectiveMs < nowMs
         ? (input.reason?.trim() || input.description?.trim() || `经办人同步调整开票条件：${input.trigger}`)
@@ -3578,7 +3580,7 @@ async function setCustomerInvoiceCondition(
       targetPlanId = replacementId;
 
       if (input.trigger === 'manual' && input.confirmManualNow) {
-        const confirmMs = Math.min(nowMs, Math.max(effectiveMs, requestedMs));
+        const confirmMs = Math.min(nowMs, Math.max(effectiveMs, requestedMs ?? effectiveMs));
         identity.assertCurrent();
         await runFinanceStep(tx, {
           orderId: input.orderId,
