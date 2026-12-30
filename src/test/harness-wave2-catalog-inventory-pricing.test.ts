@@ -6,7 +6,7 @@ import { POST as executePOST } from '@/app/api/internal/harness/v2/execute/route
 import { GET as catalogGET } from '@/app/api/internal/harness/v2/read/catalog/route';
 import { GET as pricingAdminGET } from '@/app/api/internal/harness/v2/read/pricing-admin/route';
 import { loadHarnessToolsConfig, sha256Hex } from '@/lib/harness-tools/auth';
-import { isSafePublicHttpsImageUrl } from '@/lib/harness-tools/brain-v2-catalog-helpers';
+import { brainV2InventoryVersion, brainV2ProductVersion, isSafePublicHttpsImageUrl } from '@/lib/harness-tools/brain-v2-catalog-helpers';
 import { prisma } from '@/lib/prisma';
 import { closeTestDb, getTestDb } from './db-helpers';
 import { clearV2Database, fixture, seedV2Records, v2Request } from './harness-brain-v2-fixture';
@@ -952,5 +952,101 @@ describe('Harness Brain V2 Wave 2 (D2 catalog, inventory batches, brand pricing)
     expect(costOnly.response.data.repricedQuoteCount).toBe(0);
     const quoteStillDraft = await prisma.quote.findUniqueOrThrow({ where: { id: q.id } });
     expect(quoteStillDraft.status).toBe('draft');
+  });
+
+  it('supports colon-prefixed product and variant IDs in draft update, stock receive, and Tier-3 publish/reprice while rejecting traversal', async () => {
+    const colonProdId = 'prod:ca405ed54e22df73f13d';
+    const colonVarId = 'var:ab4a5840ed2cc1c78369';
+    await prisma.product.create({
+      data: {
+        id: colonProdId,
+        name: 'Colon Prefixed Test Antibody',
+        brand: 'CST',
+        catalogNumber: 'CST-COLON-1',
+        category: '抗体',
+        subcategory: '一抗',
+        spec: '100uL',
+        price: 1000,
+        originalPrice: 1000,
+        pricingMode: 'fixed',
+        isListed: false,
+        variants: {
+          create: {
+            id: colonVarId,
+            catalogNumber: 'CST-COLON-1-V',
+            spec: '100uL',
+            salesUnit: '支',
+            baseQuantity: 1,
+            price: 1000,
+            originalPrice: 1000,
+            isActive: true,
+          },
+        },
+      },
+    });
+
+    const prodVer = await prisma.$transaction(tx => brainV2ProductVersion(tx, colonProdId));
+    const draftRes = await execV2({
+      action: 'catalog.upsert_product_draft',
+      idempotencyKey: 'w2-colon-draft-1',
+      productId: colonProdId,
+      expectedVersion: prodVer,
+      name: 'Colon Prefixed Test Antibody Updated',
+      variants: [{ id: colonVarId, catalogNumber: 'CST-COLON-1-V', spec: '100uL', salesUnit: '支', baseQuantity: 1 }],
+    }, 200);
+    expect(draftRes.data.subjectId).toBe(colonProdId);
+    expect(draftRes.data.productId).toBe(colonProdId);
+
+    const invVer = await prisma.$transaction(tx => brainV2InventoryVersion(tx, colonProdId, colonVarId));
+    const recvRes = await execV2({
+      action: 'inventory.adjust_stock_batch',
+      idempotencyKey: 'w2-colon-recv-1',
+      productId: colonProdId,
+      variantId: colonVarId,
+      expectedVersion: invVer,
+      op: 'receive',
+      batchNumber: 'LOT-COLON-001',
+      quantity: 5,
+    }, 200);
+    expect(recvRes.data.productId).toBe(colonProdId);
+
+    const tier3Res = await tier3Exec({
+      action: 'catalog.publish_or_reprice_product',
+      idempotencyKey: 'w2-colon-pub-1',
+      productId: colonProdId,
+      expectedVersion: draftRes.data.newVersion,
+      isListed: true,
+      variants: [{ variantId: colonVarId, price: 1200 }],
+    }, 200);
+    expect(tier3Res.response.data.subjectId).toBe(colonProdId);
+    expect(tier3Res.response.data.productId).toBe(colonProdId);
+
+    // Reject traversal / malformed / wrong-prefix IDs with 400
+    await execV2({
+      action: 'inventory.adjust_stock_batch',
+      idempotencyKey: 'w2-colon-bad-1',
+      productId: 'prod:../escape',
+      expectedVersion: invVer,
+      op: 'receive',
+      batchNumber: 'LOT-BAD',
+      quantity: 1,
+    }, 400);
+    await execV2({
+      action: 'inventory.adjust_stock_batch',
+      idempotencyKey: 'w2-colon-bad-2',
+      productId: colonProdId,
+      variantId: 'var:..',
+      expectedVersion: invVer,
+      op: 'receive',
+      batchNumber: 'LOT-BAD-2',
+      quantity: 1,
+    }, 400);
+    await execV2({
+      action: 'catalog.upsert_product_draft',
+      idempotencyKey: 'w2-colon-bad-3',
+      productId: 'brand:123',
+      expectedVersion: prodVer,
+      name: 'Should Fail',
+    }, 400);
   });
 });

@@ -155,7 +155,7 @@ import {
   WECHAT_SLUG_RE,
 } from './brain-v2-wave3-helpers';
 import { brainV2Privacy, redactBrainV2 } from './brain-v2-redaction';
-import { BrainV2Error, brainV2BrandId, brainV2Id, brainV2Parse, brainV2Version, type BrainV2Identity } from './brain-v2-route';
+import { BrainV2Error, brainV2BrandId, brainV2Id, brainV2Parse, brainV2ProductId, brainV2VariantId, brainV2Version, type BrainV2Identity } from './brain-v2-route';
 
 type Db = Prisma.TransactionClient;
 const note = z.string().trim().min(1).max(2_000);
@@ -359,8 +359,8 @@ const l2Schemas = [
       parcelLineId: brainV2Id,
       quantity: positiveQuantity,
       batchNumber: z.string().trim().min(1).max(80),
-      productId: brainV2Id.optional(),
-      variantId: brainV2Id.optional(),
+      productId: brainV2ProductId.optional(),
+      variantId: brainV2VariantId.optional(),
       inventoryAccountId: brainV2Id.optional(),
       identityReference: note.optional(),
       identitySha256: brainV2Version.optional(),
@@ -474,7 +474,7 @@ const l2Schemas = [
     expectedVersion: brainV2Version.optional(),
     reason: note.optional(),
     action: z.literal('catalog.upsert_product_draft'),
-    productId: brainV2Id.optional(),
+    productId: brainV2ProductId.optional(),
     brand: z.string().trim().min(1).max(160).optional(),
     subBrand: z.string().trim().max(160).nullable().optional(),
     catalogNumber: z.string().trim().min(1).max(120).optional(),
@@ -518,7 +518,7 @@ const l2Schemas = [
       unit: z.string().trim().max(40).nullable().optional(),
     })).max(60).optional(),
     variants: z.array(z.strictObject({
-      id: brainV2Id.optional(),
+      id: brainV2VariantId.optional(),
       catalogNumber: z.string().trim().min(1).max(120),
       spec: z.string().trim().min(1).max(160),
       packageType: z.enum(['box', 'case', 'tier']).nullable().optional(),
@@ -531,8 +531,8 @@ const l2Schemas = [
   z.strictObject({
     ...common,
     action: z.literal('inventory.adjust_stock_batch'),
-    productId: brainV2Id,
-    variantId: brainV2Id.nullable().optional(),
+    productId: brainV2ProductId,
+    variantId: brainV2VariantId.nullable().optional(),
     op: z.enum(['receive', 'quarantine', 'expiry', 'stocktake_gain']),
     batchId: brainV2Id.optional(),
     batchNumber: z.string().trim().min(1).max(80).optional(),
@@ -560,8 +560,8 @@ const l2Schemas = [
     exclusive: z.boolean().optional(),
     ruleDefinition: z.record(z.string(), z.unknown()).nullable().optional(),
     products: z.array(z.strictObject({
-      productId: brainV2Id,
-      variantId: brainV2Id.nullable().default(null),
+      productId: brainV2ProductId,
+      variantId: brainV2VariantId.nullable().default(null),
       groupKey: z.string().trim().min(1).max(64).default('main'),
     })).max(200).optional(),
   }),
@@ -708,7 +708,7 @@ const positivePrice = z.number().finite().positive().max(1_000_000_000).refine(m
 const tier3CatalogPublishOrRepriceSchema = z.strictObject({
   ...common,
   action: z.literal('catalog.publish_or_reprice_product'),
-  productId: brainV2Id,
+  productId: brainV2ProductId,
   isListed: z.boolean().optional(),
   pricingMode: z.enum(['fixed', 'inquiry']).optional(),
   price: nonnegativePrice.optional(),
@@ -719,7 +719,7 @@ const tier3CatalogPublishOrRepriceSchema = z.strictObject({
   costTaxBasis: z.enum(['included', 'excluded']).nullable().optional(),
   costVatRate: z.number().finite().min(0).max(1).nullable().optional(),
   variants: z.array(z.strictObject({
-    variantId: brainV2Id,
+    variantId: brainV2VariantId,
     isActive: z.boolean().optional(),
     price: nonnegativePrice.optional(),
     originalPrice: nonnegativePrice.nullable().optional(),
@@ -734,8 +734,8 @@ const tier3CatalogPublishOrRepriceSchema = z.strictObject({
 const tier3InventoryWriteoffSchema = z.strictObject({
   ...common,
   action: z.literal('inventory.writeoff_stock_batch'),
-  productId: brainV2Id,
-  variantId: brainV2Id.nullable().optional(),
+  productId: brainV2ProductId,
+  variantId: brainV2VariantId.nullable().optional(),
   batchId: brainV2Id,
   op: z.enum(['outbound', 'loss', 'stocktake_loss']),
   quantity: positiveQuantity.optional(),
@@ -933,7 +933,7 @@ const receiptData = z.strictObject({
     'after_sale.create_case', 'support.upsert_public_kb_faq',
     'order.cancel_or_close', 'user.update_pricing_and_tier', 'user.update_credit_account',
   ]),
-  subjectId: z.union([brainV2Id, brainV2BrandId]),
+  subjectId: z.union([brainV2Id, brainV2BrandId, brainV2ProductId]),
   status: z.enum([
     'sent', 'confirmed', 'draft', 'ordered', 'dispatched', 'received',
     'saved', 'in_progress', 'approved', 'paid', 'posted', 'recorded',
@@ -975,7 +975,7 @@ const receiptData = z.strictObject({
   tier: z.string().max(64).optional(),
   organizationId: brainV2Id.optional(), organizationStatus: z.string().optional(),
   researchGroupId: brainV2Id.optional(),
-  productId: brainV2Id.optional(),
+  productId: brainV2ProductId.optional(),
   brandId: brainV2BrandId.optional(),
   inventoryAccountId: brainV2Id.optional(),
   batchId: brainV2Id.optional(),
