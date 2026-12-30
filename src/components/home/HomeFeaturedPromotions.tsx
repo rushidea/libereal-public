@@ -8,12 +8,14 @@ import HomeSectionHeader from '@/components/home/HomeSectionHeader';
 import { HOME_HERO_SCHEDULE } from '@/data/home-promotion-campaigns';
 import {
   resolveActiveHomeHero,
+  type HeroVendorOffer,
   type HomeHeroScheduleConfig,
 } from '@/lib/home-hero-schedule';
 import { uiSurfaces } from '@/lib/ui-surfaces';
 
 const AUTO_SCROLL_INITIAL_DELAY_MS = 1_800;
 const AUTO_SCROLL_INTERVAL_MS = 3_600;
+const SCROLL_NORMALIZE_DEBOUNCE_MS = 140;
 const TOUCH_RESUME_COOLDOWN_MS = 2_500;
 const TOUCH_MOUSE_SYNTHETIC_GUARD_MS = 1_000;
 const POINTER_FOCUS_GUARD_MS = 500;
@@ -28,6 +30,136 @@ type HomeFeaturedPromotionsProps = {
   previewId?: string | null;
 };
 
+function getTrackMetrics(
+  track: HTMLDivElement,
+  featuredCount: number,
+): { stepPx: number; loopWidth: number } {
+  const cards = track.querySelectorAll<HTMLElement>('[data-featured-card]');
+  const firstClone = track.querySelector<HTMLElement>('[data-featured-clone]');
+  let stepPx = FALLBACK_CARD_STEP_PX;
+
+  if (cards.length >= 2) {
+    const pitch =
+      cards[1].getBoundingClientRect().left -
+      cards[0].getBoundingClientRect().left;
+    if (pitch > 0) {
+      stepPx = pitch;
+    }
+  }
+  if (stepPx === FALLBACK_CARD_STEP_PX && cards.length >= 1) {
+    const cardWidth = cards[0].getBoundingClientRect().width;
+    if (cardWidth > 0) {
+      const style =
+        typeof window !== 'undefined' ? window.getComputedStyle(track) : null;
+      const parsedGap = Number.parseFloat(
+        style?.columnGap || style?.gap || '',
+      );
+      const gapPx =
+        Number.isFinite(parsedGap) && parsedGap >= 0
+          ? parsedGap
+          : DEFAULT_CARD_GAP_PX;
+      stepPx = cardWidth + gapPx;
+    }
+  }
+
+  let loopWidth = 0;
+  if (firstClone && cards.length >= 1) {
+    const rectDelta =
+      firstClone.getBoundingClientRect().left -
+      cards[0].getBoundingClientRect().left;
+    if (rectDelta > 0) {
+      loopWidth = rectDelta;
+    } else {
+      const offsetDelta = firstClone.offsetLeft - cards[0].offsetLeft;
+      if (offsetDelta > 0) {
+        loopWidth = offsetDelta;
+      }
+    }
+  }
+  if (loopWidth <= 0 && featuredCount > 0) {
+    loopWidth = featuredCount * stepPx;
+  }
+
+  return { stepPx, loopWidth };
+}
+
+function renderFeaturedOfferCard(
+  offer: HeroVendorOffer,
+  isCarousel: boolean,
+  isClone: boolean,
+) {
+  const poster = offer.spotlight;
+  const imageAlt = isClone ? '' : (poster?.alt ?? '');
+
+  return (
+    <Link
+      key={isClone ? `${offer.id}__loop` : offer.id}
+      href={offer.href}
+      data-light-tier="card"
+      data-featured-card={isClone ? undefined : 'true'}
+      data-featured-clone={isClone ? 'true' : undefined}
+      aria-hidden={isClone ? 'true' : undefined}
+      tabIndex={isClone ? -1 : undefined}
+      className={`group flex min-w-0 flex-col overflow-hidden rounded-brand-lg border border-[var(--surface-border)] ${uiSurfaces.panel} ${uiSurfaces.lightCard} motion-safe:transition-colors hover:border-[var(--brand-color-primary-border-hover)] ${uiSurfaces.focusRing} ${
+        isCarousel
+          ? 'w-[82vw] max-w-[300px] shrink-0 snap-start sm:w-[calc((100%-1rem)/2)] sm:max-w-none lg:w-[calc((100%-3rem)/4)]'
+          : ''
+      }`}
+    >
+      {poster?.image ? (
+        <div className="relative aspect-[16/9] w-full overflow-hidden bg-[var(--surface-muted)]">
+          <Image
+            src={poster.image}
+            alt={imageAlt}
+            fill
+            sizes="(max-width: 639px) 100vw, (max-width: 1023px) 50vw, 25vw"
+            className={`object-cover ${
+              poster.darkImage
+                ? uiSurfaces.lightDualDay
+                : uiSurfaces.lightMedia
+            } motion-safe:transition-transform motion-safe:duration-300 motion-safe:group-hover:scale-[1.015]`}
+          />
+          {poster.darkImage ? (
+            <Image
+              src={poster.darkImage}
+              alt={imageAlt}
+              fill
+              sizes="(max-width: 639px) 100vw, (max-width: 1023px) 50vw, 25vw"
+              className={`object-cover ${uiSurfaces.lightDualNight} motion-safe:transition-transform motion-safe:duration-300 motion-safe:group-hover:scale-[1.015]`}
+            />
+          ) : null}
+        </div>
+      ) : null}
+
+      <div className="flex flex-1 flex-col justify-between p-4">
+        <div>
+          <h3
+            className={`text-[length:var(--type-card-title-compact)] font-medium leading-[var(--type-leading-card-title)] ${uiSurfaces.titleText}`}
+          >
+            <span className="whitespace-nowrap">{offer.brand}</span>
+            {offer.shortTitle ? <span> · {offer.shortTitle}</span> : null}
+          </h3>
+          <p
+            className={`mt-1 line-clamp-2 text-xs leading-[1.5] tabular-nums ${uiSurfaces.textSecondary}`}
+          >
+            {offer.benefitLine}
+          </p>
+        </div>
+
+        <span
+          className={`mt-3 inline-flex items-center gap-1 text-[length:var(--type-card-button)] font-medium ${uiSurfaces.textInteractive}`}
+        >
+          查看专场
+          <ArrowRight
+            className="h-3.5 w-3.5 motion-safe:transition-transform motion-safe:group-hover:translate-x-0.5"
+            aria-hidden="true"
+          />
+        </span>
+      </div>
+    </Link>
+  );
+}
+
 export default function HomeFeaturedPromotions({
   schedule = HOME_HERO_SCHEDULE,
   now,
@@ -36,9 +168,12 @@ export default function HomeFeaturedPromotions({
 }: HomeFeaturedPromotionsProps = {}) {
   const sectionRef = useRef<HTMLElement | null>(null);
   const trackRef = useRef<HTMLDivElement | null>(null);
+  const scrollNormalizeTimerRef = useRef<number | null>(null);
   const touchResumeTimerRef = useRef<number | null>(null);
   const pointerFocusTimerRef = useRef<number | null>(null);
   const pointerDownRef = useRef(false);
+  const touchActiveRef = useRef(false);
+  const mousePressedRef = useRef(false);
   const lastTouchTimeRef = useRef(0);
   const hoverPausedRef = useRef(false);
   const focusPausedRef = useRef(false);
@@ -144,6 +279,10 @@ export default function HomeFeaturedPromotions({
 
   useEffect(() => {
     return () => {
+      if (scrollNormalizeTimerRef.current !== null) {
+        window.clearTimeout(scrollNormalizeTimerRef.current);
+        scrollNormalizeTimerRef.current = null;
+      }
       if (touchResumeTimerRef.current !== null) {
         window.clearTimeout(touchResumeTimerRef.current);
         touchResumeTimerRef.current = null;
@@ -155,49 +294,63 @@ export default function HomeFeaturedPromotions({
     };
   }, []);
 
+  const clearScrollNormalizeTimer = useCallback(() => {
+    if (scrollNormalizeTimerRef.current !== null) {
+      window.clearTimeout(scrollNormalizeTimerRef.current);
+      scrollNormalizeTimerRef.current = null;
+    }
+  }, []);
+
+  const scheduleScrollNormalize = useCallback(() => {
+    if (!shouldAutoScrollTrack) return;
+    clearScrollNormalizeTimer();
+    scrollNormalizeTimerRef.current = window.setTimeout(() => {
+      scrollNormalizeTimerRef.current = null;
+      if (touchActiveRef.current || mousePressedRef.current) return;
+      const track = trackRef.current;
+      if (!track || track.dataset.loopMode !== 'seamless') return;
+      const { loopWidth } = getTrackMetrics(track, featuredCount);
+      if (loopWidth > 0 && track.scrollLeft >= loopWidth - 1) {
+        const normalized = track.scrollLeft - loopWidth;
+        track.scrollLeft = Math.max(
+          0,
+          normalized >= loopWidth ? normalized % loopWidth : normalized,
+        );
+      }
+    }, SCROLL_NORMALIZE_DEBOUNCE_MS);
+  }, [clearScrollNormalizeTimer, featuredCount, shouldAutoScrollTrack]);
+
+  useEffect(() => {
+    if (!shouldAutoScrollTrack || typeof window === 'undefined') {
+      return undefined;
+    }
+    const handlePointerRelease = () => {
+      if (!mousePressedRef.current) return;
+      mousePressedRef.current = false;
+      scheduleScrollNormalize();
+    };
+    window.addEventListener('mouseup', handlePointerRelease);
+    window.addEventListener('dragend', handlePointerRelease);
+    return () => {
+      window.removeEventListener('mouseup', handlePointerRelease);
+      window.removeEventListener('dragend', handlePointerRelease);
+    };
+  }, [scheduleScrollNormalize, shouldAutoScrollTrack]);
+
   const scrollTrackByCard = useCallback(
     (direction: -1 | 1) => {
       const track = trackRef.current;
       if (!track) return;
-      const cards = track.querySelectorAll<HTMLElement>('[data-featured-card]');
-      let stepPx = FALLBACK_CARD_STEP_PX;
 
-      if (cards.length >= 2) {
-        const pitch =
-          cards[1].getBoundingClientRect().left -
-          cards[0].getBoundingClientRect().left;
-        if (pitch > 0) {
-          stepPx = pitch;
-        }
-      }
-      if (stepPx === FALLBACK_CARD_STEP_PX && cards.length >= 1) {
-        const cardWidth = cards[0].getBoundingClientRect().width;
-        if (cardWidth > 0) {
-          const style =
-            typeof window !== 'undefined' ? window.getComputedStyle(track) : null;
-          const parsedGap = Number.parseFloat(
-            style?.columnGap || style?.gap || '',
-          );
-          const gapPx =
-            Number.isFinite(parsedGap) && parsedGap >= 0
-              ? parsedGap
-              : DEFAULT_CARD_GAP_PX;
-          stepPx = cardWidth + gapPx;
-        }
-      }
+      clearScrollNormalizeTimer();
 
+      const { stepPx, loopWidth } = getTrackMetrics(track, featuredCount);
       const behavior: ScrollBehavior = prefersReducedMotion ? 'auto' : 'smooth';
 
       if (direction === 1) {
-        const atEnd =
-          track.scrollWidth > track.clientWidth &&
-          track.scrollLeft + track.clientWidth >=
-            track.scrollWidth - SCROLL_EDGE_TOLERANCE_PX;
-        if (atEnd) {
-          if (typeof track.scrollTo === 'function') {
-            track.scrollTo({ left: 0, behavior });
-          }
-          return;
+        if (loopWidth > 0 && track.scrollLeft >= loopWidth - SCROLL_EDGE_TOLERANCE_PX) {
+          track.scrollLeft = Math.max(0, track.scrollLeft - loopWidth);
+          void track.offsetWidth;
         }
         if (typeof track.scrollBy === 'function') {
           track.scrollBy({ left: stepPx, behavior });
@@ -205,22 +358,20 @@ export default function HomeFeaturedPromotions({
         return;
       }
 
-      const atStart = track.scrollLeft <= SCROLL_EDGE_TOLERANCE_PX;
-      if (atStart && track.scrollWidth > track.clientWidth) {
-        if (typeof track.scrollTo === 'function') {
-          track.scrollTo({
-            left: Math.max(0, track.scrollWidth - track.clientWidth),
-            behavior,
-          });
-        }
-        return;
+      if (loopWidth > 0 && track.scrollLeft <= SCROLL_EDGE_TOLERANCE_PX) {
+        track.scrollLeft = track.scrollLeft + loopWidth;
+        void track.offsetWidth;
       }
       if (typeof track.scrollBy === 'function') {
         track.scrollBy({ left: -stepPx, behavior });
       }
     },
-    [prefersReducedMotion],
+    [clearScrollNormalizeTimer, featuredCount, prefersReducedMotion],
   );
+
+  const handleTrackScroll = useCallback(() => {
+    scheduleScrollNormalize();
+  }, [scheduleScrollNormalize]);
 
   const isAutoScrollActive =
     shouldAutoScrollTrack && isInView && !isPaused && !prefersReducedMotion;
@@ -297,8 +448,18 @@ export default function HomeFeaturedPromotions({
     syncPausedState();
   };
 
+  const handleMouseDownCapture = () => {
+    if (shouldAutoScrollTrack) {
+      mousePressedRef.current = true;
+      clearScrollNormalizeTimer();
+    }
+    markPointerInteraction();
+  };
+
   const handleTouchStart = () => {
     if (!shouldAutoScrollTrack) return;
+    touchActiveRef.current = true;
+    clearScrollNormalizeTimer();
     lastTouchTimeRef.current = Date.now();
     markPointerInteraction();
     if (touchResumeTimerRef.current !== null) {
@@ -310,7 +471,9 @@ export default function HomeFeaturedPromotions({
   };
 
   const handleTouchEnd = () => {
+    touchActiveRef.current = false;
     lastTouchTimeRef.current = Date.now();
+    scheduleScrollNormalize();
     if (touchResumeTimerRef.current !== null) {
       window.clearTimeout(touchResumeTimerRef.current);
     }
@@ -330,7 +493,7 @@ export default function HomeFeaturedPromotions({
       ref={sectionRef}
       className="px-4 pt-10 sm:px-6 sm:pt-14"
       aria-label="重点品牌专场"
-      onMouseDownCapture={markPointerInteraction}
+      onMouseDownCapture={handleMouseDownCapture}
       onMouseEnter={handleMouseEnter}
       onMouseLeave={handleMouseLeave}
       onFocusCapture={handleFocusCapture}
@@ -370,80 +533,23 @@ export default function HomeFeaturedPromotions({
         <div
           ref={trackRef}
           data-featured-layout={shouldAutoScrollTrack ? 'carousel' : 'grid'}
+          data-loop-mode={shouldAutoScrollTrack ? 'seamless' : undefined}
           data-auto-scroll-active={isAutoScrollActive ? 'true' : 'false'}
+          onScroll={shouldAutoScrollTrack ? handleTrackScroll : undefined}
           className={
             shouldAutoScrollTrack
-              ? 'flex snap-x snap-mandatory gap-4 overflow-x-auto pb-2 [scrollbar-width:none] motion-safe:scroll-smooth [&::-webkit-scrollbar]:hidden'
+              ? 'flex snap-x snap-proximity gap-4 overflow-x-auto pb-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden'
               : 'grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4'
           }
         >
-          {resolved.featuredOffers.map((offer) => {
-            const poster = offer.spotlight;
-            return (
-              <Link
-                key={offer.id}
-                href={offer.href}
-                data-light-tier="card"
-                data-featured-card="true"
-                className={`group flex min-w-0 flex-col overflow-hidden rounded-brand-lg border border-[var(--surface-border)] ${uiSurfaces.panel} ${uiSurfaces.lightCard} motion-safe:transition-colors hover:border-[var(--brand-color-primary-border-hover)] ${uiSurfaces.focusRing} ${
-                  shouldAutoScrollTrack
-                    ? 'w-[82vw] max-w-[300px] shrink-0 snap-start sm:w-[calc((100%-1rem)/2)] sm:max-w-none lg:w-[calc((100%-3rem)/4)]'
-                    : ''
-                }`}
-              >
-                {poster?.image ? (
-                  <div className="relative aspect-[16/9] w-full overflow-hidden bg-[var(--surface-muted)]">
-                    <Image
-                      src={poster.image}
-                      alt={poster.alt}
-                      fill
-                      sizes="(max-width: 639px) 100vw, (max-width: 1023px) 50vw, 25vw"
-                      className={`object-cover ${
-                        poster.darkImage
-                          ? uiSurfaces.lightDualDay
-                          : uiSurfaces.lightMedia
-                      } motion-safe:transition-transform motion-safe:duration-300 motion-safe:group-hover:scale-[1.015]`}
-                    />
-                    {poster.darkImage ? (
-                      <Image
-                        src={poster.darkImage}
-                        alt={poster.alt}
-                        fill
-                        sizes="(max-width: 639px) 100vw, (max-width: 1023px) 50vw, 25vw"
-                        className={`object-cover ${uiSurfaces.lightDualNight} motion-safe:transition-transform motion-safe:duration-300 motion-safe:group-hover:scale-[1.015]`}
-                      />
-                    ) : null}
-                  </div>
-                ) : null}
-
-                <div className="flex flex-1 flex-col justify-between p-4">
-                  <div>
-                    <h3
-                      className={`text-[length:var(--type-card-title-compact)] font-medium leading-[var(--type-leading-card-title)] ${uiSurfaces.titleText}`}
-                    >
-                      <span className="whitespace-nowrap">{offer.brand}</span>
-                      {offer.shortTitle ? <span> · {offer.shortTitle}</span> : null}
-                    </h3>
-                    <p
-                      className={`mt-1 line-clamp-2 text-xs leading-[1.5] tabular-nums ${uiSurfaces.textSecondary}`}
-                    >
-                      {offer.benefitLine}
-                    </p>
-                  </div>
-
-                  <span
-                    className={`mt-3 inline-flex items-center gap-1 text-[length:var(--type-card-button)] font-medium ${uiSurfaces.textInteractive}`}
-                  >
-                    查看专场
-                    <ArrowRight
-                      className="h-3.5 w-3.5 motion-safe:transition-transform motion-safe:group-hover:translate-x-0.5"
-                      aria-hidden="true"
-                    />
-                  </span>
-                </div>
-              </Link>
-            );
-          })}
+          {resolved.featuredOffers.map((offer) =>
+            renderFeaturedOfferCard(offer, shouldAutoScrollTrack, false),
+          )}
+          {shouldAutoScrollTrack
+            ? resolved.featuredOffers.map((offer) =>
+                renderFeaturedOfferCard(offer, true, true),
+              )
+            : null}
         </div>
       </div>
     </section>
