@@ -209,6 +209,13 @@ export const brandDescriptions: Record<string, BrandDescription> = {
     detail: `ProImmune Pro5® MHC Pentamer 等产品用于流式检测抗原特异性 CD8+ T 细胞应答，具体等位基因与多肽组合请按需求询价确认。`,
     subBrands: [],
   },
+  'Cykine': {
+    name: 'Cykine（赛因生物）',
+    aliases: ['赛因生物', 'Cykine Biotechnology'],
+    description: '赛因生物（Cykine）专注于高纯度、低内毒素重组蛋白与细胞因子研发生产，涵盖白细胞介素、生长因子、干扰素、集落刺激因子、肿瘤坏死因子、神经营养因子及骨形态发生相关因子等常用科研蛋白。',
+    detail: `Cykine（赛因生物）提供人、小鼠及大鼠等多种属的 E. coli 表达重组细胞因子与生物活性蛋白，涵盖 5μg、10μg、50μg、100μg 与 1mg 常用包装规格，适用于细胞增殖、分化诱导与免疫学研究。`,
+    subBrands: [],
+  },
 };
 
 export const inquiryBrands = Object.entries(brandDescriptions)
