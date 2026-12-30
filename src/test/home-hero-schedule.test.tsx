@@ -448,6 +448,19 @@ describe('HomeCampaignHero & HomeFeaturedPromotions separation', () => {
         endsAt: '2099-12-31T23:59:59.000Z',
         ready: true,
         priority: 100 - index,
+        ...(index === 1
+          ? {
+              spotlight: {
+                eyebrow: '合成海报',
+                heading: '合成主标题',
+                description: '合成测试描述',
+                cta: '查看活动',
+                image: '/images/home/hero-workbench-day-v1.webp',
+                darkImage: '/images/home/hero-workbench-night-v1.webp',
+                alt: '合成专场日夜海报',
+              },
+            }
+          : {}),
       })),
     };
 
@@ -460,7 +473,26 @@ describe('HomeCampaignHero & HomeFeaturedPromotions separation', () => {
 
     const track = container.querySelector('[data-featured-layout="carousel"]') as HTMLDivElement;
     expect(track).not.toBeNull();
+    expect(track.getAttribute('data-loop-mode')).toBe('seamless');
     expect(track.getAttribute('data-auto-scroll-active')).toBe('false');
+    expect(track.className).not.toContain('scroll-smooth');
+
+    // Primary cards remain accessible; seamless continuation clones stay hidden from AT & Tab order
+    const primaryCards = track.querySelectorAll('[data-featured-card="true"]');
+    const cloneCards = track.querySelectorAll('[data-featured-clone="true"]');
+    expect(primaryCards.length).toBe(6);
+    expect(cloneCards.length).toBe(6);
+    cloneCards.forEach((clone) => {
+      expect(clone.getAttribute('aria-hidden')).toBe('true');
+      expect(clone.getAttribute('tabindex')).toBe('-1');
+    });
+    expect(screen.getAllByRole('link')).toHaveLength(7); // 1「全部促销」 + 6 primary cards
+    const primaryImages = primaryCards[0].querySelectorAll('img');
+    const cloneImages = cloneCards[0].querySelectorAll('img');
+    expect(primaryImages).toHaveLength(2);
+    expect(cloneImages).toHaveLength(2);
+    primaryImages.forEach((img) => expect(img.getAttribute('alt')).toBe('合成专场日夜海报'));
+    cloneImages.forEach((img) => expect(img.getAttribute('alt')).toBe(''));
 
     const prevButton = screen.getByRole('button', { name: '上一组品牌专场' });
     const nextButton = screen.getByRole('button', { name: '下一组品牌专场' });
@@ -470,7 +502,7 @@ describe('HomeCampaignHero & HomeFeaturedPromotions separation', () => {
     const scrollByMock = vi.fn();
     const scrollToMock = vi.fn();
     Object.defineProperty(track, 'clientWidth', { configurable: true, value: 960 });
-    Object.defineProperty(track, 'scrollWidth', { configurable: true, value: 1800 });
+    Object.defineProperty(track, 'scrollWidth', { configurable: true, value: 3600 });
     Object.defineProperty(track, 'scrollLeft', { configurable: true, writable: true, value: 0 });
     track.scrollBy = scrollByMock;
     track.scrollTo = scrollToMock;
@@ -511,17 +543,66 @@ describe('HomeCampaignHero & HomeFeaturedPromotions separation', () => {
     fireEvent.click(nextButton);
     expect(scrollByMock).toHaveBeenCalledTimes(3);
 
+    // Seamless backward wrap at start: shifts silently to loopWidth (1800) and scrolls left by one card
     track.scrollLeft = 0;
     fireEvent.click(prevButton);
-    expect(scrollToMock).toHaveBeenCalledWith({ left: 840, behavior: 'smooth' });
+    expect(track.scrollLeft).toBe(1800);
+    expect(scrollByMock).toHaveBeenLastCalledWith({ left: -300, behavior: 'smooth' });
+    expect(scrollToMock).not.toHaveBeenCalled();
 
-    // End wrap-around
-    track.scrollLeft = 840;
+    // Seamless forward wrap at loopWidth (1800): normalizes silently to 0 and scrolls forward by one card (never rewinds)
+    track.scrollLeft = 1800;
     fireEvent.click(nextButton);
-    expect(scrollToMock).toHaveBeenLastCalledWith({ left: 0, behavior: 'smooth' });
+    expect(track.scrollLeft).toBe(0);
+    expect(scrollByMock).toHaveBeenLastCalledWith({ left: 300, behavior: 'smooth' });
+    expect(scrollToMock).not.toHaveBeenCalled();
+
+    // Auto-scroll tick at end also continues forward seamlessly without calling scrollTo({ left: 0 })
+    track.scrollLeft = 1800;
+    act(() => {
+      vi.advanceTimersByTime(1_800);
+    });
+    expect(track.scrollLeft).toBe(0);
+    expect(scrollByMock).toHaveBeenLastCalledWith({ left: 300, behavior: 'smooth' });
+    expect(scrollToMock).not.toHaveBeenCalled();
+
+    // Manual scroll settle debounce silently normalizes past loopWidth back into [0, loopWidth)
+    track.scrollLeft = 1820;
+    fireEvent.scroll(track);
+    expect(track.scrollLeft).toBe(1820);
+    act(() => {
+      vi.advanceTimersByTime(140);
+    });
+    expect(track.scrollLeft).toBe(20);
+
+    // Subpixel settle near loopWidth (1799.5) normalizes cleanly to 0
+    track.scrollLeft = 1799.5;
+    fireEvent.scroll(track);
+    act(() => {
+      vi.advanceTimersByTime(140);
+    });
+    expect(track.scrollLeft).toBe(0);
+
+    // Active touch press defers scroll normalization until touchEnd + 140ms so taps are never swallowed
+    track.scrollLeft = 1820;
+    fireEvent.touchStart(track);
+    fireEvent.scroll(track);
+    act(() => {
+      vi.advanceTimersByTime(300);
+    });
+    expect(track.scrollLeft).toBe(1820);
+    fireEvent.touchEnd(track);
+    act(() => {
+      vi.advanceTimersByTime(140);
+    });
+    expect(track.scrollLeft).toBe(20);
+    act(() => {
+      vi.advanceTimersByTime(2_500);
+    });
 
     // Pointer click on prev/next must not latch keyboard focus pause
     fireEvent.mouseDown(nextButton);
+    fireEvent.mouseUp(window);
     fireEvent.focus(nextButton);
     fireEvent.click(nextButton);
     expect(track.getAttribute('data-auto-scroll-active')).toBe('true');
