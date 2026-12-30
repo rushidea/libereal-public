@@ -3,7 +3,9 @@ import { join } from 'node:path';
 import type { Prisma } from '@prisma/client';
 import { z } from 'zod';
 import { isAdminEmail } from '@/lib/auth-helpers';
+import { isPostDeliveryPaymentMethod } from '@/data/payment-methods';
 import { recordWithdrawalsAwaitingAlipayReview } from '@/lib/admin-order-withdrawal';
+import { recordManualTier, templateChanges } from '@/lib/admin-user-mutations';
 import { afterSaleIssues } from '@/lib/after-sale-options';
 import { buildLegacyInstitution, buildLegacySchoolFields } from '@/data/institution-profile';
 import {
@@ -34,27 +36,37 @@ import { LetterError } from '@/lib/business-letter-render';
 import { previewLetterContact, readContact, saveLetterContact } from '@/lib/business-letter-contacts';
 import { bankTraceKey } from '@/lib/bank-document';
 import { reviewCommerceLinesWithCatalog } from '@/lib/commerce-line-catalog';
+import { restoreRedeemedOrderCoupons } from '@/lib/coupon-service';
+import {
+  ensureCreditAccount,
+  parseTemporaryUntilInput,
+  releaseOrderReceivableOnCancellation,
+} from '@/lib/customer-credit';
+import { TIERS } from '@/lib/discount';
 import { applyFinanceAction, canMatchSupplierFinance, previewFinanceAction, type FinanceInput } from '@/lib/finance-actions';
 import { financeIdentity, financeWorkspace, invoiceTriggers } from '@/lib/finance-workspace';
 import { invoicePlanStartsAt } from '@/lib/finance-invoice-timeline';
 import { SITE_LEGAL_NAME } from '@/lib/seo/site-identity';
 import { previewParcelEvent, recordParcelEvent } from '@/lib/fulfillment-events';
-import { ensureLocalStockShipment } from '@/lib/fulfillment-legacy';
+import { ensureLocalStockShipment, requirePhysicalStatus } from '@/lib/fulfillment-legacy';
 import { dispatchParcel, previewDispatchParcel, updateParcelTracking } from '@/lib/fulfillment-parcels';
 import { parcelInclude } from '@/lib/fulfillment-records';
 import { receiptInventoryOptions, selectReceiptInventory } from '@/lib/fulfillment-stock';
 import { normalizeAdminIdentity } from '@/lib/identity-options';
 import { currentCatalogRepricingDraft, InquiryQuotePublishRejected, persistInquiryQuotePublication } from '@/lib/inquiry-quote-publish';
-import { adjustInventoryBatch, receiveInventoryBatch, shipOrderInventory } from '@/lib/inventory';
+import { adjustInventoryBatch, receiveInventoryBatch, releaseOrderInventory, shipOrderInventory } from '@/lib/inventory';
 import { isApiTrackingSupported } from '@/lib/logistics/adapters';
 import { normalizePhoneLast4 } from '@/lib/logistics/carrier-registry';
 import { ensureShipmentTracking, reconcileAlreadySignedOutboundShipments, syncTrackingRecords } from '@/lib/logistics/sync-service';
 import { acceptMerchantOrder } from '@/lib/merchant-order-acceptance';
 import { applyOrderAmountAdjustment } from '@/lib/order-amount-adjustment';
 import { orderApprovalConflict } from '@/lib/order-approval';
-import { jsonObject } from '@/lib/order-catalog-repricing';
-import { fulfillmentStatus, validateShipmentItems } from '@/lib/order-domain';
-import { receivableOccupiesCredit } from '@/lib/order-finance-access';
+import { closeOrderRepricing, jsonObject } from '@/lib/order-catalog-repricing';
+import { assertOrderTransition, fulfillmentStatus, isInactiveOrderStatus, requiresPaidAlipayRefund, validateShipmentItems } from '@/lib/order-domain';
+import { orderStatusRequiresFinanceWrite, receivableOccupiesCredit } from '@/lib/order-finance-access';
+import { alipayReceiptWhere } from '@/lib/payment-concurrency';
+import { POINTS_REFUND_FAILED, refundOrderPointsProportionally, requirePointsRefund } from '@/lib/points-checkout-service';
+import { reverseAllOrderDualWalletLinesOnCancel } from '@/lib/points-dual-wallet-service';
 import {
   isFullyPaidByBluePointsOrder,
   requiresOrderInvoice,
@@ -102,6 +114,7 @@ import {
   brainV2PurchaseContext,
   brainV2ResearchGroupVersion,
   brainV2SupplierProfileVersion,
+  brainV2UserCreditVersion,
   brainV2UserSelect,
   brainV2UserVersion,
   computeCustomerInvoiceEligibility,
@@ -749,6 +762,37 @@ const tier3ApproveCouponSchema = z.strictObject({
   reason: note,
 });
 
+const tier3OrderCancelOrCloseSchema = z.strictObject({
+  ...common,
+  action: z.literal('order.cancel_or_close'),
+  orderId: brainV2Id,
+  status: z.enum(['cancelled', 'closed']),
+  reason: note,
+});
+
+const tier3UserUpdatePricingAndTierSchema = z.strictObject({
+  ...common,
+  action: z.literal('user.update_pricing_and_tier'),
+  userId: brainV2Id,
+  tier: z.string().trim().min(1).max(64).optional(),
+  discountRate: z.number().finite().min(0).max(2).nullable().optional(),
+  brandDiscounts: z.record(z.string().trim().min(1).max(120), z.number().finite().min(0).max(2)).nullable().optional(),
+  sourceTemplateId: brainV2Id.nullable().optional(),
+  reason: note,
+});
+
+const tier3UserUpdateCreditAccountSchema = z.strictObject({
+  ...common,
+  action: z.literal('user.update_credit_account'),
+  userId: brainV2Id,
+  overrideLimit: z.number().finite().min(0).max(100_000_000).refine(maxTwoDecimals).nullable().optional(),
+  temporaryLimit: z.number().finite().min(0).max(100_000_000).refine(maxTwoDecimals).optional(),
+  temporaryUntil: z.string().trim().max(64).nullable().optional(),
+  paymentTermDays: z.number().int().min(1).max(365).optional(),
+  status: z.enum(['active', 'paused', 'credit_limited', 'overdue_hold']).optional(),
+  reason: note,
+});
+
 const tier3BaseSchemas = [
   tier3CashPostingSchema,
   tier3PurchaseApproveSchema,
@@ -761,6 +805,9 @@ const tier3BaseSchemas = [
   tier3InventoryWriteoffSchema,
   tier3BrandDiscountSchema,
   tier3ApproveCouponSchema,
+  tier3OrderCancelOrCloseSchema,
+  tier3UserUpdatePricingAndTierSchema,
+  tier3UserUpdateCreditAccountSchema,
 ] as const;
 
 const tier3ChallengeSchema = z.discriminatedUnion('action', tier3BaseSchemas);
@@ -776,6 +823,9 @@ const tier3ExecuteSchemas = [
   tier3InventoryWriteoffSchema.extend({ yubikeyAssertion: yubikeyAssertionSchema }),
   tier3BrandDiscountSchema.extend({ yubikeyAssertion: yubikeyAssertionSchema }),
   tier3ApproveCouponSchema.extend({ yubikeyAssertion: yubikeyAssertionSchema }),
+  tier3OrderCancelOrCloseSchema.extend({ yubikeyAssertion: yubikeyAssertionSchema }),
+  tier3UserUpdatePricingAndTierSchema.extend({ yubikeyAssertion: yubikeyAssertionSchema }),
+  tier3UserUpdateCreditAccountSchema.extend({ yubikeyAssertion: yubikeyAssertionSchema }),
 ] as const;
 
 const inputSchema = z.discriminatedUnion('action', [
@@ -840,6 +890,9 @@ const permissions = {
   'order.archive_settled': ['orders.read', 'orders.write'],
   'after_sale.create_case': ['orders.read', 'orders.write'],
   'support.upsert_public_kb_faq': ['content.write'],
+  'order.cancel_or_close': ['orders.read', 'orders.write'],
+  'user.update_pricing_and_tier': ['pricing.write'],
+  'user.update_credit_account': ['finance.write'],
 } as const satisfies Record<Input['action'], readonly AdminPermissionKey[]>;
 
 const transaction = { isolationLevel: 'Serializable', timeout: 15_000, maxWait: 5_000 } as const;
@@ -878,6 +931,7 @@ const receiptData = z.strictObject({
     'marketing.fulfill_points_redemption', 'marketing.upsert_wechat_article_draft',
     'order.update_shipping_info', 'order.archive_settled',
     'after_sale.create_case', 'support.upsert_public_kb_faq',
+    'order.cancel_or_close', 'user.update_pricing_and_tier', 'user.update_credit_account',
   ]),
   subjectId: z.union([brainV2Id, brainV2BrandId]),
   status: z.enum([
@@ -917,6 +971,8 @@ const receiptData = z.strictObject({
   activityId: brainV2Id.optional(), contactId: brainV2Id.optional(),
   supplierId: brainV2Id.optional(), agreementIds: z.array(brainV2Id).optional(),
   userId: brainV2Id.optional(),
+  creditAccountId: brainV2Id.optional(),
+  tier: z.string().max(64).optional(),
   organizationId: brainV2Id.optional(), organizationStatus: z.string().optional(),
   researchGroupId: brainV2Id.optional(),
   productId: brainV2Id.optional(),
@@ -1040,6 +1096,46 @@ function validateActionCrossFields(parsed: AnyActionInput) {
     }
     if (parsed.publishedDate && !isValidIsoCalendarDate(parsed.publishedDate)) {
       throw new BrainV2Error(400, 'INVALID_BRAIN_V2_REQUEST');
+    }
+  }
+  if (parsed.action === 'user.update_pricing_and_tier') {
+    if (
+      parsed.tier === undefined
+      && parsed.discountRate === undefined
+      && parsed.brandDiscounts === undefined
+      && parsed.sourceTemplateId === undefined
+    ) {
+      throw new BrainV2Error(400, 'INVALID_BRAIN_V2_REQUEST');
+    }
+    if (
+      parsed.sourceTemplateId !== undefined
+      && parsed.sourceTemplateId !== null
+      && (parsed.discountRate !== undefined || parsed.brandDiscounts !== undefined)
+    ) {
+      throw new BrainV2Error(400, 'INVALID_BRAIN_V2_REQUEST');
+    }
+    if (parsed.brandDiscounts && Object.keys(parsed.brandDiscounts).length > 200) {
+      throw new BrainV2Error(400, 'INVALID_BRAIN_V2_REQUEST');
+    }
+  }
+  if (parsed.action === 'user.update_credit_account') {
+    if (
+      parsed.overrideLimit === undefined
+      && parsed.temporaryLimit === undefined
+      && parsed.temporaryUntil === undefined
+      && parsed.paymentTermDays === undefined
+      && parsed.status === undefined
+    ) {
+      throw new BrainV2Error(400, 'INVALID_BRAIN_V2_REQUEST');
+    }
+    if (parsed.temporaryUntil !== undefined) {
+      const parsedUntil = parseTemporaryUntilInput(parsed.temporaryUntil);
+      if (!parsedUntil.ok) {
+        throw new BrainV2Error(400, 'INVALID_BRAIN_V2_REQUEST');
+      }
+      if ((parsed.temporaryLimit ?? 0) > 0 && parsedUntil.value === null) {
+        throw new BrainV2Error(400, 'TEMPORARY_UNTIL_REQUIRED');
+      }
     }
   }
 }
@@ -1169,6 +1265,15 @@ function authorization(input: AnyActionInput, identity: BrainV2Identity) {
     case 'support.upsert_public_kb_faq':
       allowed = Boolean(policy.contentExecute);
       break;
+    case 'order.cancel_or_close':
+      allowed = Boolean(policy.orderExecute || policy.financeExecute || policy.orderIds?.includes(input.orderId));
+      break;
+    case 'user.update_pricing_and_tier':
+      allowed = Boolean(policy.pricingExecute || policy.userIds?.includes(input.userId));
+      break;
+    case 'user.update_credit_account':
+      allowed = Boolean(policy.financeExecute || policy.userIds?.includes(input.userId));
+      break;
   }
   if (!allowed) throw new BrainV2Error(403, 'BRAIN_V2_TARGET_FORBIDDEN');
   return policy.actorId;
@@ -1262,6 +1367,9 @@ const TIER3_ACTION_LABELS: Record<Tier3Action, string> = {
   'inventory.writeoff_stock_batch': '自有库存出库/报损/盘亏核销',
   'pricing.apply_brand_discount': '调整品牌默认折扣与询价阈值',
   'marketing.approve_coupon': '优惠券二次授权审批',
+  'order.cancel_or_close': '取消或关闭订单',
+  'user.update_pricing_and_tier': '调整客户等级与专属折扣',
+  'user.update_credit_account': '调整客户账期授信额度',
 };
 
 async function buildTier3HumanSummary(
@@ -1455,6 +1563,40 @@ async function buildTier3HumanSummary(
       headline: `签批后执行：${decisionLabel}${targetText} · ${valueText}${maxText}`,
       partyName: coupon?.name ?? input.couponId,
       ...(coupon ? { amountCents: Math.round(coupon.discount * 100) } : {}),
+    };
+  }
+  if (input.action === 'order.cancel_or_close') {
+    const label = input.status === 'closed' ? '关闭订单' : '取消订单';
+    return {
+      ...base,
+      headline: `签批后执行：${label} ${input.orderId}`,
+      orderId: input.orderId,
+    };
+  }
+  if (input.action === 'user.update_pricing_and_tier') {
+    const u = await tx.user.findUnique({ where: { id: input.userId }, select: { name: true, email: true, tier: true } });
+    const parts: string[] = [];
+    if (input.tier !== undefined) parts.push(`等级→${input.tier}`);
+    if (input.discountRate !== undefined) parts.push(input.discountRate === null ? '清除整单折扣' : `整单折扣→${input.discountRate}`);
+    if (input.brandDiscounts !== undefined) parts.push(input.brandDiscounts === null ? '清除品牌折扣' : `品牌折扣 ${Object.keys(input.brandDiscounts).length} 项`);
+    if (input.sourceTemplateId !== undefined) parts.push(input.sourceTemplateId === null ? '解绑折扣模板' : `套用模板 ${input.sourceTemplateId}`);
+    return {
+      ...base,
+      headline: `签批后执行：${u?.name || u?.email || input.userId} ${parts.join(' · ') || '定价更新'}`,
+      partyName: u?.name || u?.email || input.userId,
+    };
+  }
+  if (input.action === 'user.update_credit_account') {
+    const u = await tx.user.findUnique({ where: { id: input.userId }, select: { name: true, email: true } });
+    const parts: string[] = [];
+    if (input.overrideLimit !== undefined) parts.push(input.overrideLimit === null ? '永久额度→按等级默认' : `永久额度→¥${input.overrideLimit.toFixed(2)}`);
+    if (input.temporaryLimit !== undefined) parts.push(`临时额度→¥${input.temporaryLimit.toFixed(2)}`);
+    if (input.paymentTermDays !== undefined) parts.push(`账期→${input.paymentTermDays}天`);
+    if (input.status !== undefined) parts.push(`状态→${input.status}`);
+    return {
+      ...base,
+      headline: `签批后执行：${u?.name || u?.email || input.userId} ${parts.join(' · ') || '授信调整'}`,
+      partyName: u?.name || u?.email || input.userId,
     };
   }
   const adjustOp = 'op' in input ? input.op : 'create';
@@ -4205,6 +4347,9 @@ function domainError(error: unknown) {
       'RECEIVABLE_NOT_FOUND', 'PROCUREMENT_FULFILLMENT_REQUIRED', 'INVENTORY_RESERVATION_NOT_ACTIVE',
       'INVENTORY_RESERVATION_EXCEEDED', 'INSUFFICIENT_ACTUAL_INVENTORY', 'INVENTORY_CATALOG_UNRESOLVED',
       'SHIPMENT_QUANTITY_EXCEEDED', 'ORDER_ITEM_NOT_FOUND', 'INSUFFICIENT_STOCK', 'VARIANT_INSUFFICIENT_STOCK',
+      'INVALID_ORDER_TRANSITION', 'ORDER_CANCELLATION_CONFLICT', 'PAID_ORDER_REFUND_REQUIRED', 'POINTS_REFUND_FAILED',
+      'ALIPAY_REVIEW_PENDING', 'ORDER_HAS_ACTIVE_PURCHASE_OR_FULFILLMENT', 'ORDER_HAS_FINANCE_RECORDS',
+      'ORDER_MISSING_GROUP_FOR_RETURN', 'REBATE_CLAWBACK_CONCURRENCY_CONFLICT',
     ].includes(error.message)) {
       return new BrainV2Error(409, error.message);
     }
@@ -5658,6 +5803,308 @@ async function upsertPublicKbFaqAction(
   };
 }
 
+async function cancelOrCloseOrderAction(
+  tx: Db,
+  input: Extract<AnyActionInput, { action: 'order.cancel_or_close' }>,
+  actor: PurchaseActor,
+): Promise<Effect> {
+  const id = input.orderId;
+  await brainV2OrderBounds(tx, id);
+  const current = await brainV2OrderAcceptance(tx, id);
+  version(current.expectedVersion, input.expectedVersion);
+  const existing = await tx.order.findUnique({
+    where: { id },
+    select: {
+      id: true,
+      customerId: true,
+      email: true,
+      status: true,
+      archivedAt: true,
+      paymentMethod: true,
+      paidAt: true,
+      total: true,
+      pointsDiscount: true,
+      rebatePointsPolicyVersion: true,
+      rebatePointsEarned: true,
+      receivable: { select: { status: true } },
+    },
+  });
+  if (!existing) throw new BrainV2Error(404, 'ORDER_NOT_FOUND');
+  if (existing.archivedAt) throw new BrainV2Error(409, 'ORDER_CANCELLATION_CONFLICT');
+
+  const hasOpenReceivable = isPostDeliveryPaymentMethod(existing.paymentMethod)
+    && receivableOccupiesCredit(existing.receivable?.status);
+  if (orderStatusRequiresFinanceWrite({
+    currentStatus: existing.status,
+    nextStatus: input.status,
+    paymentMethod: existing.paymentMethod,
+    hasOpenReceivable,
+  })) {
+    const actorUser = await tx.user.findUnique({
+      where: { id: actor.id },
+      select: { id: true, email: true, role: true },
+    });
+    const actorPerms = actorUser ? await getAdminPermissions(actorUser, tx) : [];
+    if (!actorPerms.includes('finance.write')) throw new BrainV2Error(403, 'BRAIN_V2_ACTOR_FORBIDDEN');
+  }
+
+  if (requiresPaidAlipayRefund(input.status, existing.paymentMethod, existing.paidAt) || existing.paidAt) {
+    throw new BrainV2Error(409, 'PAID_ORDER_REFUND_REQUIRED');
+  }
+  assertOrderTransition(existing.status, input.status);
+  if (isInactiveOrderStatus(existing.status)) {
+    throw new BrainV2Error(409, 'ORDER_CANCELLATION_CONFLICT');
+  }
+
+  const [activeShipments, activeParcels, openAfterSales, workspace, financeSnapshot] = await Promise.all([
+    tx.shipment.count({ where: { orderId: id, status: { not: 'cancelled' } } }),
+    tx.fulfillmentParcel.count({ where: { orderId: id, status: { not: 'cancelled' } } }),
+    tx.afterSaleCase.count({
+      where: { orderId: id, NOT: { customerState: 'closed', supplierState: { in: ['resolved', 'no_claim'] } } },
+    }),
+    purchaseWorkspace(tx, id),
+    getFinanceSnapshotForBrainV2(tx, id),
+  ]);
+  const hasActivePo = workspace.orders.some(
+    po => po.commitmentState !== 'supplier_cancelled' && (Boolean(po.orderedBefore) || Boolean(po.approvedHash) || po.paidCents > 0),
+  );
+  if (activeShipments > 0 || activeParcels > 0 || openAfterSales > 0 || hasActivePo) {
+    throw new BrainV2Error(409, 'ORDER_HAS_ACTIVE_PURCHASE_OR_FULFILLMENT');
+  }
+  const customerInvoicedCents = financeSnapshot.view.invoicePlans
+    .filter(p => p.side === 'customer')
+    .reduce((sum, p) => sum + p.usedCents, 0);
+  if (financeSnapshot.view.settlementCents > 0 || customerInvoicedCents > 0) {
+    throw new BrainV2Error(409, 'ORDER_HAS_FINANCE_RECORDS');
+  }
+
+  const pendingAlipayReview = await tx.paymentAttempt.findFirst({
+    where: { orderId: id, ...alipayReceiptWhere },
+    select: { id: true },
+  });
+  if (pendingAlipayReview) {
+    throw new BrainV2Error(409, 'ALIPAY_REVIEW_PENDING');
+  }
+  await requirePhysicalStatus(tx, id, existing.status, input.status);
+
+  const inactive = await tx.order.updateMany({
+    where: {
+      id,
+      status: existing.status,
+      paidAt: null,
+      NOT: { paymentAttempts: { some: alipayReceiptWhere } },
+    },
+    data: { status: input.status, autoCloseAt: null },
+  });
+  if (inactive.count !== 1) throw new BrainV2Error(409, 'ORDER_CANCELLATION_CONFLICT');
+
+  await tx.order.update({
+    where: { id },
+    data: {
+      statusHistory: {
+        create: {
+          fromStatus: existing.status,
+          toStatus: input.status,
+          actorId: actor.id,
+          actorEmail: actor.email,
+          reason: input.reason,
+        },
+      },
+      events: {
+        create: {
+          type: 'status_changed',
+          actorId: actor.id,
+          actorEmail: actor.email,
+          message: `${existing.status} -> ${input.status}`,
+          metadata: JSON.stringify({ fromStatus: existing.status, toStatus: input.status, reason: input.reason }),
+        },
+      },
+    },
+  });
+
+  await closeOrderRepricing(tx, id, { id: actor.id, email: actor.email });
+  if (isPostDeliveryPaymentMethod(existing.paymentMethod)) {
+    try {
+      await releaseOrderReceivableOnCancellation(tx, id, actor.id);
+    } catch (err) {
+      if (err instanceof Error && (err.message === 'CREDIT_RESERVATION_REVIEW_REQUIRED' || err.message === 'CREDIT_ACCOUNT_NOT_FOUND')) {
+        throw new BrainV2Error(409, err.message);
+      }
+      throw err;
+    }
+  }
+  await releaseOrderInventory(tx, id, actor.id);
+  await restoreRedeemedOrderCoupons(tx, id);
+  const cancelReason = input.status === 'closed' ? '管理员关闭订单退回积分' : '管理员取消订单退回积分';
+  const dualRev = await reverseAllOrderDualWalletLinesOnCancel(tx, {
+    orderId: id,
+    actorUserId: actor.id,
+    reason: cancelReason,
+  });
+  if (!dualRev.ok) {
+    throw new Error(POINTS_REFUND_FAILED, { cause: dualRev.error });
+  }
+  if (!dualRev.handled) {
+    const originalPaidYuan = Math.round((existing.total + existing.pointsDiscount) * 100) / 100;
+    requirePointsRefund(await refundOrderPointsProportionally(tx, {
+      orderId: id,
+      refundYuan: originalPaidYuan,
+      originalPaidYuan,
+      actorUserId: actor.id,
+      reason: cancelReason,
+    }));
+  }
+
+  const refreshed = await brainV2OrderAcceptance(tx, id);
+  return {
+    before: { status: existing.status },
+    after: { status: input.status },
+    result: {
+      action: input.action,
+      subjectId: id,
+      orderId: id,
+      status: input.status,
+      newVersion: refreshed.expectedVersion,
+    },
+  };
+}
+
+async function updateUserPricingAndTierAction(
+  tx: Db,
+  input: Extract<AnyActionInput, { action: 'user.update_pricing_and_tier' }>,
+  actor: PurchaseActor,
+): Promise<Effect> {
+  const current = await tx.user.findUnique({ where: { id: input.userId }, select: brainV2UserSelect });
+  if (!current) throw new BrainV2Error(404, 'USER_NOT_FOUND');
+  if (current.role !== 'customer' || isAdminEmail(current.email)) throw new BrainV2Error(403, 'ADMIN_USER_FORBIDDEN');
+  if (current.deactivatedAt) throw new BrainV2Error(409, 'USER_DEACTIVATED');
+  version(brainV2UserVersion(current), input.expectedVersion);
+
+  const now = new Date();
+  const updateData: Prisma.UserUpdateInput = {};
+  const tierChanging = input.tier !== undefined && input.tier !== current.tier;
+  if (input.tier !== undefined) {
+    if (tierChanging && !TIERS.some(t => t.name === input.tier)) {
+      throw new BrainV2Error(400, 'INVALID_BRAIN_V2_REQUEST');
+    }
+    updateData.tier = input.tier;
+    if (tierChanging) updateData.tierBelowSince = null;
+  }
+  if (input.sourceTemplateId !== undefined) {
+    const changes = await templateChanges(tx, input.sourceTemplateId);
+    if (!changes) throw new BrainV2Error(404, 'DISCOUNT_TEMPLATE_NOT_FOUND');
+    if (input.sourceTemplateId !== null || current.sourceTemplateId) {
+      Object.assign(updateData, changes);
+    } else {
+      updateData.sourceTemplateId = null;
+    }
+  }
+  if (input.discountRate !== undefined) {
+    updateData.discountRate = input.discountRate;
+    if (input.sourceTemplateId === undefined) updateData.sourceTemplateId = null;
+  }
+  if (input.brandDiscounts !== undefined) {
+    const normalized = input.brandDiscounts === null || Object.keys(input.brandDiscounts).length === 0
+      ? null
+      : JSON.stringify(input.brandDiscounts);
+    updateData.brandDiscounts = normalized;
+    if (input.sourceTemplateId === undefined) updateData.sourceTemplateId = null;
+  }
+
+  const updated = await tx.user.update({ where: { id: current.id }, data: updateData, select: brainV2UserSelect });
+  if (tierChanging && input.tier !== undefined) {
+    await recordManualTier(tx, [current], input.tier, actor.id, now);
+  }
+  return {
+    before: {
+      tier: current.tier,
+      discountRate: current.discountRate,
+      brandDiscounts: current.brandDiscounts,
+      sourceTemplateId: current.sourceTemplateId,
+    },
+    after: {
+      tier: updated.tier,
+      discountRate: updated.discountRate,
+      brandDiscounts: updated.brandDiscounts,
+      sourceTemplateId: updated.sourceTemplateId,
+    },
+    result: {
+      action: input.action,
+      subjectId: current.id,
+      userId: current.id,
+      tier: updated.tier,
+      status: 'saved',
+      newVersion: brainV2UserVersion(updated),
+    },
+  };
+}
+
+async function updateUserCreditAccountAction(
+  tx: Db,
+  input: Extract<AnyActionInput, { action: 'user.update_credit_account' }>,
+  actor: PurchaseActor,
+): Promise<Effect> {
+  const current = await tx.user.findUnique({ where: { id: input.userId }, select: brainV2UserSelect });
+  if (!current) throw new BrainV2Error(404, 'USER_NOT_FOUND');
+  if (current.role !== 'customer' || isAdminEmail(current.email)) throw new BrainV2Error(403, 'ADMIN_USER_FORBIDDEN');
+  if (current.deactivatedAt) throw new BrainV2Error(409, 'USER_DEACTIVATED');
+  version(brainV2UserCreditVersion(current), input.expectedVersion);
+
+  const parsedTemporaryUntil = input.temporaryUntil === undefined
+    ? null
+    : parseTemporaryUntilInput(input.temporaryUntil);
+  if (parsedTemporaryUntil && !parsedTemporaryUntil.ok) {
+    throw new BrainV2Error(400, 'INVALID_BRAIN_V2_REQUEST');
+  }
+
+  const previous = await ensureCreditAccount(tx, current.id, current.tier);
+  const nextTemporaryLimit = input.temporaryLimit !== undefined ? input.temporaryLimit : previous.temporaryLimit;
+  const nextTemporaryUntil = nextTemporaryLimit === 0
+    ? null
+    : (parsedTemporaryUntil ? parsedTemporaryUntil.value : previous.temporaryUntil);
+  if (nextTemporaryLimit > 0 && !nextTemporaryUntil) {
+    throw new BrainV2Error(400, 'TEMPORARY_UNTIL_REQUIRED');
+  }
+
+  const updated = await tx.creditAccount.update({
+    where: { userId: current.id },
+    data: {
+      ...(input.overrideLimit !== undefined ? { overrideLimit: input.overrideLimit } : {}),
+      ...(input.temporaryLimit !== undefined ? { temporaryLimit: input.temporaryLimit } : {}),
+      ...(parsedTemporaryUntil || nextTemporaryLimit === 0 ? { temporaryUntil: nextTemporaryUntil } : {}),
+      ...(input.paymentTermDays !== undefined ? { paymentTermDays: input.paymentTermDays } : {}),
+      ...(input.status !== undefined && input.status !== previous.status ? {
+        status: input.status,
+        statusSource: input.status === 'active' ? 'system' : 'manual',
+        ...(input.status === 'active' ? { manuallyUnlockedAt: new Date() } : {}),
+      } : {}),
+    },
+  });
+  await tx.creditTransaction.create({
+    data: {
+      userId: current.id,
+      type: 'admin_adjust',
+      amount: 0,
+      balanceAfter: updated.usedAmount,
+      reason: input.reason,
+      actorId: actor.id,
+    },
+  });
+  const newVersion = brainV2UserCreditVersion({ ...current, creditAccount: updated });
+  return {
+    before: previous,
+    after: updated,
+    result: {
+      action: input.action,
+      subjectId: current.id,
+      userId: current.id,
+      creditAccountId: updated.id,
+      status: 'saved',
+      newVersion,
+    },
+  };
+}
+
 export async function executeBrainV2(raw: unknown, identity: BrainV2Identity) {
   const parsed = parseInput(raw);
   const isTier3 = TIER3_ACTIONS.has(parsed.action);
@@ -5798,6 +6245,15 @@ export async function executeBrainV2(raw: unknown, identity: BrainV2Identity) {
         case 'support.upsert_public_kb_faq':
           effect = await upsertPublicKbFaqAction(tx, cleanActionInput, actor);
           break;
+        case 'order.cancel_or_close':
+          effect = await cancelOrCloseOrderAction(tx, cleanActionInput, actor);
+          break;
+        case 'user.update_pricing_and_tier':
+          effect = await updateUserPricingAndTierAction(tx, cleanActionInput, actor);
+          break;
+        case 'user.update_credit_account':
+          effect = await updateUserCreditAccountAction(tx, cleanActionInput, actor);
+          break;
       }
       identity.assertCurrent();
       const secrets = [identity.client.tokenSha256, process.env.AUTH_SECRET, process.env.NEXTAUTH_SECRET];
@@ -5814,6 +6270,9 @@ export async function executeBrainV2(raw: unknown, identity: BrainV2Identity) {
         : cleanActionInput.action === 'marketing.upsert_wechat_article_draft' ? 'WechatArticle'
         : cleanActionInput.action === 'support.upsert_public_kb_faq' ? 'PublicKbFaq'
         : cleanActionInput.action === 'after_sale.create_case' ? 'AfterSaleCase'
+        : cleanActionInput.action === 'user.update_credit_account' ? 'CreditAccount'
+        : cleanActionInput.action === 'user.update_pricing_and_tier' ? 'User'
+        : cleanActionInput.action === 'order.cancel_or_close' ? 'Order'
         : 'inquiryId' in cleanActionInput ? 'Inquiry'
         : 'caseId' in cleanActionInput ? 'AfterSaleCase'
         : 'orderId' in cleanActionInput ? 'Order'
@@ -5821,7 +6280,9 @@ export async function executeBrainV2(raw: unknown, identity: BrainV2Identity) {
         : 'BusinessLetterContact';
       const audit = await writeAuditLog({ id: auditId, actorId: actor.id, actorEmail: actor.email, action: auditAction, resource: auditResource,
         targetType,
-        targetId: effect.result.subjectId,
+        targetId: cleanActionInput.action === 'user.update_credit_account'
+          ? (effect.result.creditAccountId ?? effect.result.subjectId)
+          : effect.result.subjectId,
         before: redactBrainV2(effect.before, secrets), after: redactBrainV2(effect.after, secrets),
         reason: typeof cleanActionInput.reason === 'string' ? String(redactBrainV2(cleanActionInput.reason, secrets)) : null,
         metadata: {
