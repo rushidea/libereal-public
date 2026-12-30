@@ -24,6 +24,7 @@ export const BRAIN_V2_ACTION_LABELS: Readonly<Record<string, string>> = Object.f
   'inquiry.record_supplier_quote': '登记供应商书面报价',
   'order.accept': '确认接单',
   'order.adjust_amount': '调整订单金额',
+  'order.cancel_or_close': '取消或关闭订单',
   'order.update_invoice_profile': '补录/更新开票抬头与税号',
   'order.update_shipping_info': '更新收货地址与联系信息',
   'order.archive_settled': '归档已结清订单',
@@ -143,6 +144,7 @@ const TIER3_DEFAULT_ACTIONS = new Set<string>([
   'finance.record_cash_posting',
   'finance.record_customer_invoice',
   'order.adjust_amount',
+  'order.cancel_or_close',
   'after_sale.approve_refund',
 ]);
 
@@ -232,7 +234,7 @@ export function computeOrderWorkbenchProjection(input: {
   ];
   const priorityMap = new Map(priorityOrder.map((name, idx) => [name, idx]));
   const nextRecommendedActions: RecommendedActionProjection[] = [...input.availableActions]
-    .filter(a => a.enabled || (a.action === 'order.accept' && input.status === 'pending'))
+    .filter(a => a.action !== 'order.cancel_or_close' && (a.enabled || (a.action === 'order.accept' && input.status === 'pending')))
     .sort((a, b) => (priorityMap.get(a.action) ?? 999) - (priorityMap.get(b.action) ?? 999))
     .slice(0, 6)
     .map(a => ({

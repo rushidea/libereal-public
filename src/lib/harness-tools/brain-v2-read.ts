@@ -8,13 +8,15 @@ import { orderItemView } from '@/lib/commerce-records';
 import { isAdminEmail } from '@/lib/auth-helpers';
 import { userSearch } from '@/lib/admin-user-query';
 import { creditLimitForAccount, evaluatePostDeliveryCredit, retentionProgress, spend24mByUser } from '@/lib/customer-credit';
+import { TIERS } from '@/lib/discount';
 import { type FinanceWorkspace, type InvoiceTrigger, financeQueueAttention, invoiceStatus } from '@/lib/finance-workspace';
 import { hasEncryptedInvoiceFile } from '@/lib/invoice-storage';
 import { ORDER_APPROVAL_INCLUDE, merchantOrderApprovalPreview } from '@/lib/order-approval';
 import { jsonObject } from '@/lib/order-catalog-repricing';
+import { requiresPaidAlipayRefund } from '@/lib/order-domain';
 import { receivableOccupiesCredit } from '@/lib/order-finance-access';
 import { isFullyPaidByBluePointsOrder, requiresOrderInvoice } from '@/lib/order-invoice';
-import { alipayReconciliationCount } from '@/lib/payment-concurrency';
+import { alipayReceiptWhere, alipayReconciliationCount } from '@/lib/payment-concurrency';
 import { resolveTaxInclusiveUnitCostCents } from '@/lib/points-tier-engine';
 import { pricingContentHash } from '@/lib/pricing-adjustment-approval';
 import { prisma } from '@/lib/prisma';
@@ -1186,12 +1188,13 @@ export function readBrainV2Order(id: string, page: Page) {
     if (!order) throw new BrainV2Error(404, 'ORDER_NOT_FOUND');
     await brainV2OrderBounds(tx, id);
     let financeExpectedVersion = '';
-    const [purchase, acceptance, credit, payments, creditEntries, adjustments, statusHistory, shipments, allShipmentIdRows, parcels, parcelLines, receipts,
+    const [purchase, acceptance, credit, payments, pendingAlipayReviewCount, creditEntries, adjustments, statusHistory, shipments, allShipmentIdRows, parcels, parcelLines, receipts,
       allReceipts, allInboundLines, allParcelIds, orderTrackings, fulfillmentWarehouseVersion, afterSales, openAfterSaleCount, saleEvents, finance, financeSnapshot, financialEvents, cashPostings, invoicePlans, invoiceAllocations] = await Promise.all([
       brainV2PurchaseContext(tx, id),
       brainV2OrderAcceptance(tx, id),
       evaluatePostDeliveryCredit(tx, { userId: order.customerId, email: order.email, total: order.total, paymentMethod: order.paymentMethod }),
       tx.paymentAttempt.findMany({ ...take(page), where: { orderId: id }, orderBy: [...recent] }),
+      tx.paymentAttempt.count({ where: { orderId: id, ...alipayReceiptWhere } }),
       tx.creditTransaction.findMany({ ...take(page), where: { orderId: id }, orderBy: [...recent] }),
       tx.orderAdjustment.findMany({ ...take(page), where: { orderId: id }, orderBy: [...recent] }),
       tx.orderStatusHistory.findMany({ ...take(page), where: { orderId: id }, orderBy: [...recent] }),
@@ -1543,6 +1546,22 @@ export function readBrainV2Order(id: string, page: Page) {
         expectedVersion: acceptance.expectedVersion,
       },
       {
+        action: 'order.cancel_or_close',
+        riskTier: 3,
+        enabled: !order.archivedAt
+          && ['unpaid', 'pending', 'confirmed'].includes(order.status)
+          && !requiresPaidAlipayRefund('cancelled', order.paymentMethod, order.paidAt)
+          && !order.paidAt
+          && pendingAlipayReviewCount === 0
+          && openAfterSaleCount === 0
+          && financeView.settlementCents === 0
+          && customerInvoicedCents === 0
+          && !allShipmentIdRows.some(s => s.status !== 'cancelled')
+          && !allParcelIds.some(p => p.status !== 'cancelled')
+          && !purchase.workspace.orders.some(po => po.commitmentState !== 'supplier_cancelled' && (Boolean(po.orderedBefore) || Boolean(po.approvedHash) || po.paidCents > 0)),
+        expectedVersion: acceptance.expectedVersion,
+      },
+      {
         action: 'order.update_invoice_profile',
         enabled: !order.archivedAt
           && !['completed', 'cancelled', 'closed'].includes(order.status)
@@ -1708,6 +1727,7 @@ export function readBrainV2Order(id: string, page: Page) {
 const brainUserCreditSelect = {
   id: true, baseLimit: true, overrideLimit: true, temporaryLimit: true, temporaryUntil: true,
   usedAmount: true, status: true, statusSource: true, paymentTermDays: true,
+  manuallyUnlockedAt: true, updatedAt: true,
 } as const;
 
 export const brainV2UserSelect = {
@@ -1720,6 +1740,7 @@ export const brainV2UserSelect = {
   registrationStage: true, profileCompletedAt: true,
   deactivatedAt: true, deactivatedReason: true,
   tier: true, tierBelowSince: true, tierEvaluatedAt: true,
+  discountRate: true, brandDiscounts: true,
   points: true, rebatePoints: true, pendingRebatePoints: true, cashWalletCents: true,
   sourceTemplateId: true, createdAt: true, updatedAt: true,
   creditAccount: { select: brainUserCreditSelect },
@@ -1738,6 +1759,7 @@ export function brainV2UserVersion(user: Pick<
   'id' | 'role' | 'email' | 'approvalStatus' | 'registrationStage' | 'isFrozen' | 'isBlacklisted' | 'deactivatedAt' | 'updatedAt'
     | 'name' | 'phone' | 'identity' | 'institution' | 'department' | 'institutionType' | 'institutionName'
     | 'institutionUnit' | 'institutionFacility' | 'piLab' | 'affiliatedLab' | 'advisorName' | 'advisorPhone'
+    | 'tier' | 'discountRate' | 'brandDiscounts' | 'sourceTemplateId'
 >) {
   return pricingContentHash({
     subject: 'user',
@@ -1763,13 +1785,40 @@ export function brainV2UserVersion(user: Pick<
     affiliatedLab: user.affiliatedLab,
     advisorName: user.advisorName,
     advisorPhone: user.advisorPhone,
+    tier: user.tier,
+    discountRate: user.discountRate,
+    brandDiscounts: user.brandDiscounts,
+    sourceTemplateId: user.sourceTemplateId,
+  });
+}
+
+export function brainV2UserCreditVersion(user: Pick<BrainUserRow, 'id' | 'tier' | 'creditAccount'>) {
+  return pricingContentHash({
+    subject: 'user_credit',
+    id: user.id,
+    tier: user.tier,
+    creditAccount: user.creditAccount
+      ? {
+          id: user.creditAccount.id,
+          status: user.creditAccount.status,
+          statusSource: user.creditAccount.statusSource,
+          baseLimit: user.creditAccount.baseLimit,
+          overrideLimit: user.creditAccount.overrideLimit,
+          temporaryLimit: user.creditAccount.temporaryLimit,
+          temporaryUntil: user.creditAccount.temporaryUntil?.toISOString() ?? null,
+          paymentTermDays: user.creditAccount.paymentTermDays,
+          usedAmount: user.creditAccount.usedAmount,
+          manuallyUnlockedAt: user.creditAccount.manuallyUnlockedAt?.toISOString() ?? null,
+          updatedAt: user.creditAccount.updatedAt.toISOString(),
+        }
+      : null,
   });
 }
 
 function userReviewState(user: Pick<
   BrainUserRow,
   'role' | 'email' | 'approvalStatus' | 'registrationStage' | 'isFrozen' | 'isBlacklisted' | 'deactivatedAt'
->, expectedVersion: string) {
+>, expectedVersion: string, creditExpectedVersion: string) {
   const isEditableCustomer = user.role === 'customer' && !isAdminEmail(user.email);
   const blockers: string[] = [];
   if (!isEditableCustomer) blockers.push('ADMIN_USER_FORBIDDEN');
@@ -1793,6 +1842,8 @@ function userReviewState(user: Pick<
       { action: 'user.reject', enabled: canReject, expectedVersion, blockers: isEditableCustomer && !user.deactivatedAt ? [] : blockers },
       { action: 'user.set_freeze', enabled: canFreeze, expectedVersion, targetFrozen: !user.isFrozen, blockers: isEditableCustomer && !user.deactivatedAt ? [] : blockers },
       { action: 'user.update_profile', enabled: isEditableCustomer && !user.deactivatedAt, expectedVersion, blockers: isEditableCustomer && !user.deactivatedAt ? [] : blockers },
+      { action: 'user.update_pricing_and_tier', riskTier: 3, enabled: isEditableCustomer && !user.deactivatedAt, expectedVersion, blockers: isEditableCustomer && !user.deactivatedAt ? [] : blockers },
+      { action: 'user.update_credit_account', riskTier: 3, enabled: isEditableCustomer && !user.deactivatedAt, expectedVersion: creditExpectedVersion, blockers: isEditableCustomer && !user.deactivatedAt ? [] : blockers },
     ],
   };
 }
@@ -1824,16 +1875,20 @@ async function enrichBrainUsers(tx: Db, rows: BrainUserRow[], now: Date) {
   const orgReqMap = new Map(orgRequests.map(row => [row.requesterUserId, row._count._all]));
   const redemptionMap = new Map(redemptions.map(row => [row.userId, row._count._all]));
 
+  const availableTiers = TIERS.map(t => t.name);
   return rows.map(({ creditAccount, ownedOrganizations, organizationMemberships, researchGroupMembership, ...row }) => {
     const expectedVersion = brainV2UserVersion(row);
-    const { reviewSummary, availableActions } = userReviewState(row, expectedVersion);
+    const creditExpectedVersion = brainV2UserCreditVersion({ id: row.id, tier: row.tier, creditAccount });
+    const { reviewSummary, availableActions } = userReviewState(row, expectedVersion, creditExpectedVersion);
     const limit = creditAccount ? creditLimitForAccount(creditAccount, now) : null;
     const overdue = overdueMap.get(row.id) ?? { count: 0, amount: 0 };
     return {
-      ...brainV2Privacy('business_sensitive', 'customer_contact', 'customer_institution'),
+      ...brainV2Privacy('business_sensitive', 'customer_contact', 'customer_institution', 'commercial_pricing'),
       ...row,
       deactivated: row.deactivatedAt !== null,
       expectedVersion,
+      creditExpectedVersion,
+      availableTiers,
       spend24m: spend24m.get(row.id) ?? 0,
       ...retentionProgress(row.tierBelowSince, row.tierEvaluatedAt ?? now),
       organization: ownedOrganizations[0] ?? organizationMemberships[0]?.organization ?? null,
@@ -1891,7 +1946,8 @@ export function readBrainV2Users(input: z.infer<typeof brainV2UsersQuery>) {
     const page = resultPage(rows, input);
     const enriched = await enrichBrainUsers(tx, page.rows, now);
     return {
-      ...brainV2Privacy('business_sensitive', 'customer_contact', 'customer_institution'),
+      ...brainV2Privacy('business_sensitive', 'customer_contact', 'customer_institution', 'commercial_pricing'),
+      availableTiers: TIERS.map(t => t.name),
       summary: { pendingFormal, pendingProfile, frozen, overdueCredit, activeTotal },
       users: { page: page.page, limit: page.limit, total, rows: enriched, hasMore: page.hasMore },
     };
@@ -1924,15 +1980,19 @@ export function readBrainV2UserDetail(id: string, page: Page) {
       }),
       tx.auditLog.findMany({
         ...take(page),
-        where: { targetType: 'User', targetId: id },
+        where: row.creditAccount
+          ? { OR: [{ targetType: 'User', targetId: id }, { targetType: 'CreditAccount', targetId: row.creditAccount.id }] }
+          : { targetType: 'User', targetId: id },
         orderBy: [...recent],
         select: { id: true, actorId: true, action: true, resource: true, createdAt: true },
       }),
     ]);
     return {
-      ...brainV2Privacy('business_sensitive', 'customer_contact', 'customer_institution'),
+      ...brainV2Privacy('business_sensitive', 'customer_contact', 'customer_institution', 'commercial_pricing'),
       user,
       expectedVersion: user.expectedVersion,
+      creditExpectedVersion: user.creditExpectedVersion,
+      availableTiers: user.availableTiers,
       availableActions: user.availableActions,
       counts: { inquiries: inquiryCount, orders: orderCount },
       inquiries: resultPage(inquiries, page),

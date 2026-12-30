@@ -68,6 +68,7 @@ export function readBrainV2Operations(input: z.infer<typeof brainV2OperationsQue
           institutionUnit: true, institutionFacility: true, piLab: true, affiliatedLab: true,
           advisorName: true, advisorPhone: true,
           approvalStatus: true, registrationStage: true, isFrozen: true, isBlacklisted: true, deactivatedAt: true,
+          tier: true, discountRate: true, brandDiscounts: true, sourceTemplateId: true,
           createdAt: true, updatedAt: true, researchGroupMembership: { select: { group: { select: { name: true } } } } } }),
       tx.researchGroup.count({ where: pendingGroup }),
       tx.researchGroup.findMany({ ...page, where: pendingGroup, orderBy: [...ledgerRecent],
