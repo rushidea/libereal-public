@@ -272,6 +272,61 @@ describe('Harness Brain V2 read', () => {
     expect((await suppliers(v2Request('read/suppliers?brandId=brand:..'))).status).toBe(400);
   });
 
+  it('accepts colon-prefixed product and variant IDs in catalog queries while keeping path IDs strict', async () => {
+    const colonProdId = 'prod:ca405ed54e22df73f13d';
+    const colonVarId = 'var:ab4a5840ed2cc1c78369';
+    const colonBrandSkuId = 'product:gibco:A5256701';
+    await prisma.product.create({
+      data: {
+        id: colonProdId,
+        name: 'Synthetic Colon Product',
+        brand: 'Synthetic Brand',
+        catalogNumber: 'SYNTH-COLON-01',
+        category: '试剂',
+        spec: '100uL',
+        price: 100,
+        originalPrice: 100,
+        variants: {
+          create: {
+            id: colonVarId,
+            catalogNumber: 'SYNTH-COLON-01-V',
+            spec: '500uL',
+            price: 300,
+            originalPrice: 300,
+          },
+        },
+      },
+    });
+    await prisma.product.create({
+      data: {
+        id: colonBrandSkuId,
+        name: 'Synthetic Gibco Product',
+        brand: 'Gibco',
+        catalogNumber: 'A5256701',
+        category: '试剂',
+        spec: '500mL',
+        price: 200,
+        originalPrice: 200,
+      },
+    });
+
+    const cat = await read(await catalog(v2Request(`read/catalog?productId=${colonProdId}`)));
+    expect(cat.products.rows).toHaveLength(1);
+    expect(cat.products.rows[0].id).toBe(colonProdId);
+    expect(cat.products.rows[0].variants[0].id).toBe(colonVarId);
+
+    const cat2 = await read(await catalog(v2Request(`read/catalog?productId=${colonBrandSkuId}`)));
+    expect(cat2.products.rows[0].id).toBe(colonBrandSkuId);
+
+    expect((await catalog(v2Request('read/catalog?productId=prod:../escape'))).status).toBe(400);
+    expect((await catalog(v2Request('read/catalog?productId=brand:123'))).status).toBe(400);
+    expect((await catalog(v2Request('read/catalog?productId=prod::a'))).status).toBe(400);
+
+    // Path-level IDs remain strictly closed against colon prefixes
+    expect((await order(v2Request(`read/orders/${colonProdId}`), { params: Promise.resolve({ id: colonProdId }) })).status).toBe(400);
+    expect((await inquiry(v2Request(`read/inquiries/${colonBrandSkuId}`), { params: Promise.resolve({ id: colonBrandSkuId }) })).status).toBe(400);
+  });
+
   it('projects tax-inclusive catalogUnitCostCents on order and inquiry lines without borrowing single-unit cost onto unpriced multi-pack variants', async () => {
     await seedV2Order();
     await prisma.product.update({

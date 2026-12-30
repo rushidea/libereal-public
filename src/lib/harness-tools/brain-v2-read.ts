@@ -30,7 +30,7 @@ import { previewMerchantApprovalForHarness } from './business-order-pricing';
 import { hashInventoryAccountSnapshot, hashProductSnapshot } from './brain-v2-catalog-helpers';
 import { brainV2OrderShippingVersion } from './brain-v2-wave3-helpers';
 import { previewInquiryQuoteForHarness } from './inquiry-tools-service';
-import { brainV2BrandId, brainV2Id, brainV2PageNumber, brainV2Pagination, brainV2QueryText, BrainV2Error } from './brain-v2-route';
+import { brainV2BrandId, brainV2Id, brainV2PageNumber, brainV2Pagination, brainV2ProductId, brainV2QueryText, BrainV2Error } from './brain-v2-route';
 import { brainV2Privacy } from './brain-v2-redaction';
 import { computeInquiryWorkbenchProjection, computeOrderWorkbenchProjection } from './brain-v2-v4-contract';
 
@@ -176,7 +176,7 @@ export const brainV2UsersQuery = z.strictObject({
 export const brainV2DetailQuery = z.strictObject(brainV2Pagination);
 export const brainV2CatalogQuery = z.strictObject({
   ...brainV2Pagination, ...optionalSearch, brand: brainV2QueryText.optional(),
-  brandId: brainV2BrandId.optional(), catalogNumber: brainV2QueryText.optional(), productId: brainV2Id.optional(),
+  brandId: brainV2BrandId.optional(), catalogNumber: brainV2QueryText.optional(), productId: brainV2ProductId.optional(),
   variantQ: brainV2QueryText.optional(), variantPage: brainV2PageNumber(1_000).optional(), variantLimit: brainV2PageNumber(100).optional(),
 }).refine(input => Boolean(input.productId) || input.variantQ === undefined
   && input.variantPage === undefined && input.variantLimit === undefined);
