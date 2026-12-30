@@ -1,5 +1,5 @@
-import { cleanup, render, screen } from '@testing-library/react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import HomeCampaignHero from '@/components/home/HomeCampaignHero';
 import HomeFeaturedPromotions from '@/components/home/HomeFeaturedPromotions';
 import { HOME_HERO_SCHEDULE } from '@/data/home-promotion-campaigns';
@@ -12,6 +12,8 @@ import {
 
 afterEach(() => {
   cleanup();
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
 });
 
 const SYNTHETIC_SCHEDULE: HomeHeroScheduleConfig = {
@@ -348,6 +350,10 @@ describe('HomeCampaignHero & HomeFeaturedPromotions separation', () => {
     const secondarySection = screen.getByRole('region', {
       name: '重点品牌专场',
     });
+    expect(
+      secondarySection.querySelector('[data-featured-layout="grid"]'),
+    ).not.toBeNull();
+    expect(screen.queryByRole('button', { name: /品牌专场/ })).toBeNull();
     expect(secondarySection.textContent).toContain('SYNTH-BRAND-D');
     expect(secondarySection.textContent).toContain('SYNTH-BRAND-E');
     expect(secondarySection.textContent).not.toContain('SYNTH-BRAND-C');
@@ -400,5 +406,164 @@ describe('HomeCampaignHero & HomeFeaturedPromotions separation', () => {
     const secondary = screen.getByRole('region', { name: '重点品牌专场' });
     expect(secondary.textContent).not.toContain('SYNTH-BRAND-B');
     expect(secondary.textContent).toContain('SYNTH-BRAND-C');
+  });
+
+  it('activates smooth scroll-triggered carousel when more than 4 offers are active', () => {
+    vi.useFakeTimers();
+
+    let observerCallback: ((entries: Array<{ isIntersecting: boolean }>) => void) | null = null;
+    class MockIntersectionObserver {
+      constructor(cb: (entries: Array<{ isIntersecting: boolean }>) => void) {
+        observerCallback = cb;
+      }
+      observe() {}
+      disconnect() {}
+    }
+
+    const matchMediaListeners = new Set<() => void>();
+    let reducedMotion = false;
+    vi.stubGlobal('IntersectionObserver', MockIntersectionObserver);
+    vi.stubGlobal('matchMedia', () => ({
+      get matches() {
+        return reducedMotion;
+      },
+      addEventListener: (_event: string, listener: () => void) => {
+        matchMediaListeners.add(listener);
+      },
+      removeEventListener: (_event: string, listener: () => void) => {
+        matchMediaListeners.delete(listener);
+      },
+    }));
+
+    const carouselSchedule: HomeHeroScheduleConfig = {
+      ...SYNTHETIC_SCHEDULE,
+      maxFeaturedOffers: 6,
+      vendorOffers: [1, 2, 3, 4, 5, 6].map((index) => ({
+        id: `offer-carousel-${index}`,
+        brand: `SYNTH-CAROUSEL-${index}`,
+        shortTitle: '特惠',
+        benefitLine: `合成测试活动 ${index}`,
+        href: `/promotions/synth-carousel-${index}`,
+        startsAt: '2026-01-01T00:00:00+08:00',
+        endsAt: '2099-12-31T23:59:59.000Z',
+        ready: true,
+        priority: 100 - index,
+      })),
+    };
+
+    const { container } = render(
+      <HomeFeaturedPromotions
+        schedule={carouselSchedule}
+        now="2026-12-30T10:00:00+08:00"
+      />,
+    );
+
+    const track = container.querySelector('[data-featured-layout="carousel"]') as HTMLDivElement;
+    expect(track).not.toBeNull();
+    expect(track.getAttribute('data-auto-scroll-active')).toBe('false');
+
+    const prevButton = screen.getByRole('button', { name: '上一组品牌专场' });
+    const nextButton = screen.getByRole('button', { name: '下一组品牌专场' });
+    expect(prevButton).toBeTruthy();
+    expect(nextButton).toBeTruthy();
+
+    const scrollByMock = vi.fn();
+    const scrollToMock = vi.fn();
+    Object.defineProperty(track, 'clientWidth', { configurable: true, value: 960 });
+    Object.defineProperty(track, 'scrollWidth', { configurable: true, value: 1800 });
+    Object.defineProperty(track, 'scrollLeft', { configurable: true, writable: true, value: 0 });
+    track.scrollBy = scrollByMock;
+    track.scrollTo = scrollToMock;
+
+    act(() => {
+      observerCallback?.([{ isIntersecting: true }]);
+    });
+    expect(track.getAttribute('data-auto-scroll-active')).toBe('true');
+
+    act(() => {
+      vi.advanceTimersByTime(1_800);
+    });
+    expect(scrollByMock).toHaveBeenCalledTimes(1);
+    expect(scrollByMock).toHaveBeenLastCalledWith({ left: 300, behavior: 'smooth' });
+
+    act(() => {
+      vi.advanceTimersByTime(3_600);
+    });
+    expect(scrollByMock).toHaveBeenCalledTimes(2);
+
+    const section = screen.getByRole('region', { name: '重点品牌专场' });
+    fireEvent.mouseEnter(section);
+    expect(track.getAttribute('data-auto-scroll-active')).toBe('false');
+
+    act(() => {
+      vi.advanceTimersByTime(7_200);
+    });
+    expect(scrollByMock).toHaveBeenCalledTimes(2);
+
+    fireEvent.mouseLeave(section);
+    expect(track.getAttribute('data-auto-scroll-active')).toBe('true');
+
+    fireEvent.focus(nextButton);
+    expect(track.getAttribute('data-auto-scroll-active')).toBe('false');
+    fireEvent.blur(nextButton, { relatedTarget: document.body });
+    expect(track.getAttribute('data-auto-scroll-active')).toBe('true');
+
+    fireEvent.click(nextButton);
+    expect(scrollByMock).toHaveBeenCalledTimes(3);
+
+    track.scrollLeft = 0;
+    fireEvent.click(prevButton);
+    expect(scrollToMock).toHaveBeenCalledWith({ left: 840, behavior: 'smooth' });
+
+    // End wrap-around
+    track.scrollLeft = 840;
+    fireEvent.click(nextButton);
+    expect(scrollToMock).toHaveBeenLastCalledWith({ left: 0, behavior: 'smooth' });
+
+    // Pointer click on prev/next must not latch keyboard focus pause
+    fireEvent.mouseDown(nextButton);
+    fireEvent.focus(nextButton);
+    fireEvent.click(nextButton);
+    expect(track.getAttribute('data-auto-scroll-active')).toBe('true');
+
+    // Touch pause + synthetic mouseenter guard + 2.5s cooldown resume
+    fireEvent.touchStart(nextButton);
+    expect(track.getAttribute('data-auto-scroll-active')).toBe('false');
+    fireEvent.mouseEnter(section);
+    expect(track.getAttribute('data-auto-scroll-active')).toBe('false');
+    fireEvent.touchEnd(nextButton);
+    expect(track.getAttribute('data-auto-scroll-active')).toBe('false');
+    act(() => {
+      vi.advanceTimersByTime(2_500);
+    });
+    expect(track.getAttribute('data-auto-scroll-active')).toBe('true');
+
+    // Visibility hidden pauses and restoring resumes
+    Object.defineProperty(document, 'visibilityState', {
+      configurable: true,
+      value: 'hidden',
+    });
+    act(() => {
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    expect(track.getAttribute('data-auto-scroll-active')).toBe('false');
+    Object.defineProperty(document, 'visibilityState', {
+      configurable: true,
+      value: 'visible',
+    });
+    act(() => {
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    expect(track.getAttribute('data-auto-scroll-active')).toBe('true');
+
+    // Reduced motion disables auto-scroll and switches manual controls to behavior: 'auto'
+    reducedMotion = true;
+    act(() => {
+      matchMediaListeners.forEach((listener) => listener());
+    });
+    expect(track.getAttribute('data-auto-scroll-active')).toBe('false');
+    track.scrollLeft = 0;
+    fireEvent.click(nextButton);
+    expect(scrollByMock).toHaveBeenLastCalledWith({ left: 300, behavior: 'auto' });
   });
 });
