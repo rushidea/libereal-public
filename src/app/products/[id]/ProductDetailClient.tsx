@@ -1197,9 +1197,6 @@ export default function ProductDetailClient({
                     )}
                   </>
                 )}
-                <p className={`mt-3 text-[11px] leading-5 ${uiSurfaces.textSecondary}`}>
-                  支持对公转账、锐竞/喀斯玛平台采购及在线开票
-                </p>
               </div>
             </div>
           </aside>
