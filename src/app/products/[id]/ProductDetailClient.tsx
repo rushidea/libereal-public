@@ -74,33 +74,41 @@ function isOfficialProductImageUrl(url?: string | null): url is string {
 
 const PHYSICAL_PRODUCT_CATEGORIES = new Set(['材料合成', '合成材料', '仪器设备']);
 const PHYSICAL_PRODUCT_SUBCATEGORY_RE = /耗材|仪器|设备|器皿|移液|容器|手套|冻存|离心管|微孔板|比色皿|载玻片/;
-const VALIDATION_IMAGE_CATEGORIES = new Set([
-  '一抗', '二抗', 'Western Blot', '抗体偶联试剂盒',
-  'ELISA试剂盒', '生化和细胞检测试剂盒', '样本制备和检测试剂盒',
-  '检测试剂盒', '蛋白和细胞系', '细胞生物学', '生化试剂',
-]);
+const VALIDATION_ONLY_CATEGORIES = new Set(['一抗', '二抗', 'Western Blot']);
+const CHEMICAL_STRUCTURE_IMAGE_RE = /\/structures\//i;
+const PRODUCT_REF_PACKAGING_COPY = '产品参考图，外包装可能随着厂家更新而有所不同';
+const CHEMICAL_STRUCTURE_COPY = '化学结构式参考图，仅供分子结构参考';
 
-function getReferenceImagesPresentation(product: Pick<Product, 'category' | 'subcategory' | 'brand'>) {
+function isChemicalStructureImageUrl(url?: string | null): boolean {
+  if (!url) return false;
+  const clean = url.trim().split('?')[0]?.split('#')[0] ?? '';
+  return CHEMICAL_STRUCTURE_IMAGE_RE.test(clean);
+}
+
+function getReferenceImagesPresentation(
+  product: Pick<Product, 'category' | 'subcategory' | 'brand'>,
+  options: { hasValidationImages: boolean; allStructureImages: boolean },
+) {
   const category = product.category ?? '';
   const subcategory = product.subcategory ?? '';
   if (PHYSICAL_PRODUCT_CATEGORIES.has(category) || PHYSICAL_PRODUCT_SUBCATEGORY_RE.test(subcategory)) {
     return {
       heading: '产品图',
       navLabel: '产品图片',
-      caption: `产品图由 ${product.brand} 提供，仅供外观及规格参考。`,
+      caption: options.allStructureImages ? `${CHEMICAL_STRUCTURE_COPY}。` : `${PRODUCT_REF_PACKAGING_COPY}。`,
     };
   }
-  if (VALIDATION_IMAGE_CATEGORIES.has(category)) {
+  if (options.hasValidationImages || VALIDATION_ONLY_CATEGORIES.has(category)) {
     return {
       heading: '实验验证图',
       navLabel: '实验验证图',
-      caption: `参考图由 ${product.brand} 提供，仅供外观及实验效果参考。`,
+      caption: `${product.brand}实验验证参考图，仅供实验效果参考。`,
     };
   }
   return {
     heading: '产品参考图',
     navLabel: '产品参考图',
-    caption: `参考图由 ${product.brand} 提供，仅供外观及规格参考。`,
+    caption: options.allStructureImages ? `${CHEMICAL_STRUCTURE_COPY}。` : `${PRODUCT_REF_PACKAGING_COPY}。`,
   };
 }
 
@@ -529,7 +537,6 @@ export default function ProductDetailClient({
   if (cofa) documentLinks.push({ id: 'coa', label: 'CoA 分析证书', href: cofa });
   if (sds) documentLinks.push({ id: 'sds', label: 'SDS 安全数据表', href: sds });
 
-  const referenceImagesPresentation = getReferenceImagesPresentation(product);
   // 方案 B（数据优先）：仅用于抗体类；有参考/验证图时在左上角展示紧凑实验验证参考图位，无图则保持纯数据布局
   // 方案 A（左图右购）：耗材、一般试剂、仪器类；有产品参考图时左上角直出（单图去重），无图保留品类示意
   const isAntibodyDataFirst = detailCopy.profile === 'antibody';
@@ -548,6 +555,14 @@ export default function ProductDetailClient({
     }
     return out;
   }, [referenceImages]);
+
+  const hasValidationReferenceImages = normalizedReferenceImages.some((img) => Boolean(img.application));
+  const allStructureReferenceImages = normalizedReferenceImages.length > 0
+    && normalizedReferenceImages.every((img) => !img.application && isChemicalStructureImageUrl(img.url));
+  const referenceImagesPresentation = getReferenceImagesPresentation(product, {
+    hasValidationImages: hasValidationReferenceImages,
+    allStructureImages: allStructureReferenceImages,
+  });
 
   const heroOfficialImage = useMemo<NormalizedOfficialImage | null>(() => {
     if (isAntibodyDataFirst && initialApplication && normalizedReferenceImages.length > 0) {
@@ -594,14 +609,23 @@ export default function ProductDetailClient({
   const isValidationHeroImage = Boolean(
     heroOfficialImage && (isAntibodyDataFirst || heroOfficialImage.application),
   );
-  const heroReferenceLabel = isValidationHeroImage ? '实验验证参考图' : '产品参考图';
-  const heroReferenceTitle = isValidationHeroImage
-    ? `${product.brand}实验验证参考图`
-    : '产品参考图，外包装可能随着厂家更新而有所不同';
+  const isStructureHeroImage = Boolean(
+    heroOfficialImage
+    && !isValidationHeroImage
+    && isChemicalStructureImageUrl(heroOfficialImage.url),
+  );
+  const heroReferenceLabel = isStructureHeroImage
+    ? '化学结构式参考图'
+    : (isValidationHeroImage ? '实验验证参考图' : '产品参考图');
+  const heroReferenceTitle = isStructureHeroImage
+    ? CHEMICAL_STRUCTURE_COPY
+    : (isValidationHeroImage ? `${product.brand}实验验证参考图` : PRODUCT_REF_PACKAGING_COPY);
   const heroCaption = heroOfficialImage
-    ? (isValidationHeroImage
-        ? `${product.brand}实验验证参考图${heroOfficialImage.application ? ` · ${formatApplicationImageBadgeLabel(heroOfficialImage.application)}` : ''}`
-        : '产品参考图，外包装可能随着厂家更新而有所不同')
+    ? (isStructureHeroImage
+        ? CHEMICAL_STRUCTURE_COPY
+        : isValidationHeroImage
+          ? `${product.brand}实验验证参考图${heroOfficialImage.application ? ` · ${formatApplicationImageBadgeLabel(heroOfficialImage.application)}` : ''}`
+          : PRODUCT_REF_PACKAGING_COPY)
     : `${product.subcategory || product.category || '产品'} · 品类示意`;
 
   const hasSpecs = Boolean(categorized.specs) || categorized.extraSpecGroups.length > 0;

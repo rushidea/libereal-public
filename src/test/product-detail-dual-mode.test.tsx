@@ -170,6 +170,69 @@ describe('ProductDetailClient dual-mode layout and mobile CTA placement (Scheme 
     expect(screen.queryByText(/官方图/)).toBeNull();
   });
 
+  it('labels chemical structure images as molecular structure reference without packaging disclaimer', () => {
+    const structureUrl = 'https://www.sigmaaldrich.cn/deepweb/assets/sigmaaldrich/product/structures/123/demo.png';
+    const chemical: Product = {
+      id: 'chem-struct',
+      brand: 'Sigma-Aldrich',
+      catalogNumber: 'A8056-10G',
+      name: '3-Amino-1,2,4-triazole',
+      category: '化学试剂',
+      subcategory: '常规化学试剂',
+      imageUrl: structureUrl,
+      inStock: true,
+      price: 180,
+      spec: '10 g',
+      displayPrice: { salePrice: 180, showGuestDiscount: false, isPromo: false, hasPrice: true },
+    };
+
+    render(
+      <ProductDetailClient
+        product={chemical}
+        variants={[pricedVariant(chemical)]}
+        related={[]}
+        referenceImages={[{ url: structureUrl }]}
+      />,
+    );
+
+    const overview = screen.getByLabelText('核心概览');
+    expect(within(overview).getByText('化学结构式参考图，仅供分子结构参考')).toBeVisible();
+    expect(screen.queryByText(/外包装/)).toBeNull();
+  });
+
+  it('keeps gallery heading as 产品参考图 (not 实验验证图) for kit categories without application tags', () => {
+    const boxUrl = 'https://images.example.invalid/kit-box.jpg';
+    const kit: Product = {
+      id: 'reag-kit-no-app',
+      brand: 'SyntheticCorp',
+      catalogNumber: 'KIT-100',
+      name: 'Synthetic Cell Kit',
+      category: '生化和细胞检测试剂盒',
+      subcategory: '细胞健康检测试剂盒',
+      imageUrl: boxUrl,
+      inStock: true,
+      price: 520,
+      spec: '100T',
+      displayPrice: { salePrice: 520, showGuestDiscount: false, isPromo: false, hasPrice: true },
+    };
+
+    render(
+      <ProductDetailClient
+        product={kit}
+        variants={[pricedVariant(kit)]}
+        related={[]}
+        referenceImages={[
+          { url: boxUrl, caption: 'Box front' },
+          { url: 'https://images.example.invalid/kit-side.jpg', caption: 'Box side' },
+        ]}
+      />,
+    );
+
+    expect(screen.queryByRole('region', { name: '实验验证图' })).toBeNull();
+    const gallery = screen.getByRole('region', { name: '产品参考图' });
+    expect(within(gallery).getByText('产品参考图，外包装可能随着厂家更新而有所不同。')).toBeVisible();
+  });
+
   it('keeps reference gallery below when a Plan A product has multiple official images', () => {
     const officialUrl = 'https://images.example.invalid/kit-main.jpg';
     const reagent: Product = {
@@ -192,15 +255,16 @@ describe('ProductDetailClient dual-mode layout and mobile CTA placement (Scheme 
         variants={[pricedVariant(reagent)]}
         related={[]}
         referenceImages={[
-          { url: officialUrl, caption: 'Kit box' },
-          { url: 'https://images.example.invalid/kit-curve.jpg', caption: 'Standard curve' },
+          { url: officialUrl, application: 'ELISA', caption: 'Kit box' },
+          { url: 'https://images.example.invalid/kit-curve.jpg', application: 'ELISA', caption: 'Standard curve' },
         ]}
       />,
     );
 
     const overview = screen.getByLabelText('核心概览');
     expect(within(overview).getByRole('img')).toHaveAttribute('src', officialUrl);
-    expect(screen.getByRole('region', { name: '实验验证图' })).toHaveAttribute('id', 'sec-verify');
+    const gallery = screen.getByRole('region', { name: '实验验证图' });
+    expect(within(gallery).getByText('SyntheticCorp实验验证参考图，仅供实验效果参考。')).toBeVisible();
   });
 
   it.each([
