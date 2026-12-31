@@ -79,6 +79,9 @@ next-env.d.ts
 # deploy targets (host/path only; use SSH keys — no passwords)
 /scripts/deploy.env
 /scripts/deploy.staging.env
+
+# private encrypted KYC verification images (never commit)
+/data/private-kyc/
 /deploy.env
 
 # old agent session logs (may contain dev credentials in transcripts)

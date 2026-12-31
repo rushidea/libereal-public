@@ -9,6 +9,9 @@ import { PASSWORD_MIN_LENGTH, PASSWORD_MAX_LENGTH } from '@/lib/password-policy'
 import { uiSurfaces } from '@/lib/ui-surfaces';
 import { RetentionStatus, AuditTimeline, TierHistoryTimeline } from './UserDetailTimeline';
 import { UserField, InstitutionFields, userButtonClass, userInputClass, userPrimaryClass, type InstitutionDraft } from './user-form-fields';
+import { useAdminMfaAction } from '@/components/admin/workbench';
+import { getKycDocTypeLabel } from '@/lib/kyc';
+import { userErrorMessage, userMutation } from './users-api';
 import { approvalLabels, creditStatusLabels, formatUserDate, formatUserMoney, roleLabels, UserBadge, userLabel, UserStatusBadges } from './user-display';
 import type { TierRecalculation, UserDetail, UsersMeta } from './types';
 
@@ -100,8 +103,144 @@ function UserPoints({ user }: { user: UserDetail }) {
   );
 }
 
+function AdminKycReviewPanel({
+  user,
+  canEditStatus,
+  onChanged,
+}: {
+  user: UserDetail;
+  canEditStatus: boolean;
+  onChanged?: () => void;
+}) {
+  const [imageOpen, setImageOpen] = useState(false);
+  const [imageKey, setImageKey] = useState(0);
+  const [rejectNote, setRejectNote] = useState('');
+  const [working, setWorking] = useState(false);
+  const [error, setError] = useState('');
+  const [statusMsg, setStatusMsg] = useState('');
+  const { runWithMfa, mfaDialog, mfaPending } = useAdminMfaAction();
+
+  const kycStatus = user.kycStatus ?? 'none';
+  const latest = user.kycSubmissions?.[0] ?? null;
+  const tone = kycStatus === 'approved' ? 'success' : kycStatus === 'pending' ? 'warning' : kycStatus === 'rejected' ? 'error' : 'default';
+  const label = kycStatus === 'approved' ? '已通过' : kycStatus === 'pending' ? '待审核' : kycStatus === 'rejected' ? '已驳回' : '未认证';
+
+  async function submitReview(action: 'approve' | 'reject' | 'purge_image', deleteImageNow = false) {
+    if (working || mfaPending) return;
+    setWorking(true);
+    setError('');
+    setStatusMsg('');
+    try {
+      const result = await runWithMfa(token =>
+        userMutation<{ ok?: boolean }>(`/api/admin/users/${encodeURIComponent(user.id)}/kyc/review`, 'POST', {
+          action,
+          note: rejectNote.trim() || undefined,
+          deleteImageNow,
+        }, token),
+      );
+      if (result.kind === 'authenticator-required') {
+        setError(result.message);
+        return;
+      }
+      if (result.kind !== 'response') return;
+      if (!result.response.ok) {
+        setError(userErrorMessage(result.response, '操作失败，请重试。'));
+        return;
+      }
+      setStatusMsg(action === 'approve' ? '已通过科研身份实拍认证。' : action === 'reject' ? '已驳回，已通知用户重新实拍。' : '已立即销毁证件原图。');
+      if (action === 'purge_image' || deleteImageNow) {
+        setImageOpen(false);
+      }
+      setRejectNote('');
+      onChanged?.();
+    } finally {
+      setWorking(false);
+    }
+  }
+
+  return (
+    <Panel title="科研证件实拍认证（KYC）">
+      <div className="space-y-3 text-xs">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className={uiSurfaces.textSecondary}>当前状态：</span>
+          <UserBadge tone={tone}>{label}</UserBadge>
+          {user.kycDocType && <span className={uiSurfaces.textSecondary}>证件：{getKycDocTypeLabel(user.kycDocType)}</span>}
+          {user.kycVerifiedAt && <span className={uiSurfaces.textSecondary}>通过于 {formatUserDate(user.kycVerifiedAt)}</span>}
+        </div>
+        {user.kycRejectReason && (
+          <p className={uiSurfaces.statusError}>上次驳回原因：{user.kycRejectReason}</p>
+        )}
+        {latest && (
+          <dl className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+            <DetailValue label="提交时间" value={formatUserDate(latest.createdAt)} />
+            <DetailValue label="拍摄方式" value={latest.captureSource === 'mobile_handoff' ? '手机扫码实拍' : '本机相机实拍'} />
+            <DetailValue label="原图状态" value={latest.hasImage ? '已加密留存（带防盗水印）' : (latest.imageDeletedAt ? `已销毁（${formatUserDate(latest.imageDeletedAt)}）` : '无原图')} />
+            <DetailValue label="计划销毁时间" value={latest.imageDeleteAfterAt ? formatUserDate(latest.imageDeleteAfterAt) : '—'} />
+          </dl>
+        )}
+        {latest?.hasImage && (
+          <div className="space-y-2">
+            <button
+              type="button"
+              className={userButtonClass}
+              onClick={() => {
+                setImageOpen(prev => !prev);
+                setImageKey(v => v + 1);
+              }}
+            >
+              {imageOpen ? '隐藏核验照片' : '查看核验照片（将记录审计日志）'}
+            </button>
+            {imageOpen && (
+              <div className={`overflow-hidden rounded-lg border p-2 ${uiSurfaces.border} ${uiSurfaces.bgContainer}`}>
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  key={imageKey}
+                  src={`/api/admin/users/${encodeURIComponent(user.id)}/kyc/image?v=${imageKey}`}
+                  alt="已加水印的科研证件实拍照片"
+                  className="max-h-96 w-full object-contain"
+                />
+              </div>
+            )}
+          </div>
+        )}
+        {canEditStatus && latest && (
+          <div className={`space-y-2 border-t pt-3 ${uiSurfaces.border}`}>
+            <input
+              type="text"
+              placeholder="审核备注 / 驳回原因（可选）"
+              value={rejectNote}
+              onChange={e => setRejectNote(e.target.value)}
+              className={`${userInputClass} w-full`}
+            />
+            <div className="flex flex-wrap gap-2">
+              {kycStatus !== 'approved' && (
+                <button type="button" className={userPrimaryClass} disabled={working || mfaPending} onClick={() => void submitReview('approve', false)}>
+                  通过认证（7 日后自动删图）
+                </button>
+              )}
+              {kycStatus !== 'rejected' && (
+                <button type="button" className={`${uiSurfaces.buttonDanger} min-h-11 md:min-h-9`} disabled={working || mfaPending} onClick={() => void submitReview('reject', false)}>
+                  驳回重拍
+                </button>
+              )}
+              {latest.hasImage && (
+                <button type="button" className={userButtonClass} disabled={working || mfaPending} onClick={() => void submitReview('purge_image', true)}>
+                  立即销毁原图
+                </button>
+              )}
+            </div>
+          </div>
+        )}
+        {error && <p role="alert" className={uiSurfaces.statusError}>{error}</p>}
+        {statusMsg && <p role="status" className={uiSurfaces.statusSuccess}>{statusMsg}</p>}
+        {mfaDialog}
+      </div>
+    </Panel>
+  );
+}
+
 export function ProfileTab({
-  user, draft, actorId, busy, canEditProfile, canEditStatus, canManageRoles, canPromote, onChange, onSave, onStatusAction, onPromote,
+  user, draft, actorId, busy, canEditProfile, canEditStatus, canManageRoles, canPromote, onChange, onSave, onStatusAction, onPromote, onKycChanged,
 }: {
   user: UserDetail;
   draft: ProfileDraft;
@@ -115,6 +254,7 @@ export function ProfileTab({
   onSave: () => void;
   onStatusAction: (action: StatusActionKind) => void;
   onPromote: () => void;
+  onKycChanged?: () => void;
 }) {
   const approval = user.approvalStatus || (user.isNewUser ? 'pending' : 'approved');
   const isAdmin = user.role === 'admin';
@@ -243,6 +383,8 @@ export function ProfileTab({
           </p>
         )}
       </Panel>
+
+      <AdminKycReviewPanel user={user} canEditStatus={canEditStatus} onChanged={onKycChanged} />
 
       <Panel title="编辑基本资料">
         <fieldset disabled={busy || !canEditProfile} className="grid gap-3 sm:grid-cols-2">

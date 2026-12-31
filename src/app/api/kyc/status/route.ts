@@ -1,0 +1,73 @@
+import { NextResponse } from 'next/server';
+import { auth } from '@/lib/auth';
+import { prisma } from '@/lib/prisma';
+import {
+  getKycCreditOrderThresholdYuan,
+  getKycDocTypeLabel,
+  getKycImageRetentionDays,
+  KYC_CONSENT_VERSION,
+  normalizeKycStatus,
+} from '@/lib/kyc';
+
+export async function GET() {
+  const session = await auth();
+  const userId = session?.user?.id;
+  if (!userId) {
+    return NextResponse.json({ error: '请先登录' }, { status: 401 });
+  }
+
+  const user = await prisma.user.findUnique({
+    where: { id: userId },
+    select: {
+      kycStatus: true,
+      kycDocType: true,
+      kycVerifiedAt: true,
+      kycRejectReason: true,
+      kycSubmissions: {
+        orderBy: { createdAt: 'desc' },
+        take: 1,
+        select: {
+          id: true,
+          docType: true,
+          status: true,
+          captureSource: true,
+          createdAt: true,
+          reviewedAt: true,
+          reviewNote: true,
+          imageDeletedAt: true,
+          imageDeleteAfterAt: true,
+        },
+      },
+    },
+  });
+
+  if (!user) {
+    return NextResponse.json({ error: '用户不存在' }, { status: 404 });
+  }
+
+  const latest = user.kycSubmissions[0] ?? null;
+  return NextResponse.json({
+    kycStatus: normalizeKycStatus(user.kycStatus),
+    kycDocType: user.kycDocType ?? null,
+    kycDocTypeLabel: user.kycDocType ? getKycDocTypeLabel(user.kycDocType) : null,
+    kycVerifiedAt: user.kycVerifiedAt?.toISOString() ?? null,
+    kycRejectReason: user.kycRejectReason ?? null,
+    thresholdYuan: getKycCreditOrderThresholdYuan(),
+    retentionDays: getKycImageRetentionDays(),
+    consentVersion: KYC_CONSENT_VERSION,
+    latestSubmission: latest
+      ? {
+          id: latest.id,
+          docType: latest.docType,
+          docTypeLabel: getKycDocTypeLabel(latest.docType),
+          status: latest.status,
+          captureSource: latest.captureSource,
+          createdAt: latest.createdAt.toISOString(),
+          reviewedAt: latest.reviewedAt?.toISOString() ?? null,
+          reviewNote: latest.reviewNote ?? null,
+          imageDeletedAt: latest.imageDeletedAt?.toISOString() ?? null,
+          imageDeleteAfterAt: latest.imageDeleteAfterAt?.toISOString() ?? null,
+        }
+      : null,
+  });
+}

@@ -6,6 +6,7 @@ import { signOut, useSession } from 'next-auth/react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import {
   AlertCircle,
+  CheckCircle2,
   LogOut,
   Minus,
   Phone,
@@ -17,6 +18,8 @@ import { StepIndicator } from '@/components/ui/StepIndicator';
 import { LoadingButton } from '@/components/ui/LoadingButton';
 import OtpCodeInput from '@/components/security/OtpCodeInput';
 import { AccountRecordLoading } from '@/components/account/AccountRecordState';
+import KycVerificationModal from '@/components/kyc/KycVerificationModal';
+import { DEFAULT_KYC_CREDIT_ORDER_THRESHOLD_YUAN, type KycDocType, type KycStatus } from '@/lib/kyc';
 import {
   INSTITUTION_TYPE_PRESETS,
   getInstitutionFieldConfig,
@@ -26,20 +29,34 @@ import {
 import { sanitizeAuthCallbackUrl } from '@/lib/auth-callback-url';
 import { uiSurfaces } from '@/lib/ui-surfaces';
 
+export type RegisterCompletePreviewState = {
+  name?: string;
+  email?: string;
+  initialInstitutionType?: string;
+  oauthLinked?: { google: boolean; wechat: boolean };
+  hideChrome?: boolean;
+};
+
 const REGISTRATION_STEPS = ['创建账户', '完善机构资料', '完成'] as const;
 const OTHER_TYPE_VALUE = '__other__';
 
-function RegisterCompleteForm() {
+function RegisterCompleteForm({ previewState }: { previewState?: RegisterCompletePreviewState }) {
   const router = useRouter();
   const { data: session, status: sessionStatus, update } = useSession();
   const searchParams = useSearchParams();
+  const isPreview = Boolean(previewState);
   const returnPath = sanitizeAuthCallbackUrl(searchParams.get('callbackUrl'), '');
 
-  const [selectedPreset, setSelectedPreset] = useState<string>('高校');
+  const initialType = previewState?.initialInstitutionType ?? '高校';
+  const isInitialPreset = (INSTITUTION_TYPE_PRESETS as readonly string[]).includes(initialType);
+
+  const [selectedPreset, setSelectedPreset] = useState<string>(
+    isInitialPreset ? initialType : OTHER_TYPE_VALUE,
+  );
   const [form, setForm] = useState({
     phone: '',
     smsCode: '',
-    institutionType: '高校',
+    institutionType: initialType,
     institutionName: '',
     institutionUnit: '',
     department: '',
@@ -50,11 +67,18 @@ function RegisterCompleteForm() {
   });
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [previewNotice, setPreviewNotice] = useState('');
   const [smsSending, setSmsSending] = useState(false);
   const [smsCountdown, setSmsCountdown] = useState(0);
-  const [oauthLinked, setOauthLinked] = useState({ google: false, wechat: false });
+  const [oauthLinked, setOauthLinked] = useState(
+    previewState?.oauthLinked ?? { google: false, wechat: false },
+  );
+  const [kycStatus, setKycStatus] = useState<KycStatus>('none');
+  const [kycDocType, setKycDocType] = useState<KycDocType | null>(null);
+  const [showKycModal, setShowKycModal] = useState(false);
 
   useEffect(() => {
+    if (isPreview) return;
     if (sessionStatus === 'unauthenticated') {
       router.replace('/login?callbackUrl=%2Fregister%2Fcomplete');
       return;
@@ -77,7 +101,7 @@ function RegisterCompleteForm() {
         })
         .catch(() => {});
     }
-  }, [returnPath, router, session, sessionStatus]);
+  }, [isPreview, returnPath, router, session, sessionStatus]);
 
   useEffect(() => {
     if (smsCountdown <= 0) return;
@@ -137,8 +161,14 @@ function RegisterCompleteForm() {
 
   const sendSmsCode = async () => {
     setError('');
+    setPreviewNotice('');
     if (!phoneValid) {
       setError('请先输入有效的中国大陆手机号');
+      return;
+    }
+    if (isPreview) {
+      setSmsCountdown(60);
+      setPreviewNotice('预览模式：已模拟发送短信验证码（可输入任意 6 位数字体验）。');
       return;
     }
     setSmsSending(true);
@@ -164,8 +194,14 @@ function RegisterCompleteForm() {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
+    setPreviewNotice('');
     if (!canSubmit) {
       setError(submitBlockReason || '请完整填写手机号、短信验证码和必填机构信息');
+      return;
+    }
+
+    if (isPreview) {
+      setPreviewNotice('预览模式：机构资料与手机验证校验通过，真实环境中将激活账户并前往「完成」。');
       return;
     }
 
@@ -220,15 +256,15 @@ function RegisterCompleteForm() {
   const requiredHierarchyFields = structuredFields.filter((field) => field.spec.required);
   const optionalHierarchyFields = structuredFields.filter((field) => !field.spec.required);
 
-  if (sessionStatus === 'loading' || sessionStatus === 'unauthenticated') {
+  if (!isPreview && (sessionStatus === 'loading' || sessionStatus === 'unauthenticated')) {
     return <AccountRecordLoading shape="detail" message="正在加载完善资料表单…" />;
   }
 
-  return (
-    <div className="min-h-screen libereal-service-page flex flex-col">
-      <AdaptiveHeader />
-      <main className="flex flex-1 items-center justify-center px-4 pt-8 pb-[calc(var(--mobile-bottom-nav-height)+1.5rem)] lg:py-8 lg:pb-16">
-        <div className="w-full max-w-lg mx-auto">
+  const displayName = previewState?.name ?? session?.user?.name;
+  const displayEmail = previewState?.email ?? session?.user?.email;
+
+  const card = (
+    <div className="w-full max-w-lg mx-auto">
       <div className="libereal-panel rounded-brand-lg p-5 sm:p-8">
         <StepIndicator
           steps={REGISTRATION_STEPS}
@@ -241,17 +277,19 @@ function RegisterCompleteForm() {
           <div className="min-w-0">
             <p className={`text-xs ${uiSurfaces.mutedText}`}>当前登录账号（待完善资料）</p>
             <p className={`truncate text-[length:var(--type-body)] font-medium ${uiSurfaces.titleText}`}>
-              {session?.user?.name ? `${session.user.name} · ` : ''}{session?.user?.email}
+              {displayName ? `${displayName} · ` : ''}{displayEmail}
             </p>
           </div>
-          <button
-            type="button"
-            onClick={() => signOut({ callbackUrl: '/login' })}
-            className={`${uiSurfaces.buttonGhost} min-h-[44px] px-3 text-xs flex items-center gap-1.5`}
-          >
-            <LogOut className="h-3.5 w-3.5" />
-            退出登录
-          </button>
+          {!isPreview && (
+            <button
+              type="button"
+              onClick={() => signOut({ callbackUrl: '/login' })}
+              className={`${uiSurfaces.buttonGhost} min-h-[44px] px-3 text-xs flex items-center gap-1.5`}
+            >
+              <LogOut className="h-3.5 w-3.5" />
+              退出登录
+            </button>
+          )}
         </div>
 
         <div className="mb-5">
@@ -267,6 +305,12 @@ function RegisterCompleteForm() {
           <div role="alert" className="mb-5 flex items-center gap-2 rounded-brand border border-[var(--brand-color-error-border)] bg-[var(--brand-color-error-bg)] px-4 py-3 text-[length:var(--type-body)] text-[var(--brand-color-error-text)]">
             <AlertCircle className="w-4 h-4 flex-shrink-0" />
             <span>{error}</span>
+          </div>
+        )}
+        {previewNotice && (
+          <div className="mb-5 flex items-start gap-2 rounded-xl border border-[var(--brand-color-info-border)] bg-[var(--brand-color-info-bg)] px-4 py-3 text-xs leading-relaxed text-[var(--brand-color-info-text)]">
+            <CheckCircle2 className="w-4 h-4 flex-shrink-0 mt-0.5" />
+            <span>{previewNotice}</span>
           </div>
         )}
 
@@ -457,6 +501,32 @@ function RegisterCompleteForm() {
             )}
           </div>
 
+          <div className="rounded-xl border border-[var(--brand-color-border)] bg-[var(--brand-color-bg-subtle)] p-4">
+            <div className="flex flex-wrap items-start justify-between gap-2">
+              <div className="min-w-0 flex-1">
+                <p className={`text-[length:var(--type-body)] font-medium ${uiSurfaces.titleText}`}>
+                  科研身份实拍认证 <span className={`text-xs font-normal ${uiSurfaces.mutedText}`}>（选填）</span>
+                </p>
+                <p className={`mt-1 text-xs leading-relaxed tabular-nums ${uiSurfaces.mutedText}`}>
+                  常规注册无需上传证件；如预计使用超 ¥{DEFAULT_KYC_CREDIT_ORDER_THRESHOLD_YUAN.toLocaleString()} 的先货后款/授信下单，可现在现场实拍工作证或学生证提前审核（仅限相机实拍，审完 7 日内自动删图）。
+                </p>
+              </div>
+              {kycStatus === 'pending' && (
+                <span className={`${uiSurfaces.badgeWarning} shrink-0`}>已提交 · 待审核</span>
+              )}
+              {kycStatus === 'approved' && (
+                <span className={`${uiSurfaces.badgeSuccess} shrink-0`}>已通过</span>
+              )}
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowKycModal(true)}
+              className={`${uiSurfaces.buttonSecondary} mt-3 min-h-[44px] w-full sm:w-auto px-4 text-xs`}
+            >
+              {kycStatus === 'pending' ? '查看 / 重新实拍认证' : '现场实拍认证（选填）'}
+            </button>
+          </div>
+
           <LoadingButton
             type="submit"
             loading={loading}
@@ -471,6 +541,20 @@ function RegisterCompleteForm() {
           )}
         </form>
 
+        <KycVerificationModal
+          open={showKycModal}
+          triggerContext="register_complete"
+          thresholdYuan={DEFAULT_KYC_CREDIT_ORDER_THRESHOLD_YUAN}
+          kycStatus={kycStatus}
+          initialDocType={kycDocType}
+          previewMode={isPreview}
+          onClose={() => setShowKycModal(false)}
+          onSubmitted={({ kycStatus: nextStatus, docType }) => {
+            setKycStatus(nextStatus);
+            setKycDocType(docType);
+          }}
+        />
+
         <div className={`mt-5 flex items-center justify-center gap-4 text-xs ${uiSurfaces.mutedText}`}>
           <Link href="/support" className={`hover:underline ${uiSurfaces.textInteractive}`}>帮助与客服</Link>
           <span>·</span>
@@ -480,16 +564,27 @@ function RegisterCompleteForm() {
         </div>
       </div>
     </div>
+  );
+
+  if (previewState?.hideChrome) {
+    return card;
+  }
+
+  return (
+    <div className="min-h-screen libereal-service-page flex flex-col">
+      <AdaptiveHeader />
+      <main className="flex flex-1 items-center justify-center px-4 pt-8 pb-[calc(var(--mobile-bottom-nav-height)+1.5rem)] lg:py-8 lg:pb-16">
+        {card}
       </main>
       <MobileBottomNav />
     </div>
   );
 }
 
-export default function RegisterCompleteClient() {
+export default function RegisterCompleteClient({ previewState }: { previewState?: RegisterCompletePreviewState } = {}) {
   return (
     <Suspense fallback={<AccountRecordLoading shape="detail" message="正在加载完善资料表单…" />}>
-      <RegisterCompleteForm />
+      <RegisterCompleteForm previewState={previewState} />
     </Suspense>
   );
 }

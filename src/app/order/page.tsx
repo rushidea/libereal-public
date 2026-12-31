@@ -17,8 +17,10 @@ import { CheckCircle, Plus, Package } from 'lucide-react';
 import type { Product } from '@/types/Product';
 import Breadcrumb from '@/components/Breadcrumb';
 import LegalConsentModal, { type OrderSubmitPreview } from '@/components/legal/LegalConsentModal';
+import KycVerificationModal from '@/components/kyc/KycVerificationModal';
 import { getEffectiveProductPrice, isPricedProduct } from '@/lib/product-pricing';
-import { isThirdPartyPaymentMethod, normalizeOrderPaymentMethod, ORDER_PAYMENT_METHODS } from '@/data/payment-methods';
+import { isPostDeliveryPaymentMethod, isThirdPartyPaymentMethod, normalizeOrderPaymentMethod, ORDER_PAYMENT_METHODS } from '@/data/payment-methods';
+import { DEFAULT_KYC_CREDIT_ORDER_THRESHOLD_YUAN, type KycDocType, type KycStatus } from '@/lib/kyc';
 import {
   isFullyPaidByBluePointsOrder,
   normalizeInvoiceTaxId,
@@ -213,6 +215,11 @@ export default function OrderCheckoutPage() {
 
   const [showInquiryModal, setShowInquiryModal] = useState(false);
   const [showLegalModal, setShowLegalModal] = useState(false);
+  const [showKycModal, setShowKycModal] = useState(false);
+  const [kycStatus, setKycStatus] = useState<KycStatus>('none');
+  const [kycThresholdYuan, setKycThresholdYuan] = useState(DEFAULT_KYC_CREDIT_ORDER_THRESHOLD_YUAN);
+  const [kycDocType, setKycDocType] = useState<KycDocType | null>(null);
+  const [kycRejectReason, setKycRejectReason] = useState<string | null>(null);
   const [pendingCheckoutAction, setPendingCheckoutAction] = useState<'spot' | 'mixed' | null>(null);
   const [checkoutAcceptedLegalIds, setCheckoutAcceptedLegalIds] = useState<string[]>([]);
   const [inquiryItems, setInquiryItems] = useState<InquiryProduct[]>([]);
@@ -318,6 +325,24 @@ export default function OrderCheckoutPage() {
       active = false;
     };
   }, []);
+
+  useEffect(() => {
+    if (!session?.user?.id) return;
+    let active = true;
+    fetch('/api/kyc/status', { cache: 'no-store' })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (!active || !data) return;
+        if (data.kycStatus) setKycStatus(data.kycStatus as KycStatus);
+        if (typeof data.thresholdYuan === 'number' && data.thresholdYuan > 0) setKycThresholdYuan(data.thresholdYuan);
+        setKycDocType(data.kycDocType ?? null);
+        setKycRejectReason(data.kycRejectReason ?? null);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [session?.user?.id]);
 
   useEffect(() => {
     if (!cartReady || cartIdentityUnavailable || productItems.length === 0) {
@@ -665,6 +690,14 @@ export default function OrderCheckoutPage() {
     setInvoiceFieldErrors({});
     setError('');
 
+    const needsKyc = isPostDeliveryPaymentMethod(paymentMethod)
+      && total > kycThresholdYuan
+      && kycStatus !== 'approved';
+    if (needsKyc) {
+      setShowKycModal(true);
+      return;
+    }
+
     const hasSpot = spotItems.length > 0;
     const hasInquiry = inquiryItems.length > 0;
 
@@ -790,6 +823,14 @@ export default function OrderCheckoutPage() {
 
       if (!res.ok) {
         const data = await res.json();
+        if (res.status === 403 && data.code === 'KYC_REQUIRED') {
+          if (data.kycStatus) setKycStatus(data.kycStatus as KycStatus);
+          if (typeof data.thresholdYuan === 'number') setKycThresholdYuan(data.thresholdYuan);
+          setShowKycModal(true);
+          setSubmitting(false);
+          submitInFlightRef.current = false;
+          return;
+        }
         if (res.status === 409 && (data.code === 'CHECKOUT_REVALIDATION_REQUIRED' || data.code === 'CHECKOUT_REVISION_MISMATCH')) {
           setPricingPreview(null);
           setPricingRevision('');
@@ -1591,6 +1632,38 @@ export default function OrderCheckoutPage() {
                 </div>
               )}
 
+              {/* High-privilege credit KYC prompt (> ¥1,000 post-delivery orders) */}
+              {!approvalPending && pricingConfirmed && isPostDeliveryPaymentMethod(paymentMethod) && total > kycThresholdYuan && kycStatus !== 'approved' && (
+                <div className="mb-3 rounded-[var(--brand-border-radius)] border border-[var(--brand-color-warning-border)] bg-[var(--brand-color-warning-bg)] p-3 text-xs leading-relaxed text-[var(--brand-color-text)]">
+                  <p className="font-medium mb-1">
+                    {kycStatus === 'pending'
+                      ? '科研证件实拍审核中'
+                      : `先货后款/授信超 ¥${kycThresholdYuan.toLocaleString()} 需完成身份实拍`}
+                  </p>
+                  <p className="text-[var(--brand-color-text-secondary)]">
+                    {kycStatus === 'pending'
+                      ? '审核通过后即可提交本单，也可先改选支付宝先付。'
+                      : '点击提交将自动弹出实拍认证窗口（仅限现场拍照，也可改选支付宝先付）。'}
+                  </p>
+                  <div className="mt-2 flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setShowKycModal(true)}
+                      className={`${uiSurfaces.buttonPrimary} min-h-[44px] px-3 text-xs`}
+                    >
+                      {kycStatus === 'pending' ? '查看审核说明' : '立即实拍认证'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handlePaymentMethodChange('alipay')}
+                      className={`${uiSurfaces.buttonSecondary} min-h-[44px] px-3 text-xs`}
+                    >
+                      改用支付宝先付
+                    </button>
+                  </div>
+                </div>
+              )}
+
               {/* Total + Responsive Mobile Sticky Bar / Desktop Full-Width CTA */}
               <div className="border-t border-[var(--brand-color-hairline)] pt-3 max-lg:fixed max-lg:inset-x-3 max-lg:bottom-[calc(4.75rem+env(safe-area-inset-bottom,0px))] max-lg:z-30 max-lg:flex max-lg:items-center max-lg:justify-between max-lg:gap-3.5 max-lg:rounded-[var(--brand-border-radius-lg)] max-lg:border max-lg:border-[var(--brand-color-border)] max-lg:bg-[var(--brand-color-bg-container)] max-lg:px-3.5 max-lg:py-2.5 lg:space-y-4">
                 <div className="min-w-0 flex-1 pr-1 lg:pr-0">
@@ -1737,6 +1810,21 @@ export default function OrderCheckoutPage() {
           };
           return preview;
         })()}
+      />
+
+      <KycVerificationModal
+        open={showKycModal}
+        triggerContext="checkout_credit"
+        thresholdYuan={kycThresholdYuan}
+        kycStatus={kycStatus}
+        initialDocType={kycDocType}
+        rejectReason={kycRejectReason}
+        onClose={() => setShowKycModal(false)}
+        onSubmitted={({ kycStatus: nextStatus, docType }) => {
+          setKycStatus(nextStatus);
+          setKycDocType(docType);
+        }}
+        onSwitchToAlipay={() => handlePaymentMethodChange('alipay')}
       />
     </div>
   );

@@ -1,0 +1,166 @@
+'use client';
+
+import { useEffect } from 'react';
+import { createPortal } from 'react-dom';
+import { Clock, X } from 'lucide-react';
+import LiveCameraKycCapture, { type KycTriggerContext } from '@/components/kyc/LiveCameraKycCapture';
+import type { KycDocType, KycStatus } from '@/lib/kyc';
+import { uiSurfaces } from '@/lib/ui-surfaces';
+
+type KycVerificationModalProps = {
+  open: boolean;
+  triggerContext: KycTriggerContext;
+  thresholdYuan?: number;
+  kycStatus?: KycStatus;
+  initialDocType?: KycDocType | null;
+  rejectReason?: string | null;
+  previewMode?: boolean;
+  onClose: () => void;
+  onSubmitted: (result: { kycStatus: 'pending'; docType: KycDocType }) => void;
+  onSwitchToAlipay?: () => void;
+};
+
+export default function KycVerificationModal({
+  open,
+  triggerContext,
+  thresholdYuan = 1000,
+  kycStatus = 'none',
+  initialDocType,
+  rejectReason,
+  previewMode = false,
+  onClose,
+  onSubmitted,
+  onSwitchToAlipay,
+}: KycVerificationModalProps) {
+  useEffect(() => {
+    if (!open) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') onClose();
+    };
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [onClose, open]);
+
+  if (!open || typeof document === 'undefined') return null;
+
+  const title = triggerContext === 'checkout_credit'
+    ? '完成科研身份实拍认证'
+    : triggerContext === 'register_complete'
+      ? '科研身份实拍认证（选填）'
+      : '科研身份实拍认证';
+
+  const subtitle = triggerContext === 'checkout_credit'
+    ? `当前先货后款/授信订单金额超出 ¥${thresholdYuan.toLocaleString()}，需完成一次现场实拍证件核验。`
+    : triggerContext === 'register_complete'
+      ? `普通注册可跳过；如预计使用超 ¥${thresholdYuan.toLocaleString()} 的先货后款/授信下单，可现在实拍提前审核。`
+      : `认证通过后，可使用先货后款/授信方式提交超 ¥${thresholdYuan.toLocaleString()} 订单。`;
+
+  return createPortal(
+    <div className="fixed inset-0 z-site-overlay flex items-end justify-center p-3 sm:items-center sm:p-4">
+      <button
+        type="button"
+        aria-label="关闭认证弹窗"
+        className={`absolute inset-0 ${uiSurfaces.modalBackdrop}`}
+        onClick={onClose}
+      />
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="kyc-modal-title"
+        className={`relative flex max-h-[90dvh] w-full max-w-lg flex-col rounded-[var(--brand-border-radius-lg)] ${uiSurfaces.modal} p-5 sm:p-6`}
+      >
+        <div className="mb-4 flex items-start justify-between gap-3">
+          <div className="min-w-0">
+            <h2 id="kyc-modal-title" className={`text-lg font-medium ${uiSurfaces.titleText}`}>
+              {title}
+            </h2>
+            <p className={`mt-1 text-xs leading-relaxed tabular-nums ${uiSurfaces.mutedText}`}>
+              {subtitle}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="关闭"
+            className={`${uiSurfaces.buttonGhost} h-11 w-11 min-h-[44px] min-w-[44px] shrink-0 p-0 ${uiSurfaces.focusRing}`}
+          >
+            <X className="h-5 w-5" />
+          </button>
+        </div>
+
+        <div className="min-h-0 flex-1 overflow-y-auto pr-0.5">
+          {kycStatus === 'pending' && triggerContext === 'checkout_credit' ? (
+            <div className="space-y-4 py-4 text-center">
+              <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-[var(--brand-color-warning-bg)] border border-[var(--brand-color-warning-border)]">
+                <Clock className="h-6 w-6 text-[var(--brand-color-warning-text)]" />
+              </div>
+              <div>
+                <p className={`text-sm font-medium ${uiSurfaces.titleText}`}>您的实拍证件正在审核中</p>
+                <p className={`mt-1.5 text-xs leading-relaxed tabular-nums ${uiSurfaces.mutedText}`}>
+                  审核通过后即可使用先货后款/授信方式提交超 ¥{thresholdYuan.toLocaleString()} 订单，原图将在审核完成后 7 日内自动删除。
+                </p>
+              </div>
+              <div className="flex flex-col sm:flex-row gap-2 pt-2">
+                {onSwitchToAlipay && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onSwitchToAlipay();
+                      onClose();
+                    }}
+                    className={`${uiSurfaces.buttonPrimary} min-h-[44px] flex-1 justify-center`}
+                  >
+                    改用支付宝先付
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={onClose}
+                  className={`${uiSurfaces.buttonSecondary} min-h-[44px] flex-1 justify-center`}
+                >
+                  我知道了
+                </button>
+              </div>
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {kycStatus === 'rejected' && rejectReason && (
+                <div className="rounded-xl border border-[var(--brand-color-error-border)] bg-[var(--brand-color-error-bg)] px-3.5 py-2.5 text-xs text-[var(--brand-color-error-text)]">
+                  上次未通过原因：{rejectReason}
+                </div>
+              )}
+              <LiveCameraKycCapture
+                mode="direct"
+                triggerContext={triggerContext}
+                initialDocType={initialDocType}
+                previewMode={previewMode}
+                onSubmitted={onSubmitted}
+                onCancel={onClose}
+              />
+              {triggerContext === 'checkout_credit' && onSwitchToAlipay && (
+                <div className="border-t border-[var(--brand-color-hairline)] pt-3 text-center">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onSwitchToAlipay();
+                      onClose();
+                    }}
+                    className={`min-h-[44px] text-xs font-medium underline ${uiSurfaces.textInteractive} ${uiSurfaces.focusRing}`}
+                  >
+                    暂不实拍，返回改用支付宝先付（无需认证）
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      </div>
+    </div>,
+    document.body,
+  );
+}

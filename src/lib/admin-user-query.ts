@@ -14,6 +14,7 @@ const baseUserSelect = {
   major: true, building: true, piLab: true, affiliatedLab: true,
   approvalStatus: true, isNewUser: true, isFrozen: true, isBlacklisted: true,
   registrationStage: true, profileCompletedAt: true,
+  kycStatus: true, kycDocType: true, kycVerifiedAt: true, kycRejectReason: true, kycReviewedBy: true,
   emailVerified: true, phoneVerifiedAt: true, legalAcceptedAt: true,
   deactivatedAt: true, deactivatedReason: true, tier: true, tierBelowSince: true, tierEvaluatedAt: true,
   points: true, rebatePoints: true, pendingRebatePoints: true, cashWalletCents: true,
@@ -191,7 +192,7 @@ export async function adminUserDetail(id: string, options: AdminUserQueryOptions
       { targetType: 'CreditAccount', targetId: row.creditAccount.id },
     ] }
     : { targetType: 'User', targetId: id };
-  const [[user], tierHistoryRows, receivables, auditLogs, orgGrant] = await Promise.all([
+  const [[user], tierHistoryRows, receivables, auditLogs, orgGrant, kycSubmissions] = await Promise.all([
     enrich([row], now, options),
     prisma.userTierHistory.findMany({ where: { userId: id }, orderBy: { createdAt: 'desc' }, take: 50 }),
     receivablesQuery,
@@ -202,6 +203,26 @@ export async function adminUserDetail(id: string, options: AdminUserQueryOptions
       select: { id: true, actorId: true, action: true, resource: true, createdAt: true },
     }),
     orgGrantQuery,
+    prisma.kycSubmission.findMany({
+      where: { userId: id },
+      orderBy: { createdAt: 'desc' },
+      take: 3,
+      select: {
+        id: true,
+        docType: true,
+        status: true,
+        captureSource: true,
+        consentVersion: true,
+        imageRelativePath: true,
+        imageDeletedAt: true,
+        imageDeleteAfterAt: true,
+        reviewedAt: true,
+        reviewedBy: true,
+        reviewNote: true,
+        triggerContext: true,
+        createdAt: true,
+      },
+    }),
   ]);
   const organizations = new Map(row.ownedOrganizations.map(org => [org.id, { ...org, isLeader: true }]));
   for (const { organization } of row.organizationMemberships) {
@@ -217,5 +238,9 @@ export async function adminUserDetail(id: string, options: AdminUserQueryOptions
     tierHistory,
     receivables,
     auditLogs,
+    kycSubmissions: kycSubmissions.map(({ imageRelativePath, ...rest }) => ({
+      ...rest,
+      hasImage: Boolean(imageRelativePath),
+    })),
   };
 }

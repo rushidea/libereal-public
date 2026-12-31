@@ -18,6 +18,7 @@ import { isOrderIdUniqueConflict, ORDER_NUMBER_BUSY_ERROR, withAllocatedOrderNum
 import { calculateCheckoutSettlementAdjustments } from '@/lib/checkout-fees';
 import { loadShippingItemsMetadata } from '@/lib/checkout-shipping-loader';
 import { isPostDeliveryPaymentMethod, isThirdPartyPaymentMethod, normalizeOrderPaymentMethod } from '@/data/payment-methods';
+import { evaluateOrderKycRequirement } from '@/lib/kyc';
 import {
   isFullyPaidByBluePointsOrder,
   saveUserInvoiceProfileIfPresent,
@@ -386,7 +387,7 @@ async function post(req: NextRequest, dependencies: UnifiedOrderDependencies) {
 
     const user = await prisma.user.findUnique({
       where: { id: session.user.id as string },
-      select: { email: true, role: true, isNewUser: true, isBlacklisted: true, isFrozen: true, deactivatedAt: true, approvalStatus: true, registrationStage: true, creditAccount: { select: { status: true } } },
+      select: { email: true, role: true, isNewUser: true, isBlacklisted: true, isFrozen: true, deactivatedAt: true, approvalStatus: true, registrationStage: true, kycStatus: true, creditAccount: { select: { status: true } } },
     });
     if (!user) {
       return NextResponse.json({ error: 'User not found' }, { status: 404 });
@@ -820,6 +821,33 @@ async function post(req: NextRequest, dependencies: UnifiedOrderDependencies) {
       if (currentRevision !== checkoutRevision) {
         return NextResponse.json({ error: '结算价格已变化，请重新确认', code: 'CHECKOUT_REVISION_MISMATCH' }, { status: 409 });
       }
+    }
+
+    const payableTotalForKyc = dualPreview
+      ? Math.max(
+          0,
+          Math.round(
+            amountsBeforePoints.total * 100
+            - dualPreview.allocation.totals.redeemedRebatePoints
+            - dualPreview.allocation.totals.cashWalletCentsUsed,
+          ) / 100,
+        )
+      : (pointsBreakdown?.payableAfterPoints ?? amounts.total);
+    const kycCheck = evaluateOrderKycRequirement({
+      userKycStatus: user.kycStatus,
+      paymentMethod: normalizedPaymentMethod,
+      orderTotalYuan: payableTotalForKyc,
+    });
+    if (kycCheck.required) {
+      return NextResponse.json(
+        {
+          error: kycCheck.message,
+          code: 'KYC_REQUIRED',
+          kycStatus: kycCheck.kycStatus,
+          thresholdYuan: kycCheck.thresholdYuan,
+        },
+        { status: 403 },
+      );
     }
 
     const orderCreatedAt = new Date();

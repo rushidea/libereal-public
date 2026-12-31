@@ -12,6 +12,7 @@ import { isInquiryLinkedOrderConflict, withAllocatedInquiryOrderNumber } from '@
 import { ORDER_NUMBER_BUSY_ERROR } from '@/data/order-number';
 import { inquiryQuoteAcceptBlock } from '@/lib/inquiry-status';
 import { verifiedEmailMatches } from '@/lib/verified-email-access';
+import { evaluateOrderKycRequirement } from '@/lib/kyc';
 import { normalizeOrderPaymentMethod } from '@/data/payment-methods';
 import {
   isFullyPaidByBluePointsOrder,
@@ -560,8 +561,22 @@ export async function POST(
         }
         const acceptanceActor = isAdmin ? null : await tx.user.findUnique({
           where: { id: user.id },
-          select: { approvalStatus: true, isNewUser: true, isFrozen: true, isBlacklisted: true, registrationStage: true },
+          select: { approvalStatus: true, isNewUser: true, isFrozen: true, isBlacklisted: true, registrationStage: true, kycStatus: true },
         });
+        if (!isAdmin) {
+          const kycCheck = evaluateOrderKycRequirement({
+            userKycStatus: acceptanceActor?.kycStatus,
+            paymentMethod: orderPaymentMethod,
+            orderTotalYuan: orderTotal,
+          });
+          if (kycCheck.required) {
+            throw Object.assign(new Error(kycCheck.message || '需先完成科研证件实拍认证'), {
+              code: 'KYC_REQUIRED',
+              kycStatus: kycCheck.kycStatus,
+              thresholdYuan: kycCheck.thresholdYuan,
+            });
+          }
+        }
         const canAcceptLoginOnly = isAdmin || isFormalMemberUser(acceptanceActor);
         const identities = await assertQuoteAcceptanceStock(tx, orderItems.map((item) => ({
           productId: item.productId ?? null,
@@ -788,6 +803,15 @@ export async function POST(
       }
       if (e instanceof Error && ['INSUFFICIENT_STOCK', 'INSUFFICIENT_AVAILABLE_INVENTORY'].includes(e.message)) {
         return NextResponse.json({ error: '库存不足', code: 'INSUFFICIENT_STOCK' }, { status: 409 });
+      }
+      if (e instanceof Error && (e as { code?: string }).code === 'KYC_REQUIRED') {
+        const kycErr = e as Error & { kycStatus?: string; thresholdYuan?: number };
+        return NextResponse.json({
+          error: kycErr.message,
+          code: 'KYC_REQUIRED',
+          kycStatus: kycErr.kycStatus ?? 'none',
+          thresholdYuan: kycErr.thresholdYuan ?? 1000,
+        }, { status: 403 });
       }
       if (e instanceof Error && e.message === 'CREDIT_ACCOUNT_SUSPENDED') {
         return NextResponse.json({
