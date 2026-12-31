@@ -56,6 +56,16 @@ const nextConfig: NextConfig = {
         destination: '/research/trends/multicenter-clinical-data-precision-cohorts',
         statusCode: 301,
       },
+      {
+        source: '/protocols/cell-culture',
+        destination: '/protocols/cell-cultivation',
+        statusCode: 301,
+      },
+      {
+        source: '/protocols/cell-viability',
+        destination: '/protocols/cck8-cell-viability',
+        statusCode: 301,
+      },
     ];
   },
   // 关闭 dev 浮层 (右下角 ⚡ 图标) — 已知在 Mac WebKit/Edge + Turbopack 模式下会拦截 input keydown
