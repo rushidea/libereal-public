@@ -1,4 +1,5 @@
 import { buildNotificationMail, buildPasswordResetMail } from '@/lib/mail-templates';
+import { recordEmailDeliveryLog, type MailTraceContext } from '@/lib/mail-log';
 import fs from 'node:fs';
 
 type EmailProviderName = 'console' | 'resend' | 'http' | 'smtp' | 'directmail' | 'disabled';
@@ -10,6 +11,7 @@ export type MailMessage = {
   html?: string;
   from?: string;
   replyTo?: string;
+  trace?: MailTraceContext;
 };
 
 export type MailResult = {
@@ -19,6 +21,11 @@ export type MailResult = {
   error?: string;
   providerMessageId?: string;
   deliveryState?: 'accepted' | 'rejected' | 'unknown' | 'not_sent';
+};
+
+type MailDispatchOutcome = {
+  result: MailResult;
+  httpStatus?: number;
 };
 
 type MailConfig = {
@@ -79,9 +86,9 @@ function publicSiteUrl(): string {
   ).replace(/\/$/, '');
 }
 
-async function sendViaResend(message: MailMessage, config: MailConfig, idempotencyKey?: string): Promise<MailResult> {
+async function sendViaResend(message: MailMessage, config: MailConfig, idempotencyKey?: string): Promise<MailDispatchOutcome> {
   if (!config.resendApiKey) {
-    return { ok: false, provider: 'resend', skipped: true, error: 'RESEND_API_KEY is not configured' };
+    return { result: { ok: false, provider: 'resend', skipped: true, error: 'RESEND_API_KEY is not configured' } };
   }
 
   const response = await fetch('https://api.resend.com/emails', {
@@ -105,19 +112,42 @@ async function sendViaResend(message: MailMessage, config: MailConfig, idempoten
   });
 
   if (!response.ok) {
-    if (idempotencyKey) return { ok: false, provider: 'resend',
-      deliveryState: response.status >= 500 || response.status === 408 || response.status === 409 ? 'unknown' : 'rejected',
-      error: `Resend returned ${response.status}` };
+    if (idempotencyKey) {
+      return {
+        httpStatus: response.status,
+        result: {
+          ok: false,
+          provider: 'resend',
+          deliveryState: response.status >= 500 || response.status === 408 || response.status === 409 ? 'unknown' : 'rejected',
+          error: `Resend returned ${response.status}`,
+        },
+      };
+    }
     const detail = await response.text().catch(() => '');
-    return { ok: false, provider: 'resend', error: `Resend returned ${response.status}${detail ? `: ${detail}` : ''}` };
+    return {
+      httpStatus: response.status,
+      result: { ok: false, provider: 'resend', error: `Resend returned ${response.status}${detail ? `: ${detail}` : ''}` },
+    };
   }
 
+  const receipt = await response.json().catch(() => null);
+  const providerMessageId = typeof receipt?.id === 'string' && receipt.id.trim() ? receipt.id.trim() : undefined;
   if (idempotencyKey) {
-    const receipt = await response.json().catch(() => null);
-    if (typeof receipt?.id !== 'string' || !receipt.id) return { ok: false, provider: 'resend', deliveryState: 'unknown', error: 'Missing provider receipt' };
-    return { ok: true, provider: 'resend', deliveryState: 'accepted', providerMessageId: receipt.id };
+    if (!providerMessageId) {
+      return {
+        httpStatus: response.status,
+        result: { ok: false, provider: 'resend', deliveryState: 'unknown', error: 'Missing provider receipt' },
+      };
+    }
+    return {
+      httpStatus: response.status,
+      result: { ok: true, provider: 'resend', deliveryState: 'accepted', providerMessageId },
+    };
   }
-  return { ok: true, provider: 'resend' };
+  return {
+    httpStatus: response.status,
+    result: { ok: true, provider: 'resend', ...(providerMessageId ? { providerMessageId } : {}) },
+  };
 }
 
 /** Separate business credentials; never fall back to notification credentials or console delivery. */
@@ -144,27 +174,56 @@ export function businessMailAvailable(): boolean {
 }
 
 export async function sendBusinessMailNow(message: MailMessage, idempotencyKey: string): Promise<MailResult> {
+  const startedAt = Date.now();
+  const baseTrace: MailTraceContext = {
+    eventType: 'business_letter.dispatched',
+    channel: 'business_letter',
+    triggerMode: 'sync',
+    ...message.trace,
+  };
+  const logOutcome = async (outcome: MailDispatchOutcome) => {
+    await recordEmailDeliveryLog({
+      provider: outcome.result.provider,
+      ok: outcome.result.ok,
+      skipped: outcome.result.skipped,
+      deliveryState: outcome.result.deliveryState,
+      fromAddress: message.from,
+      recipients: recipients(message.to),
+      replyTo: message.replyTo,
+      subject: message.subject,
+      text: message.text,
+      idempotencyKey,
+      providerMessageId: outcome.result.providerMessageId,
+      httpStatus: outcome.httpStatus,
+      latencyMs: Date.now() - startedAt,
+      errorMessage: outcome.result.error,
+      trace: baseTrace,
+    });
+    return outcome.result;
+  };
+
   let key: string | undefined;
   try { key = businessMailKey(); } catch { /* A credential error must not expose its content or path. */ }
   if (process.env.BUSINESS_MAIL_ENABLED !== 'true' || !key) {
-    return { ok: false, provider: 'resend', skipped: true, deliveryState: 'not_sent', error: '商务发信尚未启用' };
+    return logOutcome({ result: { ok: false, provider: 'resend', skipped: true, deliveryState: 'not_sent', error: '商务发信尚未启用' } });
   }
   const allowed = process.env.BUSINESS_MAIL_ALLOWED_RECIPIENTS?.split(',').map(value => value.trim().toLowerCase()).filter(Boolean);
   if (allowed?.length && recipients(message.to).some(to => !allowed.includes(to.toLowerCase()))) {
-    return { ok: false, provider: 'resend', skipped: true, deliveryState: 'not_sent', error: '该收件人不在当前环境获准的发信范围内' };
+    return logOutcome({ result: { ok: false, provider: 'resend', skipped: true, deliveryState: 'not_sent', error: '该收件人不在当前环境获准的发信范围内' } });
   }
   if (!/^business-letter-[a-f0-9]{64}$/.test(idempotencyKey)) throw new Error('Invalid business message identity');
   try {
-    return await sendViaResend(message, { provider: 'resend', from: message.from!, replyTo: message.replyTo, resendApiKey: key }, idempotencyKey);
+    const outcome = await sendViaResend(message, { provider: 'resend', from: message.from!, replyTo: message.replyTo, resendApiKey: key }, idempotencyKey);
+    return await logOutcome(outcome);
   } catch {
     // A timeout does not establish rejection. The persisted claim prevents automatic retry.
-    return { ok: false, provider: 'resend', deliveryState: 'unknown', error: '发送结果未知，请核对服务商记录，勿重复发送' };
+    return logOutcome({ result: { ok: false, provider: 'resend', deliveryState: 'unknown', error: '发送结果未知，请核对服务商记录，勿重复发送' } });
   }
 }
 
-async function sendViaHttp(message: MailMessage, config: MailConfig): Promise<MailResult> {
+async function sendViaHttp(message: MailMessage, config: MailConfig): Promise<MailDispatchOutcome> {
   if (!config.httpEndpoint) {
-    return { ok: false, provider: 'http', skipped: true, error: 'EMAIL_HTTP_ENDPOINT is not configured' };
+    return { result: { ok: false, provider: 'http', skipped: true, error: 'EMAIL_HTTP_ENDPOINT is not configured' } };
   }
 
   const headers: Record<string, string> = { 'Content-Type': 'application/json' };
@@ -187,10 +246,13 @@ async function sendViaHttp(message: MailMessage, config: MailConfig): Promise<Ma
 
   if (!response.ok) {
     const detail = await response.text().catch(() => '');
-    return { ok: false, provider: 'http', error: `HTTP mail provider returned ${response.status}${detail ? `: ${detail}` : ''}` };
+    return {
+      httpStatus: response.status,
+      result: { ok: false, provider: 'http', error: `HTTP mail provider returned ${response.status}${detail ? `: ${detail}` : ''}` },
+    };
   }
 
-  return { ok: true, provider: 'http' };
+  return { httpStatus: response.status, result: { ok: true, provider: 'http' } };
 }
 
 function sendViaConsole(message: MailMessage, config: MailConfig): MailResult {
@@ -207,37 +269,71 @@ function sendViaConsole(message: MailMessage, config: MailConfig): MailResult {
 
 export async function sendMail(message: MailMessage): Promise<MailResult> {
   const config = getMailConfig();
+  const startedAt = Date.now();
+  let outcome: MailDispatchOutcome;
 
   try {
     switch (config.provider) {
       case 'console':
-        return sendViaConsole(message, config);
+        outcome = { result: sendViaConsole(message, config) };
+        break;
       case 'resend':
-        return sendViaResend(message, config);
+        outcome = await sendViaResend(message, config);
+        break;
       case 'http':
-        return sendViaHttp(message, config);
+        outcome = await sendViaHttp(message, config);
+        break;
       case 'smtp':
       case 'directmail':
-        return {
-          ok: false,
-          provider: config.provider,
-          skipped: true,
-          error: `${config.provider} provider is reserved; configure EMAIL_PROVIDER=resend or EMAIL_PROVIDER=http for live sending`,
+        outcome = {
+          result: {
+            ok: false,
+            provider: config.provider,
+            skipped: true,
+            error: `${config.provider} provider is reserved; configure EMAIL_PROVIDER=resend or EMAIL_PROVIDER=http for live sending`,
+          },
         };
+        break;
       case 'disabled':
-        return { ok: true, provider: 'disabled', skipped: true };
+        outcome = { result: { ok: true, provider: 'disabled', skipped: true } };
+        break;
     }
   } catch (error) {
-    return {
-      ok: false,
-      provider: config.provider,
-      error: error instanceof Error ? error.message : 'Unknown mail error',
+    outcome = {
+      result: {
+        ok: false,
+        provider: config.provider,
+        error: error instanceof Error ? error.message : 'Unknown mail error',
+      },
     };
   }
+
+  await recordEmailDeliveryLog({
+    provider: outcome.result.provider,
+    ok: outcome.result.ok,
+    skipped: outcome.result.skipped,
+    deliveryState: outcome.result.deliveryState,
+    fromAddress: message.from || config.from,
+    recipients: recipients(message.to),
+    replyTo: message.replyTo || config.replyTo,
+    subject: message.subject,
+    text: message.text,
+    providerMessageId: outcome.result.providerMessageId,
+    httpStatus: outcome.httpStatus,
+    latencyMs: Date.now() - startedAt,
+    errorMessage: outcome.result.error,
+    trace: message.trace,
+  });
+
+  return outcome.result;
 }
 
 export function sendMailInBackground(message: MailMessage, context: string): void {
-  void sendMail(message).then((result) => {
+  const trace: MailTraceContext = {
+    triggerMode: 'background_async',
+    ...message.trace,
+  };
+  void sendMail({ ...message, trace }).then((result) => {
     if (!result.ok) {
       console.warn(`[mail:${context}] send failed`, result);
     }
@@ -246,7 +342,11 @@ export function sendMailInBackground(message: MailMessage, context: string): voi
   });
 }
 
-export async function sendPasswordResetEmail(to: string, resetToken: string): Promise<MailResult> {
+export async function sendPasswordResetEmail(
+  to: string,
+  resetToken: string,
+  trace?: MailTraceContext,
+): Promise<MailResult> {
   const siteUrl = publicSiteUrl();
   const resetUrl = `${siteUrl}/reset-password?token=${encodeURIComponent(resetToken)}`;
   const { html, text } = buildPasswordResetMail(resetUrl, siteUrl);
@@ -255,6 +355,12 @@ export async function sendPasswordResetEmail(to: string, resetToken: string): Pr
     subject: 'LIBEREAL · 密码重置',
     text,
     html,
+    trace: {
+      eventType: 'auth.password_reset',
+      isSensitive: true,
+      redactedPreview: '已发送密码重置链接（敏感链接已脱敏）',
+      ...trace,
+    },
   });
 }
 
@@ -265,6 +371,7 @@ export function sendQuoteNotificationEmail(options: {
   path: string;
   headline?: string;
   callout?: string;
+  trace?: MailTraceContext;
 }): void {
   void sendQuoteNotificationEmailNow(options).then((result) => {
     if (!result.ok) console.warn('[mail:quote-notification] send failed', result);
@@ -278,6 +385,7 @@ export async function sendQuoteNotificationEmailNow(options: {
   path: string;
   headline?: string;
   callout?: string;
+  trace?: MailTraceContext;
 }): Promise<MailResult> {
   const siteUrl = publicSiteUrl();
   const detailUrl = `${siteUrl}${options.path}`;
@@ -295,6 +403,11 @@ export async function sendQuoteNotificationEmailNow(options: {
     subject: options.subject,
     text,
     html,
+    trace: {
+      eventType: 'task.email_send',
+      ...options.trace,
+      metadata: { path: options.path, ...options.trace?.metadata },
+    },
   });
 }
 
@@ -304,6 +417,7 @@ export function sendAdminOperationalEmail(options: {
   path: string;
   headline?: string;
   callout?: string;
+  trace?: MailTraceContext;
 }): void {
   const adminRecipients = (process.env.ADMIN_EMAILS || '')
     .split(',')
@@ -311,6 +425,25 @@ export function sendAdminOperationalEmail(options: {
     .filter(Boolean);
 
   if (adminRecipients.length === 0) {
+    const config = getMailConfig();
+    void recordEmailDeliveryLog({
+      provider: config.provider,
+      status: 'skipped',
+      skipped: true,
+      deliveryState: 'not_sent',
+      fromAddress: config.from,
+      recipients: [],
+      replyTo: config.replyTo,
+      subject: options.subject,
+      text: options.message,
+      errorMessage: 'ADMIN_EMAILS 未配置，未发送管理员提醒邮件',
+      trace: {
+        eventType: 'system.generic',
+        triggerMode: 'background_async',
+        ...options.trace,
+        metadata: { path: options.path, ...options.trace?.metadata },
+      },
+    });
     return;
   }
 
@@ -330,6 +463,12 @@ export function sendAdminOperationalEmail(options: {
     subject: options.subject,
     text,
     html,
+    trace: {
+      eventType: 'system.generic',
+      triggerMode: 'background_async',
+      ...options.trace,
+      metadata: { path: options.path, ...options.trace?.metadata },
+    },
   }, 'admin-operational');
 }
 
@@ -338,6 +477,7 @@ export function sendOrganizationNotificationEmail(options: {
   subject: string;
   message: string;
   path: string;
+  trace?: MailTraceContext;
 }): void {
   const siteUrl = publicSiteUrl();
   const detailUrl = `${siteUrl}${options.path}`;
@@ -353,5 +493,11 @@ export function sendOrganizationNotificationEmail(options: {
     subject: options.subject,
     text,
     html,
+    trace: {
+      eventType: 'organization.member_exit_requested',
+      triggerMode: 'background_async',
+      ...options.trace,
+      metadata: { path: options.path, ...options.trace?.metadata },
+    },
   }, 'organization-notification');
 }

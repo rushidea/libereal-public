@@ -4,6 +4,7 @@ import { prisma } from '@/lib/prisma';
 import { writeAuditLog } from '@/lib/audit';
 import { getAdminPermissions } from '@/lib/admin-user-permissions';
 import { sendBusinessMailNow, businessMailAvailable } from '@/lib/mail';
+import { enrichEmailDeliveryLogByIdempotencyKey } from '@/lib/mail-log';
 import { loadSupplierQuoteScope } from '@/lib/supplier-quote-review';
 import { type LetterTemplate } from '@/lib/business-letter-content';
 import { LetterError, boundedText, letterHash, renderBusinessLetter, validateTemplate } from '@/lib/business-letter-render';
@@ -443,7 +444,13 @@ export async function dispatchApprovedBusinessLetter(id: string) {
   });
   if (!claim) return getLetterDraft(id);
   // Claim is committed before network I/O. A crash leaves 'sending', never an automatic resend.
-  const result = await sendBusinessMailNow(claim.snapshot.message, `business-letter-${claim.draft.deliveryKey}`);
+  const idempotencyKey = `business-letter-${claim.draft.deliveryKey}`;
+  const result = await sendBusinessMailNow(claim.snapshot.message, idempotencyKey);
+  await enrichEmailDeliveryLogByIdempotencyKey(idempotencyKey, {
+    targetType: 'BusinessLetterDraft',
+    targetId: id,
+    actorId: claim.draft.approvedBy,
+  });
   const status = result.ok && !result.skipped && result.deliveryState === 'accepted' && result.providerMessageId ? 'accepted'
     : result.deliveryState === 'rejected' || result.deliveryState === 'not_sent' ? 'rejected' : 'unknown';
   return prisma.$transaction(async db => {

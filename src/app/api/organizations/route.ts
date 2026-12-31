@@ -58,6 +58,13 @@ export async function POST(request: Request) {
       subject: 'LIBEREAL · 新组织审核申请',
       message: `组织“${organization.name}”已提交创建申请，请前往组织审核处理。`,
       path: '/admin/organizations',
+      trace: {
+        eventType: 'admin.organization_created',
+        targetType: 'Organization',
+        targetId: organization.id,
+        actorId: user.id,
+        actorEmail: user.email,
+      },
     });
     return NextResponse.json({ organization }, { status: 201 });
   } catch (error) {

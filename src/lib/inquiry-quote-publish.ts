@@ -170,6 +170,14 @@ export async function persistInquiryQuotePublication(tx: Prisma.TransactionClien
     await enqueueBackgroundTask('email.send', {
       kind: 'quote', to: input.customerEmail, subject: 'LIBEREAL · 报价通知',
       message: '您的询价单已收到报价，请查看并确认产品。', path: '/account/inquiries',
+      trace: {
+        eventType: 'quote.published',
+        targetType: 'Quote',
+        targetId: created.id,
+        actorId: actor.id,
+        actorEmail: actor.email,
+        metadata: { inquiryId },
+      },
     }, { priority: 5, dedupeKey: 'quote-email:' + created.id }, tx);
   }
   if (input.warnings?.length) {
