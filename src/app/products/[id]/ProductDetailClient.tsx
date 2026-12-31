@@ -21,10 +21,14 @@ import Breadcrumb from '@/components/Breadcrumb';
 import { buildProductDetailBreadcrumbItems } from '@/lib/product-breadcrumbs';
 import ProductImage from '@/components/ProductImage';
 import { Modal } from '@/components/ui';
-import { formatApplicationImageBadgeLabel, selectInitialGalleryApplication } from '@/lib/product-application-images';
+import {
+  canonicalProductImageAssetKey,
+  formatApplicationImageBadgeLabel,
+  selectInitialGalleryApplication,
+} from '@/lib/product-application-images';
 import { normalizeApplicationToken } from '@/lib/product-facet-profiles';
 import type { ProductReferenceImage } from '@/lib/product-reference-images';
-import { getProductImageAlt, getProductImageUrl } from '@/lib/productImage';
+import { getProductImageAlt, getProductImageUrl, isValidProductImageUrl } from '@/lib/productImage';
 import { uiSurfaces } from '@/lib/ui-surfaces';
 import { getEffectiveProductPrice } from '@/lib/product-pricing';
 import { PriceTraceCode } from '@/components/price-trace/PriceTraceCode';
@@ -53,6 +57,20 @@ import { formatPoints } from '@/lib/points';
 import { POINTS_BADGE_TONE_CLASSES } from '@/lib/storefront-points-badge';
 
 const inventoryBadge = { success: uiSurfaces.badgeSuccess, warning: uiSurfaces.badgeWarning, error: uiSurfaces.badgeError };
+
+const GENERIC_FALLBACK_IMAGE_RE = /\/general\.(?:webp|png|jpe?g|gif|svg)$/i;
+
+type NormalizedOfficialImage = {
+  url: string;
+  application: string | null;
+  caption: string | null;
+};
+
+function isOfficialProductImageUrl(url?: string | null): url is string {
+  if (!isValidProductImageUrl(url)) return false;
+  const clean = url.trim().split('?')[0]?.split('#')[0] ?? '';
+  return !GENERIC_FALLBACK_IMAGE_RE.test(clean);
+}
 
 const PHYSICAL_PRODUCT_CATEGORIES = new Set(['材料合成', '合成材料', '仪器设备']);
 const PHYSICAL_PRODUCT_SUBCATEGORY_RE = /耗材|仪器|设备|器皿|移液|容器|手套|冻存|离心管|微孔板|比色皿|载玻片/;
@@ -277,6 +295,49 @@ function variantLabel(v: Product): string {
   return getVariantOptionCopy(v).title;
 }
 
+function PlanBHeroThumbnail({
+  image,
+  brand,
+  productName,
+  onOpen,
+  onError,
+}: {
+  image: NormalizedOfficialImage;
+  brand: string;
+  productName: string;
+  onOpen: () => void;
+  onError: () => void;
+}) {
+  const isExternal = image.url.startsWith('http://') || image.url.startsWith('https://');
+  const appLabel = image.application ? formatApplicationImageBadgeLabel(image.application) : null;
+  return (
+    <button
+      type="button"
+      onClick={onOpen}
+      aria-label={`放大查看 ${productName} 官方图`}
+      className={`block min-h-[44px] w-36 shrink-0 overflow-hidden rounded-brand border border-[var(--brand-color-border-secondary)] bg-white text-left transition-colors hover:border-[var(--brand-color-primary)] sm:w-40 dark:bg-white/95 ${uiSurfaces.focusRing}`}
+    >
+      <div className="relative aspect-[4/3] w-full p-1.5">
+        <Image
+          src={image.url}
+          alt={image.caption?.trim() || `${brand} ${productName} 官方图`}
+          fill
+          sizes="(min-width: 640px) 160px, 144px"
+          unoptimized={isExternal}
+          className="object-contain object-center"
+          onError={onError}
+        />
+      </div>
+      <span
+        className={`flex items-center justify-center gap-1 border-t border-[var(--brand-color-border-secondary)] bg-[var(--brand-color-bg-subtle)] px-2 py-1 text-center text-[11px] font-medium ${uiSurfaces.textInteractive}`}
+      >
+        <ZoomIn aria-hidden="true" className="size-3 shrink-0" />
+        <span className="truncate">{appLabel ? `${appLabel} · 放大` : '官方图 · 放大'}</span>
+      </span>
+    </button>
+  );
+}
+
 export default function ProductDetailClient({
   product,
   variants,
@@ -297,6 +358,8 @@ export default function ProductDetailClient({
 
   // eslint-disable-next-line @typescript-eslint/no-unused-vars
   const [searchQuery, setSearchQuery] = useState('');
+  const [heroLightboxOpen, setHeroLightboxOpen] = useState(false);
+  const [brokenPlanBHeroUrl, setBrokenPlanBHeroUrl] = useState<string | null>(null);
 
   const packagingVariants = variants.filter((variant) => Boolean(variant.variantId));
   const showBasePackage = includesBasePackage ?? mergeProductPackageOptions(
@@ -447,11 +510,6 @@ export default function ProductDetailClient({
     addItem(cartProduct);
   };
 
-  const bannerProduct = referenceImages.length > 0
-    ? { category: product.category, subcategory: product.subcategory }
-    : product;
-  const imageUrl = getProductImageUrl(bannerProduct);
-  const imageCaption = `${product.subcategory || product.category || '产品'} · 品类示意`;
   const brandLabel = [...new Set([product.subBrand, selectedVariant.brand].filter(Boolean))].join(' · ');
   const quickSpecs = buildProductQuickSpecs(product, selectedVariant);
   const detailCopy = getProductDetailCopy(product);
@@ -469,17 +527,78 @@ export default function ProductDetailClient({
   if (sds) documentLinks.push({ id: 'sds', label: 'SDS 安全数据表', href: sds });
 
   const referenceImagesPresentation = getReferenceImagesPresentation(product);
-  // 方案 B（数据优先，无首屏假瓶图）：仅用于抗体类（无实物产品图、多验证图试剂类）
-  // 方案 A（保留产品图展示）：耗材、一般试剂、仪器类
+  // 方案 B（数据优先）：仅用于抗体类；有官方/验证图时在左上角展示紧凑官方图位，无图则保持纯数据布局
+  // 方案 A（左图右购）：耗材、一般试剂、仪器类；有官方图时左上角直出官方图（单图去重），无图保留品类示意
   const isAntibodyDataFirst = detailCopy.profile === 'antibody';
-  const showHeroImage = !isAntibodyDataFirst && Boolean(imageUrl);
+
+  const normalizedReferenceImages = useMemo<NormalizedOfficialImage[]>(() => {
+    const out: NormalizedOfficialImage[] = [];
+    for (const image of referenceImages) {
+      const rawUrl = typeof image === 'string' ? image : image.url;
+      if (!isOfficialProductImageUrl(rawUrl)) continue;
+      const trimmedUrl = rawUrl.trim();
+      const application = typeof image === 'string'
+        ? null
+        : (normalizeApplicationToken(image.application ?? '') || null);
+      const caption = typeof image === 'string' ? null : (image.caption ?? null);
+      out.push({ url: trimmedUrl, application, caption });
+    }
+    return out;
+  }, [referenceImages]);
+
+  const heroOfficialImage = useMemo<NormalizedOfficialImage | null>(() => {
+    if (isAntibodyDataFirst && initialApplication && normalizedReferenceImages.length > 0) {
+      const apps = [...new Set(normalizedReferenceImages.flatMap(({ application }) => application ? [application] : []))];
+      if (apps.length > 1) {
+        const pickedApp = selectInitialGalleryApplication(apps, initialApplication);
+        if (pickedApp) {
+          const match = normalizedReferenceImages.find((img) => img.application === pickedApp);
+          if (match) return match;
+        }
+      }
+    }
+    if (isOfficialProductImageUrl(product.imageUrl)) {
+      const primaryUrl = product.imageUrl.trim();
+      const primaryKey = canonicalProductImageAssetKey(primaryUrl);
+      const matchingRef = normalizedReferenceImages.find(
+        (img) => canonicalProductImageAssetKey(img.url) === primaryKey,
+      );
+      return matchingRef ?? { url: primaryUrl, application: null, caption: null };
+    }
+    if (normalizedReferenceImages.length > 0) {
+      return normalizedReferenceImages[0];
+    }
+    return null;
+  }, [initialApplication, isAntibodyDataFirst, normalizedReferenceImages, product.imageUrl]);
+
+  const isSingleDuplicatePlanAHero =
+    !isAntibodyDataFirst
+    && Boolean(heroOfficialImage)
+    && normalizedReferenceImages.length === 1
+    && canonicalProductImageAssetKey(normalizedReferenceImages[0].url)
+      === canonicalProductImageAssetKey(heroOfficialImage!.url);
+  const showReferenceGallery = referenceImages.length > 0 && !isSingleDuplicatePlanAHero;
+  const showPlanBHeroThumb = Boolean(
+    isAntibodyDataFirst && heroOfficialImage && brokenPlanBHeroUrl !== heroOfficialImage.url,
+  );
+
+  const fallbackBannerProduct = { category: product.category, subcategory: product.subcategory };
+  const heroProductForImage = heroOfficialImage
+    ? { ...product, imageUrl: heroOfficialImage.url }
+    : fallbackBannerProduct;
+  const placeholderImageUrl = getProductImageUrl(fallbackBannerProduct);
+  const showHeroImage = !isAntibodyDataFirst && (Boolean(heroOfficialImage) || Boolean(placeholderImageUrl));
+  const heroCaption = heroOfficialImage
+    ? `${product.brand} 官方图${heroOfficialImage.application ? ` · ${formatApplicationImageBadgeLabel(heroOfficialImage.application)}` : ''}`
+    : `${product.subcategory || product.category || '产品'} · 品类示意`;
+
   const hasSpecs = Boolean(categorized.specs) || categorized.extraSpecGroups.length > 0;
   const hasUsage = Boolean(categorized.usage) || legacyUsageGroups.length > 0;
   const sectionLinks = (
     detailCopy.profile === 'physical'
       ? [
           { href: '#sec-specs', label: '产品规格', present: hasSpecs },
-          { href: '#sec-verify', label: referenceImagesPresentation.navLabel, present: referenceImages.length > 0 },
+          { href: '#sec-verify', label: referenceImagesPresentation.navLabel, present: showReferenceGallery },
           { href: '#sec-usage', label: detailCopy.usageNavLabel, present: hasUsage },
           { href: '#sec-storage', label: '储存与运输', present: Boolean(storageGroup) },
           { href: '#sec-background', label: detailCopy.backgroundNavLabel, present: Boolean(categorized.background) },
@@ -487,7 +606,7 @@ export default function ProductDetailClient({
         ]
       : [
           { href: '#sec-usage', label: detailCopy.usageNavLabel, present: hasUsage },
-          { href: '#sec-verify', label: referenceImagesPresentation.navLabel, present: referenceImages.length > 0 },
+          { href: '#sec-verify', label: referenceImagesPresentation.navLabel, present: showReferenceGallery },
           { href: '#sec-specs', label: '产品规格', present: hasSpecs },
           { href: '#sec-storage', label: '储存与运输', present: Boolean(storageGroup) },
           { href: '#sec-background', label: detailCopy.backgroundNavLabel, present: Boolean(categorized.background) },
@@ -513,7 +632,7 @@ export default function ProductDetailClient({
     />
   );
 
-  const referenceImagesNode = referenceImages.length > 0 ? (
+  const referenceImagesNode = showReferenceGallery ? (
     <ProductReferenceGallery
       key={initialApplication}
       product={product}
@@ -581,26 +700,49 @@ export default function ProductDetailClient({
                     {showPromoBadge && <span className={uiSurfaces.badgeInfo}>促销中</span>}
                   </div>
 
-                  <div className={`mb-1.5 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-xs ${uiSurfaces.textSecondary}`}>
-                    <span className={`font-medium [overflow-wrap:anywhere] ${uiSurfaces.textInteractive}`}>{brandLabel}</span>
-                    {(product.subcategory || product.category) && (
-                      <span className={`rounded-md border border-[var(--brand-color-border-secondary)] bg-[var(--brand-color-bg-subtle)] px-1.5 py-0.5 text-[11px] font-medium ${uiSurfaces.textSecondary}`}>
-                        {[product.category, product.subcategory].filter(Boolean).join(' · ')}
-                      </span>
-                    )}
-                  </div>
+                  <div className={showPlanBHeroThumb ? 'flex flex-col gap-3.5 sm:flex-row sm:items-start sm:gap-4' : ''}>
+                    {showPlanBHeroThumb && heroOfficialImage ? (
+                      <PlanBHeroThumbnail
+                        key={heroOfficialImage.url}
+                        image={heroOfficialImage}
+                        brand={product.brand}
+                        productName={product.name}
+                        onOpen={() => setHeroLightboxOpen(true)}
+                        onError={() => setBrokenPlanBHeroUrl(heroOfficialImage.url)}
+                      />
+                    ) : null}
 
-                  <h1 className={`text-[length:var(--type-display-mobile)] font-medium leading-[var(--type-leading-display)] tracking-[var(--type-tracking-display)] [overflow-wrap:anywhere] sm:text-[length:var(--type-display)] ${uiSurfaces.titleText} ${uiSurfaces.headingBalance}`}>
-                    {selectedVariant.name}
-                  </h1>
+                    <div className="min-w-0 flex-1">
+                      <div className={`mb-1.5 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-xs ${uiSurfaces.textSecondary}`}>
+                        <span className={`font-medium [overflow-wrap:anywhere] ${uiSurfaces.textInteractive}`}>{brandLabel}</span>
+                        {(product.subcategory || product.category) && (
+                          <span className={`rounded-md border border-[var(--brand-color-border-secondary)] bg-[var(--brand-color-bg-subtle)] px-1.5 py-0.5 text-[11px] font-medium ${uiSurfaces.textSecondary}`}>
+                            {[product.category, product.subcategory].filter(Boolean).join(' · ')}
+                          </span>
+                        )}
+                      </div>
 
-                  <ProductAliases aliases={product.aliases} />
+                      <h1 className={`text-[length:var(--type-display-mobile)] font-medium leading-[var(--type-leading-display)] tracking-[var(--type-tracking-display)] [overflow-wrap:anywhere] sm:text-[length:var(--type-display)] ${uiSurfaces.titleText} ${uiSurfaces.headingBalance}`}>
+                        {selectedVariant.name}
+                      </h1>
 
-                  <div className={`mt-2.5 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1.5 text-sm ${uiSurfaces.textSecondary}`}>
-                    <span className="inline-flex flex-wrap items-center gap-x-1.5 rounded-lg border border-[var(--brand-color-border-secondary)] bg-[var(--brand-color-bg-subtle)] px-2.5 py-1">
-                      <ProductCatalogNumber key={selectedVariant.catalogNumber} catalogNumber={selectedVariant.catalogNumber} />
-                      <PriceTraceCode itemKey={`pdp:${selectedVariant.catalogNumber || product.id}`} separator="·" />
-                    </span>
+                      <ProductAliases aliases={product.aliases} />
+
+                      <div className={`mt-2.5 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1.5 text-sm ${uiSurfaces.textSecondary}`}>
+                        <span className="inline-flex flex-wrap items-center gap-x-1.5 rounded-lg border border-[var(--brand-color-border-secondary)] bg-[var(--brand-color-bg-subtle)] px-2.5 py-1">
+                          <ProductCatalogNumber key={selectedVariant.catalogNumber} catalogNumber={selectedVariant.catalogNumber} />
+                          <PriceTraceCode itemKey={`pdp:${selectedVariant.catalogNumber || product.id}`} separator="·" />
+                        </span>
+                        {showPlanBHeroThumb && showReferenceGallery ? (
+                          <a
+                            href="#sec-verify"
+                            className={`inline-flex min-h-[44px] items-center text-xs font-medium transition-colors ${uiSurfaces.textInteractive} ${uiSurfaces.textInteractiveHover} ${uiSurfaces.focusRing}`}
+                          >
+                            查看全部{referenceImagesPresentation.heading}
+                          </a>
+                        ) : null}
+                      </div>
+                    </div>
                   </div>
 
                   {product.description && (
@@ -649,17 +791,44 @@ export default function ProductDetailClient({
 
                   {showHeroImage ? (
                     <figure className="overflow-hidden rounded-brand border border-[var(--brand-color-border-secondary)] bg-white dark:bg-white/95">
-                      <div className="relative aspect-[4/3] w-full p-4">
-                        <ProductImage
-                          product={bannerProduct}
-                          alt={getProductImageAlt(product)}
-                          sizes="(min-width: 1024px) 520px, (min-width: 768px) 44vw, 100vw"
-                          className="object-contain object-center"
-                        />
-                      </div>
-                      <figcaption className={`border-t border-[var(--brand-color-border-secondary)] bg-[var(--brand-color-bg-subtle)] px-3.5 py-2 text-xs ${uiSurfaces.textSecondary}`}>
-                        {imageCaption}
-                      </figcaption>
+                      {heroOfficialImage ? (
+                        <button
+                          type="button"
+                          onClick={() => setHeroLightboxOpen(true)}
+                          aria-label={`放大查看 ${product.name} 官方图`}
+                          className={`block min-h-[44px] w-full text-left ${uiSurfaces.focusRing}`}
+                        >
+                          <div className="relative aspect-[4/3] w-full p-4">
+                            <ProductImage
+                              product={heroProductForImage}
+                              alt={heroOfficialImage.caption?.trim() || getProductImageAlt(product)}
+                              sizes="(min-width: 1024px) 520px, (min-width: 768px) 44vw, 100vw"
+                              className="object-contain object-center"
+                            />
+                          </div>
+                          <figcaption className={`flex flex-wrap items-center justify-between gap-2 border-t border-[var(--brand-color-border-secondary)] bg-[var(--brand-color-bg-subtle)] px-3.5 py-2 text-xs ${uiSurfaces.textSecondary}`}>
+                            <span className="min-w-0 truncate">{heroCaption}</span>
+                            <span className={`inline-flex shrink-0 items-center gap-1 font-medium ${uiSurfaces.textInteractive}`}>
+                              <ZoomIn aria-hidden="true" className="size-3.5" />
+                              点击放大
+                            </span>
+                          </figcaption>
+                        </button>
+                      ) : (
+                        <>
+                          <div className="relative aspect-[4/3] w-full p-4">
+                            <ProductImage
+                              product={fallbackBannerProduct}
+                              alt={getProductImageAlt(product)}
+                              sizes="(min-width: 1024px) 520px, (min-width: 768px) 44vw, 100vw"
+                              className="object-contain object-center"
+                            />
+                          </div>
+                          <figcaption className={`border-t border-[var(--brand-color-border-secondary)] bg-[var(--brand-color-bg-subtle)] px-3.5 py-2 text-xs ${uiSurfaces.textSecondary}`}>
+                            {heroCaption}
+                          </figcaption>
+                        </>
+                      )}
                     </figure>
                   ) : null}
 
@@ -1122,6 +1291,50 @@ export default function ProductDetailClient({
         )}
       </main>
       </div>
+
+      {heroLightboxOpen && heroOfficialImage ? (
+        <Modal
+          open
+          ariaLabel={`${product.name} 官方图预览`}
+          onClose={() => setHeroLightboxOpen(false)}
+          className="max-w-4xl!"
+        >
+          <div className="mb-3 flex items-center justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setHeroLightboxOpen(false)}
+              className={`inline-flex min-h-11 min-w-11 items-center justify-center rounded-brand border transition-colors hover:border-[var(--brand-color-primary)] ${uiSurfaces.border} ${uiSurfaces.bgLayout} ${uiSurfaces.text} ${uiSurfaces.focusRing}`}
+              aria-label="关闭大图"
+              data-modal-initial-focus
+            >
+              <X aria-hidden="true" className="size-4" />
+            </button>
+          </div>
+          <Image
+            src={heroOfficialImage.url}
+            alt={heroOfficialImage.caption?.trim() || `${product.brand} ${product.name} 官方图`}
+            width={1200}
+            height={900}
+            unoptimized={heroOfficialImage.url.startsWith('http://') || heroOfficialImage.url.startsWith('https://')}
+            className="mx-auto h-auto max-h-[70dvh] w-auto max-w-full rounded-brand object-contain"
+          />
+          <div className="mt-3 space-y-1.5">
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              <span className={`font-medium ${uiSurfaces.titleText}`}>{product.brand} 官方图</span>
+              {heroOfficialImage.application ? (
+                <span className={`${uiSurfaces.badge} font-medium`}>
+                  {formatApplicationImageBadgeLabel(heroOfficialImage.application)}
+                </span>
+              ) : null}
+            </div>
+            {heroOfficialImage.caption ? (
+              <p className={`whitespace-pre-wrap break-words text-sm ${uiSurfaces.text}`}>
+                {heroOfficialImage.caption}
+              </p>
+            ) : null}
+          </div>
+        </Modal>
+      ) : null}
 
       <SiteFooter />
       <MobileBottomNav />
