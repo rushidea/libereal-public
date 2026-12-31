@@ -65,6 +65,11 @@ model User {
   emailVerified  DateTime?
   registrationStage  String    @default("formal") // email_verified | formal
   profileCompletedAt DateTime?
+  kycStatus       String    @default("none") // none | pending | approved | rejected
+  kycVerifiedAt   DateTime?
+  kycDocType      String?   // student_id | faculty_id | work_badge | campus_card
+  kycReviewedBy   String?
+  kycRejectReason String?
   legalAcceptedAt  DateTime?
   legalAcceptedIds String?   // JSON: string[] document ids accepted at registration
   legalAcceptedSnapshot String? // JSON: accepted document ids, versions, and acceptance time
@@ -109,6 +114,8 @@ model User {
   organizationCreationGrant OrganizationCreationGrant? @relation("OrganizationCreationUser")
   grantedOrganizationCreationAccess OrganizationCreationGrant[] @relation("OrganizationCreationGrantor")
   priceTraceEntries PriceTraceEntry[]
+  kycSubmissions     KycSubmission[]
+  kycCaptureSessions KycCaptureSession[]
 
   @@index([role, tierEvaluatedAt])
   @@index([createdAt, id])
@@ -2615,4 +2622,49 @@ model SupportMessage {
 
   @@index([conversationId, createdAt])
   @@index([conversationId, senderType, feishuSyncedAt])
+}
+
+model KycSubmission {
+  id                 String    @id @default(cuid())
+  userId             String
+  docType            String    // student_id | faculty_id | work_badge | campus_card
+  status             String    @default("pending") // pending | approved | rejected
+  captureSource      String    @default("live_camera") // live_camera | mobile_handoff
+  consentAcceptedAt  DateTime
+  consentVersion     String
+  imageRelativePath  String?
+  imageMimeType      String?
+  imageSha256        String?
+  imageDeletedAt     DateTime?
+  imageDeleteAfterAt DateTime?
+  reviewedAt         DateTime?
+  reviewedBy         String?
+  reviewNote         String?
+  triggerContext     String?   // register_complete | checkout_credit | account_settings
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+  @@index([status, createdAt])
+  @@index([imageDeleteAfterAt])
+}
+
+model KycCaptureSession {
+  id             String    @id @default(cuid())
+  userId         String
+  tokenHash      String    @unique
+  docType        String?
+  triggerContext String?
+  status         String    @default("waiting") // waiting | uploaded | expired | cancelled
+  submissionId   String?
+  expiresAt      DateTime
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+  @@index([expiresAt])
 }

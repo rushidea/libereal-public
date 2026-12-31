@@ -81,7 +81,46 @@ export function getTestDb(): Database.Database {
       legalAcceptedIds TEXT,
       legalAcceptedSnapshot TEXT,
       registrationStage TEXT NOT NULL DEFAULT 'formal',
-      profileCompletedAt DATETIME
+      profileCompletedAt DATETIME,
+      kycStatus TEXT NOT NULL DEFAULT 'none',
+      kycVerifiedAt DATETIME,
+      kycDocType TEXT,
+      kycReviewedBy TEXT,
+      kycRejectReason TEXT
+    );
+    CREATE TABLE IF NOT EXISTS KycSubmission (
+      id TEXT PRIMARY KEY,
+      userId TEXT NOT NULL,
+      docType TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'pending',
+      captureSource TEXT NOT NULL DEFAULT 'live_camera',
+      consentAcceptedAt DATETIME NOT NULL,
+      consentVersion TEXT NOT NULL,
+      imageRelativePath TEXT,
+      imageMimeType TEXT,
+      imageSha256 TEXT,
+      imageDeletedAt DATETIME,
+      imageDeleteAfterAt DATETIME,
+      reviewedAt DATETIME,
+      reviewedBy TEXT,
+      reviewNote TEXT,
+      triggerContext TEXT,
+      createdAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      updatedAt DATETIME NOT NULL,
+      FOREIGN KEY (userId) REFERENCES User(id) ON DELETE CASCADE
+    );
+    CREATE TABLE IF NOT EXISTS KycCaptureSession (
+      id TEXT PRIMARY KEY,
+      userId TEXT NOT NULL,
+      tokenHash TEXT NOT NULL UNIQUE,
+      docType TEXT,
+      triggerContext TEXT,
+      status TEXT NOT NULL DEFAULT 'waiting',
+      submissionId TEXT,
+      expiresAt DATETIME NOT NULL,
+      createdAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      updatedAt DATETIME NOT NULL,
+      FOREIGN KEY (userId) REFERENCES User(id) ON DELETE CASCADE
     );
     CREATE TABLE IF NOT EXISTS Account (
       id TEXT PRIMARY KEY,
@@ -1253,6 +1292,8 @@ export function clearAllTables(db: Database.Database) {
   db.exec(`
     DELETE FROM SupportMessage;
     DELETE FROM SupportConversation;
+    DELETE FROM KycCaptureSession;
+    DELETE FROM KycSubmission;
     DELETE FROM FinanceEvent;
     DELETE FROM FinanceInvoiceAllocation;
     DELETE FROM FinanceInvoice;

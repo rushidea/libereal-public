@@ -33,5 +33,8 @@ export function isRouteAllowedForIncompleteUser(pathname: string | null | undefi
   if (pathname === '/support' || pathname.startsWith('/support/')) {
     return true;
   }
+  if (pathname === '/kyc/capture' || pathname.startsWith('/kyc/capture/')) {
+    return true;
+  }
   return false;
 }

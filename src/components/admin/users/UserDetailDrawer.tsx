@@ -349,7 +349,7 @@ export function UserDetailDrawer({ userId, meta, permissions, actorId, revision,
         user={user} draft={{ ...profile, ...profileEdits }} actorId={actorId} busy={busy}
         canEditProfile={canWriteProfile} canEditStatus={canWriteStatus} canManageRoles={canManageRoles} canPromote={canPromote}
         onChange={(field, value) => setProfileEdits(edits => editDraft(edits, profile, field, value))}
-        onSave={() => void saveProfile()} onStatusAction={setAction} onPromote={() => setAction('promote')}
+        onSave={() => void saveProfile()} onStatusAction={setAction} onPromote={() => setAction('promote')} onKycChanged={onChanged}
       />
     ),
     tier: (

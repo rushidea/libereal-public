@@ -9,6 +9,29 @@ type PointsBalances = {
   pendingRebatePoints?: number;
   cashWalletCents?: number;
 };
+type KycSubmissionSummary = {
+  id: string;
+  docType: string;
+  status: string;
+  captureSource: string;
+  consentVersion: string;
+  hasImage: boolean;
+  imageDeletedAt: string | null;
+  imageDeleteAfterAt: string | null;
+  reviewedAt: string | null;
+  reviewedBy: string | null;
+  reviewNote: string | null;
+  triggerContext: string | null;
+  createdAt: string;
+};
+type KycFields = {
+  kycStatus?: string;
+  kycDocType?: string | null;
+  kycVerifiedAt?: string | null;
+  kycRejectReason?: string | null;
+  kycReviewedBy?: string | null;
+  kycSubmissions?: KycSubmissionSummary[];
+};
 type RegistrationStageFields = {
   registrationStage?: string;
   profileCompletedAt?: string | null;
@@ -24,8 +47,8 @@ type OrgCreationGrantField = {
     grantedBy: { id: string; name: string | null; email: string } | null;
   } | null;
 };
-export type UserListRow = PointsBalances & RegistrationStageFields & Omit<UsersList['users'][number], keyof RegistrationStageFields>;
-export type UserDetail = PointsBalances & RegistrationStageFields & OrgCreationGrantField & Omit<JsonDates<NonNullable<Awaited<ReturnType<typeof adminUserDetail>>>>, keyof RegistrationStageFields | keyof OrgCreationGrantField>;
+export type UserListRow = PointsBalances & RegistrationStageFields & KycFields & Omit<UsersList['users'][number], keyof RegistrationStageFields | keyof KycFields>;
+export type UserDetail = PointsBalances & RegistrationStageFields & OrgCreationGrantField & KycFields & Omit<JsonDates<NonNullable<Awaited<ReturnType<typeof adminUserDetail>>>>, keyof RegistrationStageFields | keyof OrgCreationGrantField | keyof KycFields>;
 
 export type UserOption = { id: string; name: string; status?: string };
 /** Public tier metadata is intentionally sparse unless the matching read scope is present. */

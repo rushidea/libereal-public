@@ -16,6 +16,8 @@ import AdaptiveHeader from '@/components/AdaptiveHeader';
 import Breadcrumb from '@/components/Breadcrumb';
 import AccountSidebar from '@/components/account/AccountSidebar';
 import { getInstitutionLabels } from '@/data/institution-profile';
+import KycVerificationModal from '@/components/kyc/KycVerificationModal';
+import { DEFAULT_KYC_CREDIT_ORDER_THRESHOLD_YUAN, getKycDocTypeLabel, type KycDocType, type KycStatus } from '@/lib/kyc';
 import SecurityStepUpDialog, { PasswordInput } from '@/components/security/SecurityStepUpDialog';
 import { PASSWORD_MIN_LENGTH, PASSWORD_TOO_SHORT_MESSAGE } from '@/lib/password-policy';
 import {
@@ -152,8 +154,30 @@ function AccountSettings() {
   const [savedIdentity, setSavedIdentity] = useState('');
   const [identityChoice, setIdentityChoice] = useState('');
   const [identityLoaded, setIdentityLoaded] = useState(false);
+  const [kycStatus, setKycStatus] = useState<KycStatus>('none');
+  const [kycThresholdYuan, setKycThresholdYuan] = useState(DEFAULT_KYC_CREDIT_ORDER_THRESHOLD_YUAN);
+  const [kycDocType, setKycDocType] = useState<KycDocType | null>(null);
+  const [kycRejectReason, setKycRejectReason] = useState<string | null>(null);
+  const [showKycModal, setShowKycModal] = useState(false);
   const institutionLabels = getInstitutionLabels(profile.institutionType);
   const identityEditable = identityLoaded && customerCanChooseIdentity(savedIdentity);
+
+  useEffect(() => {
+    let active = true;
+    fetch('/api/kyc/status', { cache: 'no-store' })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (!active || !data) return;
+        if (data.kycStatus) setKycStatus(data.kycStatus as KycStatus);
+        if (typeof data.thresholdYuan === 'number' && data.thresholdYuan > 0) setKycThresholdYuan(data.thresholdYuan);
+        setKycDocType(data.kycDocType ?? null);
+        setKycRejectReason(data.kycRejectReason ?? null);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const loadProfile = () => {
     if (!activeViewer.current) return;
@@ -809,6 +833,65 @@ function AccountSettings() {
               </button>
             </div>
           </section>
+
+          <section id="settings-kyc" className={`${uiSurfaces.panel} mb-6 scroll-mt-24 overflow-hidden rounded-brand-lg`}>
+            <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[var(--brand-color-border)] px-5 py-4 sm:px-6">
+              <div className="min-w-0 flex-1">
+                <h2 className="text-[length:var(--type-section)] font-medium text-[var(--brand-color-text)] libereal-heading-balance">
+                  科研身份实拍认证
+                </h2>
+                <p className={`mt-1 text-[length:var(--type-meta)] leading-relaxed tabular-nums ${uiSurfaces.mutedText}`}>
+                  先货后款/授信订单超出 ¥{kycThresholdYuan.toLocaleString()} 时需完成现场实拍证件核验（仅限相机实拍研究生证、教师证、工作证或校园卡；审核完成后 7 日内自动删除原图）。
+                </p>
+              </div>
+              <span className={
+                kycStatus === 'approved' ? uiSurfaces.badgeSuccess
+                  : kycStatus === 'pending' ? uiSurfaces.badgeWarning
+                    : kycStatus === 'rejected' ? uiSurfaces.badgeError
+                      : uiSurfaces.badge
+              }>
+                {kycStatus === 'approved' ? '已认证'
+                  : kycStatus === 'pending' ? '审核中'
+                    : kycStatus === 'rejected' ? '未通过'
+                      : '未认证'}
+              </span>
+            </div>
+            <div className="px-5 py-4 sm:px-6">
+              {kycDocType && (
+                <p className={`text-xs ${uiSurfaces.textSecondary}`}>
+                  最近提交证件：{getKycDocTypeLabel(kycDocType)}
+                </p>
+              )}
+              {kycStatus === 'rejected' && kycRejectReason && (
+                <p className={`mt-2 text-xs ${uiSurfaces.statusError}`}>
+                  未通过原因：{kycRejectReason}
+                </p>
+              )}
+              {kycStatus !== 'approved' && (
+                <button
+                  type="button"
+                  onClick={() => setShowKycModal(true)}
+                  className={`${uiSurfaces.buttonSecondary} ${kycDocType || (kycStatus === 'rejected' && kycRejectReason) ? 'mt-3' : ''} min-h-[44px] px-4 text-[length:var(--type-button)]`}
+                >
+                  {kycStatus === 'pending' ? '重新实拍提交' : kycStatus === 'rejected' ? '重新现场实拍' : '去现场实拍认证'}
+                </button>
+              )}
+            </div>
+          </section>
+
+          <KycVerificationModal
+            open={showKycModal}
+            triggerContext="account_settings"
+            thresholdYuan={kycThresholdYuan}
+            kycStatus={kycStatus}
+            initialDocType={kycDocType}
+            rejectReason={kycRejectReason}
+            onClose={() => setShowKycModal(false)}
+            onSubmitted={({ kycStatus: nextStatus, docType }) => {
+              setKycStatus(nextStatus);
+              setKycDocType(docType);
+            }}
+          />
 
           <section id="settings-login" className={`${uiSurfaces.panel} mb-6 scroll-mt-24 overflow-hidden rounded-brand-lg`}>
             <div className="border-b border-[var(--brand-color-border)] px-5 py-4 sm:px-6">
