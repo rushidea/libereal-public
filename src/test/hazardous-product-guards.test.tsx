@@ -56,6 +56,7 @@ vi.mock('@/lib/productImage', () => ({
   getProductImageAlt: () => '危化品图片',
   getProductImageUrl: () => null,
   getFallbackProductImageUrl: () => null,
+  isValidProductImageUrl: () => false,
 }));
 
 const hazProduct: Product = {
