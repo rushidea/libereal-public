@@ -310,17 +310,18 @@ function PlanBHeroThumbnail({
 }) {
   const isExternal = image.url.startsWith('http://') || image.url.startsWith('https://');
   const appLabel = image.application ? formatApplicationImageBadgeLabel(image.application) : null;
+  const referenceTitle = `${brand}实验验证参考图`;
   return (
     <button
       type="button"
       onClick={onOpen}
-      aria-label={`放大查看 ${productName} 官方图`}
+      aria-label={`放大查看 ${productName} 实验验证参考图`}
       className={`block min-h-[44px] w-36 shrink-0 overflow-hidden rounded-brand border border-[var(--brand-color-border-secondary)] bg-white text-left transition-colors hover:border-[var(--brand-color-primary)] sm:w-40 dark:bg-white/95 ${uiSurfaces.focusRing}`}
     >
       <div className="relative aspect-[4/3] w-full p-1.5">
         <Image
           src={image.url}
-          alt={image.caption?.trim() || `${brand} ${productName} 官方图`}
+          alt={image.caption?.trim() || `${brand} ${productName} 实验验证参考图`}
           fill
           sizes="(min-width: 640px) 160px, 144px"
           unoptimized={isExternal}
@@ -332,7 +333,9 @@ function PlanBHeroThumbnail({
         className={`flex items-center justify-center gap-1 border-t border-[var(--brand-color-border-secondary)] bg-[var(--brand-color-bg-subtle)] px-2 py-1 text-center text-[11px] font-medium ${uiSurfaces.textInteractive}`}
       >
         <ZoomIn aria-hidden="true" className="size-3 shrink-0" />
-        <span className="truncate">{appLabel ? `${appLabel} · 放大` : '官方图 · 放大'}</span>
+        <span className="truncate" title={referenceTitle}>
+          {appLabel ? `${appLabel} 实验验证参考图` : referenceTitle}
+        </span>
       </span>
     </button>
   );
@@ -527,8 +530,8 @@ export default function ProductDetailClient({
   if (sds) documentLinks.push({ id: 'sds', label: 'SDS 安全数据表', href: sds });
 
   const referenceImagesPresentation = getReferenceImagesPresentation(product);
-  // 方案 B（数据优先）：仅用于抗体类；有官方/验证图时在左上角展示紧凑官方图位，无图则保持纯数据布局
-  // 方案 A（左图右购）：耗材、一般试剂、仪器类；有官方图时左上角直出官方图（单图去重），无图保留品类示意
+  // 方案 B（数据优先）：仅用于抗体类；有参考/验证图时在左上角展示紧凑实验验证参考图位，无图则保持纯数据布局
+  // 方案 A（左图右购）：耗材、一般试剂、仪器类；有产品参考图时左上角直出（单图去重），无图保留品类示意
   const isAntibodyDataFirst = detailCopy.profile === 'antibody';
 
   const normalizedReferenceImages = useMemo<NormalizedOfficialImage[]>(() => {
@@ -588,8 +591,17 @@ export default function ProductDetailClient({
     : fallbackBannerProduct;
   const placeholderImageUrl = getProductImageUrl(fallbackBannerProduct);
   const showHeroImage = !isAntibodyDataFirst && (Boolean(heroOfficialImage) || Boolean(placeholderImageUrl));
+  const isValidationHeroImage = Boolean(
+    heroOfficialImage && (isAntibodyDataFirst || heroOfficialImage.application),
+  );
+  const heroReferenceLabel = isValidationHeroImage ? '实验验证参考图' : '产品参考图';
+  const heroReferenceTitle = isValidationHeroImage
+    ? `${product.brand}实验验证参考图`
+    : '产品参考图，外包装可能随着厂家更新而有所不同';
   const heroCaption = heroOfficialImage
-    ? `${product.brand} 官方图${heroOfficialImage.application ? ` · ${formatApplicationImageBadgeLabel(heroOfficialImage.application)}` : ''}`
+    ? (isValidationHeroImage
+        ? `${product.brand}实验验证参考图${heroOfficialImage.application ? ` · ${formatApplicationImageBadgeLabel(heroOfficialImage.application)}` : ''}`
+        : '产品参考图，外包装可能随着厂家更新而有所不同')
     : `${product.subcategory || product.category || '产品'} · 品类示意`;
 
   const hasSpecs = Boolean(categorized.specs) || categorized.extraSpecGroups.length > 0;
@@ -795,7 +807,7 @@ export default function ProductDetailClient({
                         <button
                           type="button"
                           onClick={() => setHeroLightboxOpen(true)}
-                          aria-label={`放大查看 ${product.name} 官方图`}
+                          aria-label={`放大查看 ${product.name} ${heroReferenceLabel}`}
                           className={`block min-h-[44px] w-full text-left ${uiSurfaces.focusRing}`}
                         >
                           <div className="relative aspect-[4/3] w-full p-4">
@@ -807,7 +819,7 @@ export default function ProductDetailClient({
                             />
                           </div>
                           <figcaption className={`flex flex-wrap items-center justify-between gap-2 border-t border-[var(--brand-color-border-secondary)] bg-[var(--brand-color-bg-subtle)] px-3.5 py-2 text-xs ${uiSurfaces.textSecondary}`}>
-                            <span className="min-w-0 truncate">{heroCaption}</span>
+                            <span className="min-w-0 leading-snug">{heroCaption}</span>
                             <span className={`inline-flex shrink-0 items-center gap-1 font-medium ${uiSurfaces.textInteractive}`}>
                               <ZoomIn aria-hidden="true" className="size-3.5" />
                               点击放大
@@ -1295,7 +1307,7 @@ export default function ProductDetailClient({
       {heroLightboxOpen && heroOfficialImage ? (
         <Modal
           open
-          ariaLabel={`${product.name} 官方图预览`}
+          ariaLabel={`${product.name} ${heroReferenceLabel}预览`}
           onClose={() => setHeroLightboxOpen(false)}
           className="max-w-4xl!"
         >
@@ -1312,7 +1324,7 @@ export default function ProductDetailClient({
           </div>
           <Image
             src={heroOfficialImage.url}
-            alt={heroOfficialImage.caption?.trim() || `${product.brand} ${product.name} 官方图`}
+            alt={heroOfficialImage.caption?.trim() || `${product.brand} ${product.name} ${heroReferenceLabel}`}
             width={1200}
             height={900}
             unoptimized={heroOfficialImage.url.startsWith('http://') || heroOfficialImage.url.startsWith('https://')}
@@ -1320,7 +1332,7 @@ export default function ProductDetailClient({
           />
           <div className="mt-3 space-y-1.5">
             <div className="flex flex-wrap items-center gap-2 text-xs">
-              <span className={`font-medium ${uiSurfaces.titleText}`}>{product.brand} 官方图</span>
+              <span className={`font-medium ${uiSurfaces.titleText}`}>{heroReferenceTitle}</span>
               {heroOfficialImage.application ? (
                 <span className={`${uiSurfaces.badge} font-medium`}>
                   {formatApplicationImageBadgeLabel(heroOfficialImage.application)}

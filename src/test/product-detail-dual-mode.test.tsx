@@ -57,14 +57,18 @@ describe('ProductDetailClient dual-mode layout and mobile CTA placement (Scheme 
 
     const overview = screen.getByLabelText('核心概览');
     expect(within(overview).getByRole('link', { name: 'SDS 安全数据表' })).toBeVisible();
-    const thumbBtn = within(overview).getByRole('button', { name: /放大查看.*官方图/ });
+    const thumbBtn = within(overview).getByRole('button', { name: /放大查看.*实验验证参考图/ });
     expect(within(thumbBtn).getByRole('img')).toHaveAttribute('src', 'https://images.example.invalid/ab-official.png');
+    expect(within(thumbBtn).getByText('SyntheticCorp实验验证参考图')).toBeVisible();
+    expect(screen.queryByText(/官方图/)).toBeNull();
     expect(within(overview).getByRole('link', { name: '查看全部实验验证图' })).toHaveAttribute('href', '#sec-verify');
     expect(screen.getByRole('region', { name: '实验验证图' })).toHaveAttribute('id', 'sec-verify');
     expect(document.body.dataset.stickyCheckoutBar).toBeUndefined();
 
     fireEvent.click(thumbBtn);
-    expect(screen.getByRole('dialog', { name: /官方图预览/ })).toBeVisible();
+    const dialog = screen.getByRole('dialog', { name: /实验验证参考图预览/ });
+    expect(dialog).toBeVisible();
+    expect(within(dialog).getByText('SyntheticCorp实验验证参考图')).toBeVisible();
     fireEvent.click(screen.getByRole('button', { name: '关闭大图' }));
     expect(screen.queryByRole('dialog')).toBeNull();
 
@@ -131,8 +135,39 @@ describe('ProductDetailClient dual-mode layout and mobile CTA placement (Scheme 
 
     const overview = screen.getByLabelText('核心概览');
     expect(within(overview).getByRole('img')).toHaveAttribute('src', officialUrl);
-    expect(within(overview).getByText('Sigma-Aldrich 官方图')).toBeVisible();
+    expect(within(overview).getByText('产品参考图，外包装可能随着厂家更新而有所不同')).toBeVisible();
+    expect(screen.queryByText(/官方图/)).toBeNull();
     expect(screen.queryByRole('region', { name: '产品参考图' })).toBeNull();
+  });
+
+  it('labels a Plan A reagent with an experimental application image as brand experimental validation reference', () => {
+    const officialUrl = 'https://images.example.invalid/wb-reagent.jpg';
+    const reagent: Product = {
+      id: 'reag-wb',
+      brand: 'SyntheticCorp',
+      catalogNumber: 'WB-100',
+      name: 'Synthetic WB Reagent',
+      category: '生化试剂',
+      subcategory: '蛋白检测试剂',
+      imageUrl: officialUrl,
+      inStock: true,
+      price: 680,
+      spec: '10 mL',
+      displayPrice: { salePrice: 680, showGuestDiscount: false, isPromo: false, hasPrice: true },
+    };
+
+    render(
+      <ProductDetailClient
+        product={reagent}
+        variants={[pricedVariant(reagent)]}
+        related={[]}
+        referenceImages={[{ url: officialUrl, application: 'WB', caption: 'WB result' }]}
+      />,
+    );
+
+    const overview = screen.getByLabelText('核心概览');
+    expect(within(overview).getByText(/SyntheticCorp实验验证参考图 · WB/)).toBeVisible();
+    expect(screen.queryByText(/官方图/)).toBeNull();
   });
 
   it('keeps reference gallery below when a Plan A product has multiple official images', () => {
