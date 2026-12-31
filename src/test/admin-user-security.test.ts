@@ -166,7 +166,7 @@ describe('admin account security across mutation routes', () => {
     if (field === 'email') {
       getTestDb().exec("UPDATE User SET emailVerified=CURRENT_TIMESTAMP WHERE id='target'");
       expect((await recover()).status).toBe(200);
-      expect(mocks.reset).toHaveBeenCalledWith(email, expect.any(String));
+      expect(mocks.reset).toHaveBeenCalledWith(email, expect.any(String), { targetType: 'User', targetId: 'target' });
     } else {
       expect((await profile({ name: 'Edited' })).status).toBe(200);
       expect(targetState()).toMatchObject({ phone, phoneVerifiedAt: null, phoneLastChangedAt: null });
