@@ -217,6 +217,9 @@ describe('Saved invoice profiles API & third-party checkout confirmation modal',
       if (url.includes('/api/profile')) {
         return Response.json({ profile: { approvalStatus: 'approved', isAdmin: false } });
       }
+      if (url.includes('/api/kyc/status')) {
+        return Response.json({ kycStatus: 'approved', thresholdYuan: 1000, kycDocType: null, kycRejectReason: null });
+      }
       if (url.includes('/api/coupons')) {
         return Response.json([]);
       }

@@ -158,6 +158,7 @@ describe('B2 Direction 2 over-credit manual review & credit entry flow', () => {
     clearAllTables(db);
     seedAdmin(db);
     seedUser(db, { id: buyerUser.id, email: buyerUser.email, name: 'Realgent', tier: '璞玉', role: 'customer' });
+    db.prepare(`UPDATE "User" SET kycStatus = 'approved' WHERE id = ?`).run(buyerUser.id);
     delete process.env.MFA_ADMIN_REQUIRED;
     mfaPresenceMock.mockReset().mockReturnValue({ hasTotp: false, hasPasskey: false });
   });

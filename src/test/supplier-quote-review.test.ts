@@ -77,7 +77,7 @@ describe('written supplier quotation in the original inquiry', () => {
   beforeEach(async () => {
     clearAllTables(getTestDb()); seedAdmin(getTestDb()); vi.clearAllMocks();
     vi.mocked(auth).mockResolvedValue({ user: { id: 'admin_test_id', email: 'admin@test.com', role: 'admin', sessionId: 'session-1' } } as never);
-    await prisma.user.create({ data: { id: 'customer_supplier', email: 'customer@example.test', name: 'Example customer', emailVerified: new Date() } });
+    await prisma.user.create({ data: { id: 'customer_supplier', email: 'customer@example.test', name: 'Example customer', emailVerified: new Date(), kycStatus: 'approved' } });
     await prisma.brand.create({ data: { id: 'brand_supplier', name: 'Example Brand', defaultDiscountRate: 0.8 } });
     await prisma.product.create({ data: { id: 'product_supplier', catalogNumber: 'EX-1', name: 'Example item', brand: 'Example Brand',
       brandRecordId: 'brand_supplier', price: 640, originalPrice: 800 } });

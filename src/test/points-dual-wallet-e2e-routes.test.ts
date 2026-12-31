@@ -132,6 +132,7 @@ describe('Dual-wallet T1-T8 end-to-end route integration', () => {
       name: 'Synthetic Buyer',
       role: 'customer',
     });
+    getTestDb().prepare(`UPDATE "User" SET kycStatus = 'approved' WHERE id = ?`).run('buyer-e2e');
     mocks.requireAdminStepUp.mockImplementation(async (user) => user);
     setPointsTierPolicyForTest(E2E_SYNTHETIC_POLICY);
     asBuyer();
