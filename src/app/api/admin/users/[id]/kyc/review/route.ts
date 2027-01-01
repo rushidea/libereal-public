@@ -4,6 +4,7 @@ import { writeAuditLog } from '@/lib/audit';
 import { checkPermission, mutationToken, verifyMutation } from '@/lib/admin-user-mutations';
 import { getKycImageRetentionDays } from '@/lib/kyc';
 import { deleteKycImageFile, purgeExpiredKycImages } from '@/lib/kyc-storage';
+import { settleInvitationRewardIfEligible } from '@/lib/invitation-service';
 
 type Context = { params: Promise<{ id: string }> };
 
@@ -12,6 +13,7 @@ export async function POST(req: NextRequest, { params }: Context) {
     action?: unknown;
     note?: unknown;
     deleteImageNow?: unknown;
+    approveAccount?: unknown;
     stepUpToken?: unknown;
   } | null;
 
@@ -30,6 +32,7 @@ export async function POST(req: NextRequest, { params }: Context) {
   const { id: userId } = await params;
   const note = typeof body?.note === 'string' ? body.note.trim().slice(0, 300) : '';
   const deleteImageNow = Boolean(body?.deleteImageNow) || action === 'purge_image';
+  const approveAccount = action === 'approve' && Boolean(body?.approveAccount);
 
   await purgeExpiredKycImages(prisma);
 
@@ -38,6 +41,10 @@ export async function POST(req: NextRequest, { params }: Context) {
     select: {
       id: true,
       email: true,
+      role: true,
+      approvalStatus: true,
+      isNewUser: true,
+      registrationStage: true,
       kycStatus: true,
       kycSubmissions: {
         orderBy: { createdAt: 'desc' },
@@ -89,6 +96,15 @@ export async function POST(req: NextRequest, { params }: Context) {
     await deleteKycImageFile(latest.imageRelativePath);
   }
 
+  const shouldApproveAccount = Boolean(
+    approveAccount
+    && user.role !== 'admin'
+    && user.approvalStatus === 'pending'
+    && user.registrationStage === 'formal',
+  );
+  let accountApproved = false;
+  let invitationReward: { rewarded: boolean; rewardPoints?: number } = { rewarded: false };
+
   await prisma.$transaction(async (tx) => {
     await tx.kycSubmission.update({
       where: { id: latest.id },
@@ -110,20 +126,25 @@ export async function POST(req: NextRequest, { params }: Context) {
         kycVerifiedAt: nextStatus === 'approved' ? now : null,
         kycReviewedBy: actorEmail,
         kycRejectReason: nextStatus === 'rejected' ? (note || '证件信息模糊或与资料不符，请重新拍摄清晰正面照片') : null,
+        ...(shouldApproveAccount ? { approvalStatus: 'approved', isNewUser: false } : {}),
       },
     });
+    accountApproved = shouldApproveAccount;
 
     await tx.notification.create({
       data: {
+        userId: user.id,
         email: user.email,
         role: 'customer',
         type: 'kyc_reviewed',
-        title: nextStatus === 'approved' ? '身份认证已通过' : '身份认证未通过',
+        title: nextStatus === 'approved'
+          ? (shouldApproveAccount ? '账号审核与身份认证已通过' : '身份认证已通过')
+          : '身份认证未通过',
         content: nextStatus === 'approved'
-          ? `您的身份认证已通过，现在可使用先货后款或授信方式正常下单；证件原图将在 ${retentionDays} 日内自动删除。`
+          ? `您的${shouldApproveAccount ? '正式账号及' : ''}身份认证已通过，现在可正常下单与使用先货后款或授信方式；证件原图将在 ${retentionDays} 日内自动删除。`
           : `您的身份认证未通过：${note || '证件信息模糊或与资料不符，请重新拍摄清晰正面照片'}。`,
-        linkUrl: '/account/settings',
-        metadata: JSON.stringify({ submissionId: latest.id, status: nextStatus }),
+        linkUrl: shouldApproveAccount ? '/account' : '/account/settings',
+        metadata: JSON.stringify({ submissionId: latest.id, status: nextStatus, accountApproved: shouldApproveAccount }),
       },
     });
 
@@ -135,18 +156,45 @@ export async function POST(req: NextRequest, { params }: Context) {
         resource: 'users.kyc',
         targetType: 'User',
         targetId: user.id,
-        before: { kycStatus: user.kycStatus },
-        after: { kycStatus: nextStatus, deleteImageNow },
+        before: { kycStatus: user.kycStatus, ...(shouldApproveAccount ? { approvalStatus: user.approvalStatus } : {}) },
+        after: { kycStatus: nextStatus, deleteImageNow, ...(shouldApproveAccount ? { approvalStatus: 'approved' } : {}) },
         reason: note || null,
-        metadata: { submissionId: latest.id },
+        metadata: { submissionId: latest.id, accountApproved: shouldApproveAccount },
       },
       tx,
     );
+
+    if (shouldApproveAccount) {
+      await writeAuditLog(
+        {
+          actorId: admin.id ?? null,
+          actorEmail,
+          action: 'customer.approved',
+          resource: 'customers',
+          targetType: 'User',
+          targetId: user.id,
+          before: { approvalStatus: user.approvalStatus, isNewUser: user.isNewUser },
+          after: { approvalStatus: 'approved', isNewUser: false },
+          reason: note || '核验身份认证照片后一并批准账号',
+        },
+        tx,
+      );
+    }
+
+    if (nextStatus === 'approved') {
+      invitationReward = await settleInvitationRewardIfEligible(tx, user.id, now, {
+        id: admin.id ?? null,
+        email: actorEmail,
+      });
+    }
   });
 
   return NextResponse.json({
     ok: true,
     kycStatus: nextStatus,
+    accountApproved,
+    invitationRewarded: invitationReward.rewarded,
+    rewardPoints: invitationReward.rewardPoints ?? null,
     imageDeleteAfterAt: (deleteImageNow ? now : deleteAfterAt).toISOString(),
   });
 }

@@ -21,6 +21,7 @@ import { useToast } from '@/context/ToastContext';
 import { uiSurfaces } from '@/lib/ui-surfaces';
 
 const allStatuses = {
+  reviewQueue: 'all',
   approvalStatus: 'all',
   registrationStage: 'all',
   frozen: 'all',
@@ -39,7 +40,7 @@ type ListResult = { key: string; url?: string; data?: UsersList; error?: string;
 
 const cards = [
   { id: 'total', label: '全部用户', filter: {} },
-  { id: 'readyForReview', label: '待审核', filter: { approvalStatus: 'pending', registrationStage: 'formal', deactivated: 'active' }, tone: 'warning' },
+  { id: 'readyForReview', label: '待审核', filter: { reviewQueue: 'pending' }, tone: 'warning' },
   { id: 'pendingProfile', label: '待完善资料', filter: { approvalStatus: 'pending', registrationStage: 'email_verified', deactivated: 'active' }, tone: 'warning' },
   { id: 'frozen', label: '临时冻结', filter: { frozen: 'true' }, tone: 'warning' },
   { id: 'deactivated', label: '已停用', filter: { deactivated: 'deactivated' }, tone: 'error' },
@@ -71,12 +72,14 @@ export default function AdminUsersPage() {
 }
 
 function initialUserFilters(): Filters {
+  const reviewQueue = userListQueryParam('reviewQueue');
   const approval = userListQueryParam('approvalStatus');
   const stage = userListQueryParam('registrationStage');
   const deactivated = userListQueryParam('deactivated');
   return {
     ...emptyFilters,
     q: userListQueryParam('q'),
+    reviewQueue: reviewQueue === 'pending' ? 'pending' : 'all',
     approvalStatus: ['pending', 'approved', 'rejected'].includes(approval) ? approval : 'all',
     registrationStage: ['formal', 'email_verified'].includes(stage) ? stage : 'all',
     deactivated: ['active', 'deactivated'].includes(deactivated) ? deactivated : 'all',
@@ -261,6 +264,7 @@ function UsersWorkbench({ actorId }: { actorId: string }) {
   ];
 
   const advancedGroups: AdminFilterGroup[] = [
+    filter('reviewQueue', '待审队列', withAll('全部', { pending: '全部待审核（含身份认证）' })),
     filter('approvalStatus', '审批状态', withAll('全部', approvalLabels)),
     filter('registrationStage', '资料状态', withAll('全部', { formal: '已完善资料', email_verified: '待完善资料' })),
     filter('frozen', '冻结状态', withAll('全部', { true: '临时冻结', false: '未冻结' })),
@@ -352,6 +356,10 @@ function UsersWorkbench({ actorId }: { actorId: string }) {
         onOpen={(id, tab) => setDrawer({ id, tab })}
         onQuickAction={(user, action) => {
           setQuickActionError('');
+          if (action === 'approve' && user.kycStatus === 'pending') {
+            setDrawer({ id: user.id, tab: 'profile' });
+            return;
+          }
           setQuickAction({ user, action });
         }}
       />

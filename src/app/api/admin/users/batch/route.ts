@@ -5,6 +5,7 @@ import { prisma } from '@/lib/prisma';
 import { TIERS } from '@/lib/discount';
 import { isAdminEmail } from '@/lib/auth-helpers';
 import { checkPermission, mutationToken, verifyMutation, leaderBlock, revokeSessions, templateChanges, recordManualTier } from '@/lib/admin-user-mutations';
+import { settleInvitationRewardIfEligible } from '@/lib/invitation-service';
 
 const messages = {
   approve: '账号审核通过', reject: '账号审核未通过', freeze: '账户已冻结', unfreeze: '账户冻结已解除',
@@ -42,7 +43,7 @@ export async function POST(req: Request) {
       where: { id: { in: ids } },
       select: {
         id: true, email: true, role: true, isFrozen: true, points: true, deactivatedAt: true,
-        approvalStatus: true, isNewUser: true, registrationStage: true, sourceTemplateId: true, tier: true, tierBelowSince: true,
+        approvalStatus: true, isNewUser: true, registrationStage: true, kycStatus: true, sourceTemplateId: true, tier: true, tierBelowSince: true,
       },
     });
     if (targets.length !== ids.length) return NextResponse.json({ error: ADMIN_USER_DELETE_ERRORS.missing }, { status: 404 });
@@ -54,6 +55,15 @@ export async function POST(req: Request) {
         {
           error: '所选用户中包含尚未完成手机号与机构资料填写的账号，暂不可批量审核通过',
           code: 'PROFILE_INCOMPLETE_APPROVAL_BLOCKED',
+        },
+        { status: 409 },
+      );
+    }
+    if (action === 'approve' && targets.some(u => u.kycStatus === 'pending')) {
+      return NextResponse.json(
+        {
+          error: '所选用户中包含待审核身份认证照片的账号，请先在详情抽屉核验照片后再通过',
+          code: 'KYC_REVIEW_REQUIRED',
         },
         { status: 409 },
       );
@@ -113,6 +123,11 @@ export async function POST(req: Request) {
         userId: u.id, email: u.email, role: 'customer', type: 'account_status_changed',
         title: messages[action], content: messages[action], linkUrl: '/account',
       })) });
+      if (action === 'approve') {
+        for (const target of changed) {
+          await settleInvitationRewardIfEligible(tx, target.id, now, { id: admin.id, email: admin.email });
+        }
+      }
     }
     return NextResponse.json({ success: true, ...(action === 'deactivate' ? { deactivated: changed.length } : { updated: changed.length }) });
   });

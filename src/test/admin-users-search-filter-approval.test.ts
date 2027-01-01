@@ -201,6 +201,18 @@ describe('POST /api/admin/users/batch', () => {
     expect(u2AfterReject.approvalStatus).toBe('rejected');
   });
 
+  it('blocks batch approval when any selected user has pending KYC photos (409 KYC_REVIEW_REQUIRED)', async () => {
+    const db = getTestDb();
+    db.prepare('UPDATE User SET kycStatus = ? WHERE id = ?').run('pending', 'u1');
+
+    const blocked = await batchPOST(makeReq({ userIds: ['u1'], action: 'approve' }) as NextRequest);
+    expect(blocked.status).toBe(409);
+    expect(await blocked.json()).toMatchObject({ code: 'KYC_REVIEW_REQUIRED' });
+
+    const u1AfterBlock = db.prepare('SELECT approvalStatus FROM User WHERE id = ?').get('u1') as { approvalStatus: string };
+    expect(u1AfterBlock.approvalStatus).toBe('pending');
+  });
+
   it('rejects user: sets approvalStatus=rejected, sends notification', async () => {
     const res = await batchPOST(makeReq({ userIds: ['u1'], action: 'reject' }) as NextRequest);
     expect(res.status).toBe(200);

@@ -5,6 +5,7 @@ import type { AdminPermissionKey } from '@/lib/admin-permissions';
 import { formatOrderPaymentMethod, normalizeOrderPaymentMethod } from '@/data/payment-methods';
 import { INACTIVE_ORDER_STATUSES, ORDER_STATUS_LABELS } from '@/lib/order-domain';
 import { countAdminInquiryTodos } from '@/lib/admin-inquiry-todo-count';
+import { pendingUserReviewWhere } from '@/lib/admin-user-query';
 
 // 待处理项超过该小时数视为"超时"，用于工作台红色预警（48 小时，与自动关闭阈值一致）
 export const PENDING_SLA_HOURS = 48;
@@ -171,11 +172,7 @@ export async function readSiteAnalytics(sections: ReturnType<typeof analyticsSec
     hasInquiries ? countAdminInquiryTodos(slaThreshold, db) : 0,
     hasCustomers
       ? db.user.count({
-          where: {
-            approvalStatus: 'pending',
-            registrationStage: 'formal',
-            deactivatedAt: null,
-          },
+          where: pendingUserReviewWhere(),
         })
       : 0,
     hasContent ? db.userCreatedRecipe.count({ where: { status: 'pending' } }) : 0,

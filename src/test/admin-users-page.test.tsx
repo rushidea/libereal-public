@@ -227,7 +227,7 @@ describe('admin users workbench list contract', () => {
     const href = window.location.href;
     const scrollTo = vi.spyOn(window, 'scrollTo').mockImplementation(() => {});
     for (const [label, expected] of [
-      ['待审核', { approvalStatus: 'pending', registrationStage: 'formal', deactivated: 'active' }],
+      ['待审核', { reviewQueue: 'pending' }],
       ['待完善资料', { approvalStatus: 'pending', registrationStage: 'email_verified', deactivated: 'active' }],
       ['临时冻结', { frozen: 'true' }],
       ['已停用', { deactivated: 'deactivated' }], ['账期逾期', { creditStatus: 'overdue' }],

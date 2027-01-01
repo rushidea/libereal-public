@@ -83,6 +83,7 @@ export function UserStatusBadges({ user, compact = false }: { user: UserListRow;
   if (user.isFrozen) statuses.push({ key: 'frozen', label: '临时冻结', tone: 'warning' });
   if (user.isBlacklisted) statuses.push({ key: 'blacklist', label: '账户限制', tone: 'warning' });
   if (user.registrationStage === 'email_verified') statuses.push({ key: 'stage', label: '待完善资料', tone: 'warning' });
+  if (user.kycStatus === 'pending') statuses.push({ key: 'kyc', label: '身份认证待审', tone: 'warning' });
 
   if (approval === 'pending') {
     statuses.push({ key: 'approval', label: '待审核', tone: 'warning' });

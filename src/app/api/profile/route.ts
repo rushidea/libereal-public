@@ -5,6 +5,7 @@ import type { Prisma } from '@prisma/client';
 import { isPlaceholderOAuthEmail, userHasPassword } from '@/lib/auth-helpers';
 import { normalizeChinaMobilePhone, verifySmsCode } from '@/lib/sms-verification';
 import { assertFormalRegistration, REGISTRATION_STAGES } from '@/lib/registration-stage';
+import { maskDisplayName } from '@/lib/kyc';
 
 const PHONE_CHANGE_INTERVAL_MS = 365 * 24 * 60 * 60 * 1000;
 
@@ -45,8 +46,25 @@ export async function GET(req: NextRequest) {
         registrationStage: true,
         profileCompletedAt: true,
         approvalStatus: true,
+        kycStatus: true,
+        kycDocType: true,
         role: true,
         wechatNickname: true, displayAvatarUrl: true,
+        acceptedInvitation: {
+          select: {
+            id: true,
+            status: true,
+            rewardPoints: true,
+            inviteePhone: true,
+            institutionType: true,
+            institutionName: true,
+            institutionUnit: true,
+            department: true,
+            institutionFacility: true,
+            piLab: true,
+            inviter: { select: { name: true, email: true } },
+          },
+        },
         accounts: {
           select: { provider: true },
         },
@@ -97,6 +115,23 @@ export async function GET(req: NextRequest) {
         registrationStage: row.registrationStage ?? REGISTRATION_STAGES.FORMAL,
         profileCompletedAt: row.profileCompletedAt?.toISOString() ?? null,
         approvalStatus: row.approvalStatus ?? 'approved',
+        kycStatus: row.kycStatus ?? 'none',
+        kycDocType: row.kycDocType ?? null,
+        invitedRegistration: row.acceptedInvitation && ['registered', 'rewarded'].includes(row.acceptedInvitation.status)
+          ? {
+              inviterDisplayName: maskDisplayName(row.acceptedInvitation.inviter.name, row.acceptedInvitation.inviter.email),
+              rewardPoints: row.acceptedInvitation.rewardPoints,
+              prefill: {
+                phone: row.acceptedInvitation.inviteePhone ?? '',
+                institutionType: row.acceptedInvitation.institutionType ?? '',
+                institutionName: row.acceptedInvitation.institutionName ?? '',
+                institutionUnit: row.acceptedInvitation.institutionUnit ?? '',
+                department: row.acceptedInvitation.department ?? '',
+                institutionFacility: row.acceptedInvitation.institutionFacility ?? '',
+                piLab: row.acceptedInvitation.piLab ?? '',
+              },
+            }
+          : null,
         isAdmin: row.role === 'admin',
         linkedProviders,
         credentialsEnabled: hasPassword,

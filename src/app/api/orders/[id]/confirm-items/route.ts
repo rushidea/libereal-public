@@ -12,8 +12,8 @@ import { isInquiryLinkedOrderConflict, withAllocatedInquiryOrderNumber } from '@
 import { ORDER_NUMBER_BUSY_ERROR } from '@/data/order-number';
 import { inquiryQuoteAcceptBlock } from '@/lib/inquiry-status';
 import { verifiedEmailMatches } from '@/lib/verified-email-access';
-import { evaluateOrderKycRequirement } from '@/lib/kyc';
-import { normalizeOrderPaymentMethod } from '@/data/payment-methods';
+import { countUserValidOrdersForKyc, evaluateOrderKycRequirement, resolveEffectiveKycStatus } from '@/lib/kyc';
+import { isPostDeliveryPaymentMethod, normalizeOrderPaymentMethod } from '@/data/payment-methods';
 import {
   isFullyPaidByBluePointsOrder,
   saveUserInvoiceProfileIfPresent,
@@ -561,23 +561,33 @@ export async function POST(
         }
         const acceptanceActor = isAdmin ? null : await tx.user.findUnique({
           where: { id: user.id },
-          select: { approvalStatus: true, isNewUser: true, isFrozen: true, isBlacklisted: true, registrationStage: true, identity: true, kycStatus: true, kycVerifiedAt: true, kycDocType: true },
+          select: { email: true, approvalStatus: true, isNewUser: true, isFrozen: true, isBlacklisted: true, registrationStage: true, identity: true, kycStatus: true, kycVerifiedAt: true, kycDocType: true },
         });
         if (!isAdmin) {
+          const effectiveKyc = resolveEffectiveKycStatus({
+            kycStatus: acceptanceActor?.kycStatus,
+            kycVerifiedAt: acceptanceActor?.kycVerifiedAt,
+            kycDocType: acceptanceActor?.kycDocType,
+            userIdentity: acceptanceActor?.identity,
+          });
+          const priorValidOrderCount = (isPostDeliveryPaymentMethod(orderPaymentMethod) && effectiveKyc.status !== 'approved')
+            ? await countUserValidOrdersForKyc(tx, user.id, acceptanceActor?.email)
+            : 0;
           const kycCheck = evaluateOrderKycRequirement({
             userKycStatus: acceptanceActor?.kycStatus,
             userKycVerifiedAt: acceptanceActor?.kycVerifiedAt,
             userKycDocType: acceptanceActor?.kycDocType,
             userIdentity: acceptanceActor?.identity,
             paymentMethod: orderPaymentMethod,
+            priorValidOrderCount,
             orderTotalYuan: orderTotal,
           });
           if (kycCheck.required) {
-            throw Object.assign(new Error(kycCheck.message || '先货后款/授信超限需完成一次身份认证'), {
+            throw Object.assign(new Error(kycCheck.message || '当前授信超限，请先完成一次身份认证'), {
               code: 'KYC_REQUIRED',
               kycStatus: kycCheck.kycStatus,
               kycExpired: kycCheck.expired,
-              thresholdYuan: kycCheck.thresholdYuan,
+              creditOrderRequiresKyc: true,
             });
           }
         }

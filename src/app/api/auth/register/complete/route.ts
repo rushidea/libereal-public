@@ -29,7 +29,16 @@ export async function POST(req: NextRequest) {
 
     const user = await prisma.user.findUnique({
       where: { id: userId },
-      select: { id: true, name: true, email: true, registrationStage: true, role: true },
+      select: {
+        id: true,
+        name: true,
+        email: true,
+        registrationStage: true,
+        role: true,
+        kycStatus: true,
+        kycDocType: true,
+        acceptedInvitation: { select: { id: true, status: true } },
+      },
     });
 
     if (!user) {
@@ -82,7 +91,17 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // Verify SMS OTP only after all required phone & institution fields are validated.
+    const isInvited = Boolean(
+      user.acceptedInvitation && ['registered', 'rewarded'].includes(user.acceptedInvitation.status),
+    );
+    if (!isInvited && user.kycStatus !== 'pending' && user.kycStatus !== 'approved') {
+      return NextResponse.json(
+        { error: '请先完成身份认证照片提交后再激活正式账户', code: 'KYC_REQUIRED_FOR_REGISTRATION' },
+        { status: 400 },
+      );
+    }
+
+    // Verify SMS OTP only after all required phone, institution, and KYC fields are validated.
     const smsVerified = await verifySmsCode(normalizedPhone, smsCode, 'register');
     if (!smsVerified) {
       return NextResponse.json({ error: '短信验证码错误或已过期' }, { status: 400 });
@@ -121,9 +140,9 @@ export async function POST(req: NextRequest) {
         role: 'admin',
         type: 'inquiry_received',
         title: '新用户注册',
-        content: `新用户注册：${user.name || user.email}（${user.email}），手机：${normalizedPhone}，机构：${fullInstitution}${institutionProfile.affiliatedLab ? `，依托实验室：${institutionProfile.affiliatedLab}` : ''}`,
-        linkUrl: `/admin/users?approvalStatus=pending&registrationStage=formal&userId=${encodeURIComponent(user.id)}`,
-        metadata: JSON.stringify({ userId: user.id }),
+        content: `新用户注册：${user.name || user.email}（${user.email}），手机：${normalizedPhone}，机构：${fullInstitution}${institutionProfile.affiliatedLab ? `，依托实验室：${institutionProfile.affiliatedLab}` : ''}${isInvited ? '（邀请注册）' : '（已提交身份认证）'}`,
+        linkUrl: `/admin/users?reviewQueue=pending&userId=${encodeURIComponent(user.id)}`,
+        metadata: JSON.stringify({ userId: user.id, invited: isInvited, kycStatus: user.kycStatus }),
       },
     });
 

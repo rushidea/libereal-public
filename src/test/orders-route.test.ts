@@ -9,6 +9,7 @@ const mocks = vi.hoisted(() => ({
   userFindUnique: vi.fn(),
   orderFindFirst: vi.fn(),
   orderFindUnique: vi.fn(),
+  orderCount: vi.fn(),
   orderCreate: vi.fn(),
   transactionProducts: vi.fn(),
   transactionVariants: vi.fn(),
@@ -53,6 +54,7 @@ vi.mock('@/lib/prisma', () => ({
     order: {
       findFirst: mocks.orderFindFirst,
       findUnique: mocks.orderFindUnique,
+      count: mocks.orderCount,
       create: mocks.orderCreate,
     },
     notification: { create: mocks.notificationCreate, findMany: mocks.notificationFindMany },
@@ -620,6 +622,7 @@ describe('POST /api/orders', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.transactionRunner = null;
+    mocks.orderCount.mockResolvedValue(0);
     mocks.revalidateReferencePriceEvidence.mockResolvedValue(true);
     mocks.assertBrandDiscountPricesCurrent.mockResolvedValue(undefined);
     mocks.auth.mockResolvedValue({ user: { id: 'user-1', email: 'buyer@example.com', role: 'customer', sessionId: 'session-1' } });

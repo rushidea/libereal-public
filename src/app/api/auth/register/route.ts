@@ -24,6 +24,7 @@ import { validateNewPasswordLength } from '@/lib/password-policy';
 import { consumeRegistrationEmailCode } from '@/lib/email-verification';
 import { storePendingRegistration, type VerifiedRegistrationProfile } from '@/lib/pending-registration';
 import { REGISTRATION_STAGES } from '@/lib/registration-stage';
+import { isUniqueConstraintError } from '@/lib/checkout-idempotency';
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -79,6 +80,7 @@ export async function POST(req: NextRequest) {
     const emailCode = text(body.emailCode);
     const password = typeof body.password === 'string' ? body.password : '';
     const turnstileToken = text(body.turnstileToken);
+    const inviteToken = text(body.inviteToken);
     const acceptedLegalIds = body.acceptedLegalIds;
 
     if (!name || !email || !password) {
@@ -114,6 +116,31 @@ export async function POST(req: NextRequest) {
     }
 
     const normalizedEmail = normalizeEmail(email);
+
+    let pendingInvitation: { id: string; inviteeIdentity: string | null } | null = null;
+    if (inviteToken) {
+      const inv = await prisma.userInvitation.findUnique({
+        where: { token: inviteToken },
+        select: {
+          id: true,
+          status: true,
+          acceptedByUserId: true,
+          expiresAt: true,
+          inviteeIdentity: true,
+          inviter: { select: { email: true } },
+        },
+      });
+      if (!inv || inv.status !== 'pending' || inv.acceptedByUserId || inv.expiresAt.getTime() <= Date.now()) {
+        return NextResponse.json(
+          { error: '该邀请链接已失效或已被使用，请向邀请人重新获取，或直接常规注册' },
+          { status: 400 },
+        );
+      }
+      if (inv.inviter.email.toLowerCase() === normalizedEmail) {
+        return NextResponse.json({ error: '不能使用自己的邀请链接注册' }, { status: 400 });
+      }
+      pendingInvitation = { id: inv.id, inviteeIdentity: inv.inviteeIdentity };
+    }
 
     const legalAcceptedAt = new Date();
     const { requiredIds: requiredLegalIds, snapshot: legalAcceptedSnapshot } =
@@ -253,26 +280,59 @@ export async function POST(req: NextRequest) {
 
     const hashed = await bcrypt.hash(password, 12);
     const id = generateId('usr');
+    const now = new Date();
 
-    await prisma.user.create({
-      data: {
-        id,
-        name,
-        email: normalizedEmail,
-        password: hashed,
-        emailVerified: new Date(),
-        registrationStage: REGISTRATION_STAGES.EMAIL_VERIFIED,
-        profileCompletedAt: null,
-        role: 'customer',
-        isNewUser: true,
-        approvalStatus: 'pending',
-        points: 0,
-        tier: DEFAULT_TIER.name,
-        legalAcceptedAt,
-        legalAcceptedIds: JSON.stringify(requiredLegalIds),
-        legalAcceptedSnapshot: JSON.stringify(legalAcceptedSnapshot),
-      },
-    });
+    try {
+      await prisma.$transaction(async (tx) => {
+        await tx.user.create({
+          data: {
+            id,
+            name,
+            email: normalizedEmail,
+            password: hashed,
+            emailVerified: now,
+            identity: pendingInvitation?.inviteeIdentity || null,
+            registrationStage: REGISTRATION_STAGES.EMAIL_VERIFIED,
+            profileCompletedAt: null,
+            role: 'customer',
+            isNewUser: true,
+            approvalStatus: 'pending',
+            points: 0,
+            tier: DEFAULT_TIER.name,
+            legalAcceptedAt,
+            legalAcceptedIds: JSON.stringify(requiredLegalIds),
+            legalAcceptedSnapshot: JSON.stringify(legalAcceptedSnapshot),
+          },
+        });
+
+        if (pendingInvitation) {
+          const claimed = await tx.userInvitation.updateMany({
+            where: {
+              id: pendingInvitation.id,
+              status: 'pending',
+              acceptedByUserId: null,
+              expiresAt: { gt: now },
+            },
+            data: {
+              status: 'registered',
+              acceptedByUserId: id,
+              acceptedAt: now,
+            },
+          });
+          if (claimed.count !== 1) {
+            throw Object.assign(new Error('INVITATION_ALREADY_USED'), { code: 'INVITATION_ALREADY_USED' });
+          }
+        }
+      });
+    } catch (createErr) {
+      if ((createErr as { code?: string })?.code === 'INVITATION_ALREADY_USED') {
+        return NextResponse.json({ error: '该邀请链接已被使用' }, { status: 409 });
+      }
+      if (isUniqueConstraintError(createErr)) {
+        return NextResponse.json({ error: '该邮箱已注册或邀请链接已被使用' }, { status: 409 });
+      }
+      throw createErr;
+    }
 
     if (shouldAutoLinkPending && pending) {
       const consumed = await consumePendingOAuthLinkCookie();

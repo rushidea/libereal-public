@@ -20,7 +20,7 @@ import LegalConsentModal, { type OrderSubmitPreview } from '@/components/legal/L
 import KycVerificationModal from '@/components/kyc/KycVerificationModal';
 import { getEffectiveProductPrice, isPricedProduct } from '@/lib/product-pricing';
 import { isPostDeliveryPaymentMethod, isThirdPartyPaymentMethod, normalizeOrderPaymentMethod, ORDER_PAYMENT_METHODS } from '@/data/payment-methods';
-import { DEFAULT_KYC_CREDIT_ORDER_THRESHOLD_YUAN, type KycDocType, type KycStatus } from '@/lib/kyc';
+import type { KycDocType, KycStatus } from '@/lib/kyc';
 import {
   isFullyPaidByBluePointsOrder,
   normalizeInvoiceTaxId,
@@ -218,7 +218,7 @@ export default function OrderCheckoutPage() {
   const [showKycModal, setShowKycModal] = useState(false);
   const [kycStatus, setKycStatus] = useState<KycStatus>('none');
   const [kycExpired, setKycExpired] = useState(false);
-  const [kycThresholdYuan, setKycThresholdYuan] = useState(DEFAULT_KYC_CREDIT_ORDER_THRESHOLD_YUAN);
+  const [creditOrderRequiresKyc, setCreditOrderRequiresKyc] = useState(false);
   const [kycDocType, setKycDocType] = useState<KycDocType | null>(null);
   const [kycRejectReason, setKycRejectReason] = useState<string | null>(null);
   const [pendingCheckoutAction, setPendingCheckoutAction] = useState<'spot' | 'mixed' | null>(null);
@@ -336,7 +336,7 @@ export default function OrderCheckoutPage() {
         if (!active || !data) return;
         if (data.kycStatus) setKycStatus(data.kycStatus as KycStatus);
         setKycExpired(Boolean(data.kycExpired));
-        if (typeof data.thresholdYuan === 'number' && data.thresholdYuan > 0) setKycThresholdYuan(data.thresholdYuan);
+        setCreditOrderRequiresKyc(Boolean(data.creditOrderRequiresKyc));
         setKycDocType(data.kycDocType ?? null);
         setKycRejectReason(data.kycRejectReason ?? null);
       })
@@ -693,7 +693,7 @@ export default function OrderCheckoutPage() {
     setError('');
 
     const needsKyc = isPostDeliveryPaymentMethod(paymentMethod)
-      && total > kycThresholdYuan
+      && creditOrderRequiresKyc
       && kycStatus !== 'approved';
     if (needsKyc) {
       setShowKycModal(true);
@@ -828,7 +828,7 @@ export default function OrderCheckoutPage() {
         if (res.status === 403 && data.code === 'KYC_REQUIRED') {
           if (data.kycStatus) setKycStatus(data.kycStatus as KycStatus);
           setKycExpired(Boolean(data.kycExpired));
-          if (typeof data.thresholdYuan === 'number') setKycThresholdYuan(data.thresholdYuan);
+          setCreditOrderRequiresKyc(true);
           setShowKycModal(true);
           setSubmitting(false);
           submitInFlightRef.current = false;
@@ -1635,15 +1635,15 @@ export default function OrderCheckoutPage() {
                 </div>
               )}
 
-              {/* High-privilege credit KYC prompt (> ¥1,000 post-delivery orders) */}
-              {!approvalPending && pricingConfirmed && isPostDeliveryPaymentMethod(paymentMethod) && total > kycThresholdYuan && kycStatus !== 'approved' && (
+              {/* Post-delivery credit KYC prompt */}
+              {!approvalPending && pricingConfirmed && isPostDeliveryPaymentMethod(paymentMethod) && creditOrderRequiresKyc && kycStatus !== 'approved' && (
                 <div className="mb-3 rounded-[var(--brand-border-radius)] border border-[var(--brand-color-warning-border)] bg-[var(--brand-color-warning-bg)] p-3 text-xs leading-relaxed text-[var(--brand-color-text)]">
                   <p className="font-medium mb-1">
                     {kycStatus === 'pending'
                       ? '身份认证审核中'
                       : kycExpired
                         ? '身份认证已到期'
-                        : '先货后款/授信超限需完成一次身份认证'}
+                        : '当前授信超限，请先完成一次身份认证'}
                   </p>
                   <p className="text-[var(--brand-color-text-secondary)]">
                     {kycStatus === 'pending'
@@ -1822,7 +1822,6 @@ export default function OrderCheckoutPage() {
       <KycVerificationModal
         open={showKycModal}
         triggerContext="checkout_credit"
-        thresholdYuan={kycThresholdYuan}
         kycStatus={kycStatus}
         kycExpired={kycExpired}
         initialDocType={kycDocType}

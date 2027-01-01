@@ -116,6 +116,8 @@ model User {
   priceTraceEntries PriceTraceEntry[]
   kycSubmissions     KycSubmission[]
   kycCaptureSessions KycCaptureSession[]
+  sentInvitations    UserInvitation[] @relation("SentInvitations")
+  acceptedInvitation UserInvitation?  @relation("AcceptedInvitation")
 
   @@index([role, tierEvaluatedAt])
   @@index([createdAt, id])
@@ -2709,4 +2711,37 @@ model EmailDeliveryLog {
   @@index([taskId])
   @@index([providerMessageId])
   @@index([recipientSearch])
+}
+
+model UserInvitation {
+  id                  String    @id @default(cuid())
+  inviterId           String
+  token               String    @unique
+  inviteeName         String
+  inviteeEmail        String?
+  inviteePhone        String?
+  inviteeIdentity     String?
+  institutionType     String?
+  institutionName     String?
+  institutionUnit     String?
+  department          String?
+  institutionFacility String?
+  piLab               String?
+  note                String?
+  status              String    @default("pending") // pending | registered | rewarded | revoked | expired
+  rewardPoints        Int       @default(2000)
+  acceptedByUserId    String?   @unique
+  acceptedAt          DateTime?
+  rewardedAt          DateTime?
+  revokedAt           DateTime?
+  expiresAt           DateTime
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
+
+  inviter        User  @relation("SentInvitations", fields: [inviterId], references: [id], onDelete: Cascade)
+  acceptedByUser User? @relation("AcceptedInvitation", fields: [acceptedByUserId], references: [id], onDelete: SetNull)
+
+  @@index([inviterId, createdAt])
+  @@index([status, expiresAt])
+  @@index([inviteeEmail])
 }

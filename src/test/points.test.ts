@@ -97,6 +97,7 @@ describe('POINTS_LOG_TYPE_LABELS completeness', () => {
         'admin_inject_reverse',
         'admin_undo',
         'cash_topup_alipay',
+        'invitation_reward',
         'legacy_points_migrate_cash',
         'legacy_points_migrate_rebate',
         'order_cash_wallet_pay',

@@ -180,5 +180,57 @@ describe('KYC routes (submit, mobile handoff, admin review)', () => {
     expect(facultyJson.kycExpired).toBe(false);
     expect(facultyJson).not.toHaveProperty('renewalMonths');
     expect(facultyJson).not.toHaveProperty('expiresAt');
+    expect(facultyJson).not.toHaveProperty('priorValidOrderCount');
+    expect(facultyJson).not.toHaveProperty('thresholdYuan');
+  });
+
+  it('returns creditOrderRequiresKyc boolean on 3rd order without leaking counts and supports atomic approveAccount', async () => {
+    const db = getTestDb();
+    db.prepare('UPDATE User SET approvalStatus = ?, isNewUser = 1, registrationStage = ? WHERE id = ?')
+      .run('pending', 'formal', 'usr_kyc');
+
+    // Insert 2 active orders (should trigger KYC on 3rd order) and 1 cancelled order (ignored)
+    const nowIso = new Date().toISOString();
+    const insertOrder = db.prepare(`
+      INSERT INTO "Order" (id, customerId, email, status, paymentMethod, total, subtotal, createdAt, updatedAt)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `);
+    insertOrder.run('ord_1', 'usr_kyc', 'kyc@example.test', 'completed', 'bank_transfer', 50, 50, nowIso, nowIso);
+    insertOrder.run('ord_2', 'usr_kyc', 'kyc@example.test', 'pending', 'bank_transfer', 60, 60, nowIso, nowIso);
+    insertOrder.run('ord_c', 'usr_kyc', 'kyc@example.test', 'cancelled', 'bank_transfer', 9999, 9999, nowIso, nowIso);
+
+    const statusRes = await statusGET();
+    const statusJson = await statusRes.json();
+    expect(statusJson.creditOrderRequiresKyc).toBe(true);
+    expect(statusJson).not.toHaveProperty('priorValidOrderCount');
+    expect(statusJson).not.toHaveProperty('thresholdYuan');
+
+    const form = new FormData();
+    form.append('docType', 'work_badge');
+    form.append('consentAccepted', 'true');
+    form.append('triggerContext', 'register_complete');
+    form.append('photo', await makeSyntheticPhotoFile());
+    const subRes = await submitPOST(new NextRequest('http://localhost/api/kyc/submit', { method: 'POST', body: form }));
+    expect(subRes.status).toBe(201);
+
+    const reviewRes = await reviewPOST(
+      new NextRequest('http://localhost/api/admin/users/usr_kyc/kyc/review', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'approve', approveAccount: true }),
+      }),
+      { params: Promise.resolve({ id: 'usr_kyc' }) },
+    );
+    expect(reviewRes.status).toBe(200);
+    const reviewJson = await reviewRes.json();
+    expect(reviewJson.kycStatus).toBe('approved');
+    expect(reviewJson.accountApproved).toBe(true);
+
+    const updated = db.prepare('SELECT kycStatus, approvalStatus, isNewUser FROM User WHERE id = ?').get('usr_kyc') as {
+      kycStatus: string;
+      approvalStatus: string;
+      isNewUser: number;
+    };
+    expect(updated).toEqual({ kycStatus: 'approved', approvalStatus: 'approved', isNewUser: 0 });
   });
 });

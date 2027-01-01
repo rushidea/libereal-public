@@ -63,6 +63,16 @@ export function adminUserReadAccess(permissions: readonly string[]) {
 
 type AdminUserQueryOptions = ReturnType<typeof adminUserReadAccess>;
 
+export function pendingUserReviewWhere(): Prisma.UserWhereInput {
+  return {
+    deactivatedAt: null,
+    OR: [
+      { approvalStatus: 'pending', registrationStage: 'formal' },
+      { kycStatus: 'pending' },
+    ],
+  };
+}
+
 function filters(params: URLSearchParams, now: Date, canReadFinance: boolean): Prisma.UserWhereInput {
   const and: Prisma.UserWhereInput[] = [];
   const q = (params.get('q') || params.get('search') || '').trim();
@@ -71,6 +81,9 @@ function filters(params: URLSearchParams, now: Date, canReadFinance: boolean): P
     { organizationMemberships: { some: { status: 'active', organization: { name: { contains: q } } } } },
     { ownedOrganizations: { some: { status: 'active', name: { contains: q } } } },
   ] });
+  if (params.get('reviewQueue') === 'pending') {
+    and.push(pendingUserReviewWhere());
+  }
   for (const field of ['approvalStatus', 'tier', 'role', 'sourceTemplateId', 'registrationStage'] as const) {
     const value = params.get(field) || (field === 'role' && params.get('userType'));
     if (value && value !== 'all') and.push({ [field]: value });
@@ -108,7 +121,7 @@ async function directoryStats(now: Date, canReadFinance: boolean) {
   const [total, pendingApproval, readyForReview, pendingProfile, frozen, deactivated, overdueCredit, inRetention] = await Promise.all([
     count({}),
     count({ approvalStatus: 'pending' }),
-    count({ approvalStatus: 'pending', registrationStage: 'formal', deactivatedAt: null }),
+    count(pendingUserReviewWhere()),
     count({ approvalStatus: 'pending', registrationStage: 'email_verified', deactivatedAt: null }),
     count({ isFrozen: true }),
     count({ deactivatedAt: { not: null } }), overdueCreditCount,

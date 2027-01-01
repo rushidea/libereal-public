@@ -20,45 +20,58 @@ import { clearAllTables, closeTestDb, getTestDb, seedUser } from './db-helpers';
 import { prisma } from '@/lib/prisma';
 
 describe('evaluateOrderKycRequirement', () => {
-  it('does not require KYC for post-delivery orders at or below 1000 yuan', () => {
+  it('allows 1st and 2nd post-delivery orders regardless of amount without KYC', () => {
     expect(evaluateOrderKycRequirement({
       userKycStatus: 'none',
       paymentMethod: 'bank_transfer',
-      orderTotalYuan: 1000,
+      priorValidOrderCount: 0,
+      orderTotalYuan: 50000,
+    }).required).toBe(false);
+
+    expect(evaluateOrderKycRequirement({
+      userKycStatus: 'none',
+      paymentMethod: 'bank_transfer',
+      priorValidOrderCount: 1,
+      orderTotalYuan: 50000,
     }).required).toBe(false);
   });
 
-  it('requires KYC for post-delivery/credit orders exceeding 1000 yuan when not approved', () => {
+  it('requires KYC on the 3rd post-delivery/credit order regardless of amount when not approved', () => {
     for (const method of ['bank_transfer', 'rjmart', 'casmart']) {
       const result = evaluateOrderKycRequirement({
         userKycStatus: 'none',
         paymentMethod: method,
-        orderTotalYuan: 1000.01,
+        priorValidOrderCount: 2,
+        orderTotalYuan: 10,
       });
       expect(result.required).toBe(true);
-      expect(result.thresholdYuan).toBe(1000);
       expect(result.reason).toBe('credit_order_threshold');
+      expect(result.message).toBe('当前授信超限，请先完成一次身份认证（或改用支付宝支付）。');
+      expect(result.message).not.toMatch(/3 单|第 3 单|第三单|¥1,000|1000/);
     }
 
     const pendingResult = evaluateOrderKycRequirement({
       userKycStatus: 'pending',
       paymentMethod: 'bank_transfer',
+      priorValidOrderCount: 2,
       orderTotalYuan: 2500,
     });
     expect(pendingResult.required).toBe(true);
     expect(pendingResult.message).toContain('审核中');
   });
 
-  it('allows Alipay prepay orders over 1000 yuan and approved users over 1000 yuan', () => {
+  it('allows Alipay prepay orders and approved users even on 3rd+ orders', () => {
     expect(evaluateOrderKycRequirement({
       userKycStatus: 'none',
       paymentMethod: 'alipay',
+      priorValidOrderCount: 5,
       orderTotalYuan: 5000,
     }).required).toBe(false);
 
     expect(evaluateOrderKycRequirement({
       userKycStatus: 'approved',
       paymentMethod: 'bank_transfer',
+      priorValidOrderCount: 5,
       orderTotalYuan: 5000,
     }).required).toBe(false);
   });
@@ -87,6 +100,7 @@ describe('evaluateOrderKycRequirement', () => {
       userKycDocType: 'student_id',
       userIdentity: '博士研究生',
       paymentMethod: 'bank_transfer',
+      priorValidOrderCount: 2,
       orderTotalYuan: 2000,
       now: new Date('2026-01-15T00:00:00.000Z'),
     });

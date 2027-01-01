@@ -88,6 +88,33 @@ export function getTestDb(): Database.Database {
       kycReviewedBy TEXT,
       kycRejectReason TEXT
     );
+    CREATE TABLE IF NOT EXISTS UserInvitation (
+      id TEXT PRIMARY KEY,
+      inviterId TEXT NOT NULL,
+      token TEXT NOT NULL UNIQUE,
+      inviteeName TEXT NOT NULL,
+      inviteeEmail TEXT,
+      inviteePhone TEXT,
+      inviteeIdentity TEXT,
+      institutionType TEXT,
+      institutionName TEXT,
+      institutionUnit TEXT,
+      department TEXT,
+      institutionFacility TEXT,
+      piLab TEXT,
+      note TEXT,
+      status TEXT NOT NULL DEFAULT 'pending',
+      rewardPoints INTEGER NOT NULL DEFAULT 2000,
+      acceptedByUserId TEXT UNIQUE,
+      acceptedAt DATETIME,
+      rewardedAt DATETIME,
+      revokedAt DATETIME,
+      expiresAt DATETIME NOT NULL,
+      createdAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      updatedAt DATETIME NOT NULL,
+      FOREIGN KEY (inviterId) REFERENCES User(id) ON DELETE CASCADE,
+      FOREIGN KEY (acceptedByUserId) REFERENCES User(id) ON DELETE SET NULL
+    );
     CREATE TABLE IF NOT EXISTS KycSubmission (
       id TEXT PRIMARY KEY,
       userId TEXT NOT NULL,
@@ -1296,6 +1323,7 @@ export function clearAllTables(db: Database.Database) {
     DELETE FROM SupportMessage;
     DELETE FROM SupportConversation;
     DELETE FROM EmailDeliveryLog;
+    DELETE FROM UserInvitation;
     DELETE FROM KycCaptureSession;
     DELETE FROM KycSubmission;
     DELETE FROM FinanceEvent;

@@ -19,7 +19,8 @@ export type PointsLogType =
   | 'order_rebate_clawback'
   | 'order_rebate_expire'
   | 'legacy_points_migrate_cash'
-  | 'legacy_points_migrate_rebate';
+  | 'legacy_points_migrate_rebate'
+  | 'invitation_reward';
 
 export const POINTS_LOG_TYPE_LABELS: Record<PointsLogType, string> = {
   admin_adjust: '管理员调整',
@@ -43,6 +44,7 @@ export const POINTS_LOG_TYPE_LABELS: Record<PointsLogType, string> = {
   order_rebate_expire: '绿色积分到期清零',
   legacy_points_migrate_cash: '历史积分转蓝色积分',
   legacy_points_migrate_rebate: '历史积分转绿色积分',
+  invitation_reward: '邀请注册奖励',
 };
 
 export type WalletType = 'all' | 'cash_wallet' | 'rebate_points' | 'legacy';

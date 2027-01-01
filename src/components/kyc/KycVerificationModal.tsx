@@ -10,6 +10,7 @@ import { uiSurfaces } from '@/lib/ui-surfaces';
 type KycVerificationModalProps = {
   open: boolean;
   triggerContext: KycTriggerContext;
+  required?: boolean;
   thresholdYuan?: number;
   kycStatus?: KycStatus;
   kycExpired?: boolean;
@@ -24,6 +25,7 @@ type KycVerificationModalProps = {
 export default function KycVerificationModal({
   open,
   triggerContext,
+  required = false,
   kycStatus = 'none',
   kycExpired = false,
   initialDocType,
@@ -52,15 +54,17 @@ export default function KycVerificationModal({
   const title = triggerContext === 'checkout_credit'
     ? '完成身份认证'
     : triggerContext === 'register_complete'
-      ? '身份认证（选填）'
+      ? (required ? '身份认证' : '身份认证（选填）')
       : '身份认证';
 
   const subtitle = triggerContext === 'checkout_credit'
     ? (kycExpired
-        ? '您的身份认证已到期，请重新完成一次认证。'
-        : '先货后款/授信超限需完成一次身份认证。')
+        ? '当前授信超限，您的身份认证已到期，请重新完成一次认证。'
+        : '当前授信超限，请先完成一次身份认证。')
     : triggerContext === 'register_complete'
-      ? '普通注册可跳过；如需提交大额先货后款或授信订单，可现在提交证件提前审核。'
+      ? (required
+          ? '正式科研采购账户须完成一次身份认证，请使用相机拍摄工作证、学生证、教师证或校园卡正面照片。'
+          : '受邀注册可跳过本步；完成身份认证后，您和邀请人将各获得 2,000 绿色积分。')
       : (kycExpired
           ? '您的身份认证已到期，请重新完成一次认证。'
           : '认证通过后，可正常使用先货后款或授信方式提交订单。');
