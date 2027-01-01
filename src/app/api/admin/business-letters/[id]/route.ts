@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getLetterDraft } from '@/lib/business-letters';
+import { getLetterDeliveryReceipt, getLetterDraft } from '@/lib/business-letters';
 import { LetterError, boundedText } from '@/lib/business-letter-render';
 import { requireAdmin } from '@/lib/session';
 
@@ -14,7 +14,8 @@ export async function GET(
     const rawId = (await context.params).id;
     const id = boundedText(rawId, '信函编号', 100);
     const letter = await getLetterDraft(id);
-    return NextResponse.json({ letter });
+    const deliveryReceipt = await getLetterDeliveryReceipt(letter);
+    return NextResponse.json({ letter, deliveryReceipt });
   } catch (error) {
     if (error instanceof LetterError) {
       return NextResponse.json({ error: error.message }, { status: error.status });

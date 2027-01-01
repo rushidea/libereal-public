@@ -18,6 +18,7 @@ import { ADMIN_TODO_REFRESH_EVENT } from '@/lib/admin-inquiry-todo';
 
 interface NavItem {
   href: string;
+  matchPaths?: readonly string[];
   label: string;
   icon: React.ComponentType<{ className?: string }>;
   exact?: boolean;
@@ -92,8 +93,14 @@ const NAV_SECTIONS: NavSection[] = [
     defaultCollapsed: true,
     items: [
       { href: '/admin/notifications', label: '消息管理', icon: Megaphone, permission: 'content.read' },
-      { href: '/admin/business-letters', label: '商务信函', icon: Receipt, permission: 'inquiries.read', alternativePermission: 'content.read' },
-      { href: '/admin/mail-logs', label: '邮件追溯', icon: Mail, permission: 'audit.read' },
+      {
+        href: '/admin/business-letters',
+        matchPaths: ['/admin/mail-logs'],
+        label: '邮件中心',
+        icon: Mail,
+        permission: 'inquiries.read',
+        alternativePermissions: ['content.read', 'audit.read'],
+      },
       { href: '/admin/wechat-articles', label: '服务号文章', icon: Newspaper, permission: 'content.read' },
       { href: '/admin/legal', label: '文书管理', icon: Scale, permission: 'content.read' },
       { href: '/admin/community', label: '社区共创', icon: BookOpen, permission: 'content.read' },
@@ -167,9 +174,12 @@ function getCollapsedSectionsSnapshot(): Record<string, boolean> {
 
 function isActive(pathname: string, item: NavItem): boolean {
   // href 带 query（如 /admin/orders?view=receivable）时，用 query 前的路径匹配
-  const hrefPath = item.href.split('?')[0];
-  if (item.exact) return pathname === hrefPath;
-  return pathname === hrefPath || pathname.startsWith(hrefPath + '/');
+  const paths = [item.href, ...(item.matchPaths ?? [])];
+  return paths.some((rawPath) => {
+    const hrefPath = rawPath.split('?')[0];
+    if (item.exact) return pathname === hrefPath;
+    return pathname === hrefPath || pathname.startsWith(hrefPath + '/');
+  });
 }
 
 function TodoBadge({ count, compact = false, testId }: { count: number; compact?: boolean; testId?: string }) {

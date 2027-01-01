@@ -1,10 +1,11 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Bot, Eye, FileEdit, Inbox, Loader2, RefreshCw, ScrollText, Trash2, Users } from 'lucide-react';
+import { Bot, ExternalLink, Eye, FileEdit, Inbox, Loader2, RefreshCw, ScrollText, Trash2, Users } from 'lucide-react';
 import { LETTER_FIELDS, LETTER_STARTERS, LETTER_STATUS_LABELS, type LetterTemplate, type LetterFields } from '@/lib/business-letter-content';
-import type { LetterDraft, LetterListCounts, LetterListRange, LetterListView, LetterSummary } from '@/lib/business-letters';
+import type { LetterDeliveryReceipt, LetterDraft, LetterListCounts, LetterListRange, LetterListView, LetterSummary } from '@/lib/business-letters';
 import type { LetterContact } from '@/lib/business-letter-contacts';
+import { MAIL_WEBHOOK_BADGE_TONES, MAIL_WEBHOOK_LABELS } from '@/lib/mail-delivery-ui';
 import BusinessLetterContacts from '@/components/admin/BusinessLetterContacts';
 import {
   AdminConfirmDialog,
@@ -118,6 +119,7 @@ export default function BusinessLettersManager({
   initialInquiryId = '',
   initialQuery = '',
   initialView = '',
+  onInspectMailTrace,
 }: {
   initialReviewId?: string;
   initialReference?: string;
@@ -125,6 +127,7 @@ export default function BusinessLettersManager({
   initialInquiryId?: string;
   initialQuery?: string;
   initialView?: string;
+  onInspectMailTrace?: (params: { q: string; targetType?: string; targetId?: string }) => void;
 } = {}) {
   const defaultTab: ActiveTab = isTab(initialTab)
     ? initialTab
@@ -156,6 +159,7 @@ export default function BusinessLettersManager({
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [drawerLoading, setDrawerLoading] = useState(false);
   const [drawerLetter, setDrawerLetter] = useState<LetterDraft | null>(null);
+  const [drawerReceipt, setDrawerReceipt] = useState<LetterDeliveryReceipt | null>(null);
   const [drawerConfirmed, setDrawerConfirmed] = useState(false);
   const [cancelTarget, setCancelTarget] = useState<{ id: string; reference: string } | null>(null);
 
@@ -340,6 +344,7 @@ export default function BusinessLettersManager({
     setDrawerOpen(true);
     setDrawerLoading(true);
     setDrawerLetter(null);
+    setDrawerReceipt(null);
     setDrawerConfirmed(false);
     setError('');
     try {
@@ -349,6 +354,7 @@ export default function BusinessLettersManager({
         throw new Error(adminErrorMessage(data?.error, { status: res.status, fallback: '信函详情加载失败' }));
       }
       setDrawerLetter(data?.letter ?? null);
+      setDrawerReceipt(data?.deliveryReceipt ?? null);
     } catch (e) {
       setError(e instanceof Error ? e.message : '信函详情加载失败');
       setDrawerOpen(false);
@@ -657,10 +663,24 @@ export default function BusinessLettersManager({
                             </span>
                           </td>
                           <td className="px-3 py-3">
-                            <span className={`${uiSurfaces.semantic.badge[tone]} ${workbenchBadgeText}`}>{statusLabel}</span>
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span className={`${uiSurfaces.semantic.badge[tone]} ${workbenchBadgeText}`}>{statusLabel}</span>
+                              {letter.webhookStatus && (
+                                <span
+                                  className={`${uiSurfaces.semantic.badge[MAIL_WEBHOOK_BADGE_TONES[letter.webhookStatus] ?? 'default']} ${workbenchBadgeText}`}
+                                >
+                                  送达：{MAIL_WEBHOOK_LABELS[letter.webhookStatus] || letter.webhookStatus}
+                                </span>
+                              )}
+                            </div>
                             {letter.providerMessageId && (
                               <div className={`mt-1 font-mono text-[11px] ${uiSurfaces.mutedText}`}>
                                 回执 {letter.providerMessageId}
+                              </div>
+                            )}
+                            {letter.webhookDetail && ['bounced', 'complained', 'failed', 'delivery_delayed'].includes(letter.webhookStatus ?? '') && (
+                              <div className="mt-1 max-w-xs text-xs text-[var(--brand-color-error-text)]">
+                                {letter.webhookDetail}
                               </div>
                             )}
                             {letter.resultError && (
@@ -1205,11 +1225,67 @@ export default function BusinessLettersManager({
                 请先核对邮件服务商记录；系统不会自动重发这封信函。
               </p>
             )}
-            {drawerResult && (
-              <p className={`text-xs ${uiSurfaces.mutedText}`}>
-                服务商记录：{drawerResult.providerMessageId || drawerResult.error || '暂无回执'}
-              </p>
-            )}
+            {(drawerResult || drawerReceipt) && (() => {
+              const receiptMessageId = drawerReceipt?.providerMessageId || drawerResult?.providerMessageId || null;
+              const webhookStatus = drawerReceipt?.webhookStatus || null;
+              const webhookTone = webhookStatus ? (MAIL_WEBHOOK_BADGE_TONES[webhookStatus] ?? 'default') : null;
+              const canJumpToTrace = Boolean(
+                onInspectMailTrace
+                && (receiptMessageId || ['accepted', 'sending', 'unknown', 'rejected'].includes(drawerLetter.status)),
+              );
+              return (
+                <section className={`space-y-2 rounded-[var(--brand-border-radius-lg)] border border-[var(--surface-border)] bg-[var(--surface-muted)] p-3.5 text-xs ${uiSurfaces.text}`}>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h3 className={`text-sm font-medium ${uiSurfaces.titleText}`}>投递回执</h3>
+                      {webhookStatus && webhookTone ? (
+                        <span className={`${uiSurfaces.semantic.badge[webhookTone]} ${workbenchBadgeText}`}>
+                          送达：{MAIL_WEBHOOK_LABELS[webhookStatus] || webhookStatus}
+                        </span>
+                      ) : drawerLetter.status === 'accepted' ? (
+                        <span className={`${uiSurfaces.semantic.badge.info} ${workbenchBadgeText}`}>
+                          等待 Webhook 回执
+                        </span>
+                      ) : null}
+                    </div>
+                    {canJumpToTrace && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const targetId = drawerLetter.id;
+                          setDrawerOpen(false);
+                          onInspectMailTrace?.({
+                            q: receiptMessageId || '',
+                            targetType: 'BusinessLetterDraft',
+                            targetId,
+                          });
+                        }}
+                        className={`inline-flex min-h-[44px] items-center gap-1.5 px-3 py-1.5 text-xs font-medium sm:min-h-[34px] ${uiSurfaces.button} ${workbenchControl}`}
+                      >
+                        查看全站发信轨迹
+                        <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+                      </button>
+                    )}
+                  </div>
+                  <div className={`space-y-1 tabular-nums ${uiSurfaces.textSecondary}`}>
+                    <div>
+                      Resend Message ID：
+                      <span className={`break-all font-mono ${uiSurfaces.titleText}`}>
+                        {receiptMessageId || drawerResult?.error || '暂无回执'}
+                      </span>
+                    </div>
+                    {drawerReceipt?.webhookUpdatedAt && (
+                      <div>最近回执时间：{formatDateTime(drawerReceipt.webhookUpdatedAt)}</div>
+                    )}
+                    {drawerReceipt?.webhookDetail && (
+                      <div className={webhookStatus === 'clicked' ? uiSurfaces.textSecondary : 'text-[var(--brand-color-error-text)]'}>
+                        回执说明：{drawerReceipt.webhookDetail}
+                      </div>
+                    )}
+                  </div>
+                </section>
+              );
+            })()}
             {rights.canSend && ['draft', 'approved'].includes(drawerLetter.status) && (
               <div className="space-y-3 border-t border-[var(--surface-border)] pt-4">
                 <label className={`inline-flex min-h-11 cursor-pointer items-start gap-2 text-sm ${uiSurfaces.titleText}`}>
