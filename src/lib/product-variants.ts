@@ -204,8 +204,86 @@ function resolveSizeSuffixLabel(
   return { suffix, label: SIZE_SUFFIX_LABELS[suffix] };
 }
 
+const CATALOG_SPEC_SUFFIX_RE =
+  /[-_](?:(\d+(?:\.\d+)?)\s*[x×*]\s*)?(\d+(?:\.\d+)?)\s*(nl|ul|µl|μl|ml|l|ng|ug|µg|μg|mg|gm|g|kg|ku|mu|un|u|t|tests?|rxns?|reactions?|assays?|pcs?|pk|ea|box|kit|kt|set|tab|vl)(?:cn|-[a-z])?$/i;
+
+const CATALOG_SPEC_UNIT_MAP: Record<string, { label: string; compact?: boolean }> = {
+  nl: { label: 'nL' },
+  ul: { label: 'µL' },
+  'µl': { label: 'µL' },
+  'μl': { label: 'µL' },
+  ml: { label: 'mL' },
+  l: { label: 'L' },
+  ng: { label: 'ng' },
+  ug: { label: 'µg' },
+  'µg': { label: 'µg' },
+  'μg': { label: 'µg' },
+  mg: { label: 'mg' },
+  gm: { label: 'g' },
+  g: { label: 'g' },
+  kg: { label: 'kg' },
+  ku: { label: 'kU' },
+  mu: { label: 'MU' },
+  un: { label: 'U' },
+  u: { label: 'U' },
+  t: { label: 'T', compact: true },
+  test: { label: 'Tests' },
+  tests: { label: 'Tests' },
+  rxn: { label: 'rxns' },
+  rxns: { label: 'rxns' },
+  reaction: { label: 'rxns' },
+  reactions: { label: 'rxns' },
+  assay: { label: 'assays' },
+  assays: { label: 'assays' },
+  pc: { label: 'pcs' },
+  pcs: { label: 'pcs' },
+  pk: { label: 'pk' },
+  ea: { label: 'ea' },
+  box: { label: 'box' },
+  kit: { label: 'kit' },
+  kt: { label: 'kit' },
+  set: { label: 'set' },
+  tab: { label: 'tabs' },
+  vl: { label: 'vials' },
+};
+
+const PLACEHOLDER_SPEC_VALUES = new Set(['标准规格']);
+
 /**
- * 规格按钮文案：标题优先用规格；若规格与后缀标签不同则附副标题，避免「500mL / 500mL」重复。
+ * 从带分隔符的货号尾部保守提取包装规格（如 `10104159001-100MG` → `100 mg`、
+ * `475870-25MGCN` → `25 mg`、`53048-1MG-F` → `1 mg`、`BUF-5x10ML` → `5×10 mL`）。
+ * 纯数字或无明确单位的后缀（如 `SC-9042`、`11-0990-82`、`13358-U`）一律返回 null。
+ */
+export function extractSpecFromCatalogNumber(catalogNumber: string | null | undefined): string | null {
+  const raw = (catalogNumber || '').normalize('NFKC').trim();
+  if (!raw) return null;
+  const match = raw.match(CATALOG_SPEC_SUFFIX_RE);
+  if (!match) return null;
+  const multiplier = match[1];
+  const amount = match[2];
+  const unitInfo = CATALOG_SPEC_UNIT_MAP[match[3].toLowerCase()];
+  if (!unitInfo) return null;
+  const prefix = multiplier ? `${multiplier}×` : '';
+  return unitInfo.compact
+    ? `${prefix}${amount}${unitInfo.label}`
+    : `${prefix}${amount} ${unitInfo.label}`;
+}
+
+/**
+ * 前台展示用规格：优先使用已录入且非占位的 `spec`，否则保守回退到货号内嵌规格提取。
+ */
+export function resolveProductDisplaySpec(
+  variant: Pick<Product, 'catalogNumber'> & { spec?: string | null },
+): string | null {
+  const spec = variant.spec?.trim() || '';
+  if (spec && !PLACEHOLDER_SPEC_VALUES.has(spec)) {
+    return spec;
+  }
+  return extractSpecFromCatalogNumber(variant.catalogNumber);
+}
+
+/**
+ * 规格按钮文案：标题优先用规格（或货号内嵌规格）；若与后缀标签不同则附副标题，避免「500mL / 500mL」重复。
  */
 export function getVariantOptionCopy(
   variant: Pick<Product, 'catalogNumber'> & { spec?: string | null; brand?: string | null },
@@ -218,6 +296,14 @@ export function getVariantOptionCopy(
       return { title: spec, subtitle: suffixLabel };
     }
     return { title: spec };
+  }
+
+  const extractedSpec = extractSpecFromCatalogNumber(variant.catalogNumber);
+  if (extractedSpec) {
+    if (suffixLabel && suffixLabel !== extractedSpec) {
+      return { title: extractedSpec, subtitle: suffixLabel };
+    }
+    return { title: extractedSpec };
   }
 
   return { title: suffixLabel || suffix || '标准规格' };
