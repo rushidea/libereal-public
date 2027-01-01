@@ -326,8 +326,8 @@ describe('corpus metrics', () => {
 
     expect(groupCount).toBe(7);
     expect(topicCount).toBe(48);
-    expect(uniqueReferenceCount).toBe(994);
-    expect(totalReferenceRecords).toBe(1067);
+    expect(uniqueReferenceCount).toBe(1036);
+    expect(totalReferenceRecords).toBe(1110);
     expect(Object.keys(metricsByTopicId).sort()).toEqual(publishedTopics.map(({ id }) => id).sort());
     for (const [id, metrics] of Object.entries(metricsByTopicId)) {
       expect(metrics.sectionCount, id).toBeGreaterThan(0);
