@@ -262,9 +262,79 @@ describe('ProductDetailClient dual-mode layout and mobile CTA placement (Scheme 
     );
 
     const overview = screen.getByLabelText('核心概览');
-    expect(within(overview).getByRole('img')).toHaveAttribute('src', officialUrl);
+    expect(within(overview).getAllByRole('img')[0]).toHaveAttribute('src', officialUrl);
+    const thumbStrip = within(overview).getByTestId('plan-a-thumbnails');
+    const thumbButtons = within(thumbStrip).getAllByRole('button');
+    expect(thumbButtons).toHaveLength(2);
+    fireEvent.click(thumbButtons[1]);
+    expect(within(overview).getAllByRole('img')[0]).toHaveAttribute('src', 'https://images.example.invalid/kit-curve.jpg');
     const gallery = screen.getByRole('region', { name: '实验验证图' });
     expect(within(gallery).getByText('SyntheticCorp实验验证参考图，仅供实验效果参考。')).toBeVisible();
+  });
+
+  it('shows extracted single spec pill, stepper, dual action buttons, helper text, and inline docs in Plan A', () => {
+    const singleSku: Product = {
+      id: 'sigma-single-1',
+      brand: 'Sigma-Aldrich',
+      catalogNumber: 'A8056-10G',
+      name: '3-Amino-1,2,4-triazole',
+      category: '化学试剂',
+      subcategory: '常规化学试剂',
+      imageUrl: '',
+      sdsUrl: 'https://docs.example.invalid/A8056-SDS.pdf',
+      inStock: true,
+      price: 180,
+      spec: '',
+      displayPrice: { salePrice: 180, showGuestDiscount: false, isPromo: false, hasPrice: true },
+    };
+
+    render(<ProductDetailClient product={singleSku} variants={[]} related={[]} />);
+
+    const sidebar = screen.getByLabelText('规格与购买');
+    const singleSpec = within(sidebar).getByTestId('product-single-spec');
+    expect(within(singleSpec).getByText('包装规格')).toBeVisible();
+    expect(within(singleSpec).getByText('10 g')).toBeVisible();
+    expect(within(sidebar).getByTestId('pdp-inline-stock')).toHaveTextContent('现货');
+    expect(within(sidebar).getByRole('button', { name: '减少数量' })).toBeDisabled();
+    expect(within(sidebar).getByRole('button', { name: '增加数量' })).toBeEnabled();
+    expect(within(sidebar).getByRole('button', { name: /加入购物车/ })).toBeVisible();
+    expect(within(sidebar).getByRole('button', { name: '加入询价单' })).toBeVisible();
+    expect(within(sidebar).getByText('批量采购请带数量加入询价清单')).toBeVisible();
+    expect(within(sidebar).getByRole('link', { name: 'SDS 安全数据表' })).toHaveAttribute('href', 'https://docs.example.invalid/A8056-SDS.pdf');
+  });
+
+  it('renders application filter pills in Plan A when multiple applications exist and switches hero image', () => {
+    const multiAppReagent: Product = {
+      id: 'multi-app-1',
+      brand: 'SyntheticCorp',
+      catalogNumber: 'MA-100',
+      name: 'Multi App Reagent',
+      category: '生化试剂',
+      subcategory: '蛋白检测试剂',
+      imageUrl: 'https://images.example.invalid/main-wb.jpg',
+      inStock: true,
+      price: 560,
+      spec: '50 mL',
+      displayPrice: { salePrice: 560, showGuestDiscount: false, isPromo: false, hasPrice: true },
+    };
+
+    render(
+      <ProductDetailClient
+        product={multiAppReagent}
+        variants={[]}
+        related={[]}
+        referenceImages={[
+          { url: 'https://images.example.invalid/main-wb.jpg', application: 'WB', caption: 'WB panel' },
+          { url: 'https://images.example.invalid/main-ihc.jpg', application: 'IHC', caption: 'IHC panel' },
+        ]}
+      />,
+    );
+
+    const overview = screen.getByLabelText('核心概览');
+    const appGroup = within(overview).getByLabelText('主图应用筛选');
+    fireEvent.click(within(appGroup).getByRole('button', { name: 'IHC' }));
+    expect(within(overview).getAllByRole('img')[0]).toHaveAttribute('src', 'https://images.example.invalid/main-ihc.jpg');
+    expect(within(within(overview).getByTestId('plan-a-thumbnails')).getAllByRole('button')).toHaveLength(1);
   });
 
   it.each([
