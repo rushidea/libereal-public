@@ -2668,3 +2668,45 @@ model KycCaptureSession {
   @@index([userId, createdAt])
   @@index([expiresAt])
 }
+
+model EmailDeliveryLog {
+  id                String    @id @default(cuid())
+  eventType         String
+  channel           String    @default("system") // system | business_letter
+  triggerMode       String    @default("sync")   // sync | background_async | worker_task
+  provider          String    // resend | http | console | disabled | smtp | directmail
+  status            String    // accepted | failed | skipped | unknown
+  deliveryState     String?   // accepted | rejected | unknown | not_sent
+  fromAddress       String?
+  recipients        String    // JSON string array
+  recipientSearch   String    // lowercase comma-joined recipients for LIKE search
+  replyTo           String?
+  subject           String
+  bodyPreview       String?   // redacted plain-text preview <= 500 chars
+  isSensitive       Boolean   @default(false)
+  targetType        String?   // Order | Inquiry | Quote | Organization | User | AccountReceivable | BusinessLetterDraft
+  targetId          String?
+  taskId            String?
+  actorId           String?
+  actorEmail        String?
+  idempotencyKey    String?
+  providerMessageId String?   // Resend email id
+  httpStatus        Int?
+  latencyMs         Int?
+  errorMessage      String?   // redacted <= 1000 chars
+  metadata          String?   // JSON
+  webhookStatus     String?   // sent | delivered | delivery_delayed | bounced | complained | failed | opened | clicked
+  webhookUpdatedAt  DateTime?
+  webhookEventId    String?   // last processed svix-id
+  webhookDetail     String?   // sanitized bounce/complaint reason <= 500 chars
+  createdAt         DateTime  @default(now())
+
+  @@index([createdAt])
+  @@index([eventType, createdAt])
+  @@index([status, createdAt])
+  @@index([webhookStatus, createdAt])
+  @@index([targetType, targetId])
+  @@index([taskId])
+  @@index([providerMessageId])
+  @@index([recipientSearch])
+}

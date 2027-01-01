@@ -159,6 +159,15 @@ async function sendVerificationCode(input: {
       subject: `LIBEREAL · ${actionLabel}验证码`,
       text: `本次${actionLabel}验证码：${code}。验证码将在 10 分钟后失效，请勿转发给他人。`,
       html: `<p>本次${actionLabel}验证码：<strong style="font-size:20px;letter-spacing:2px">${code}</strong></p><p>验证码将在 10 分钟后失效，请勿转发给他人。</p>`,
+      trace: {
+        eventType: 'security.step_up_email_code',
+        targetType: 'User',
+        targetId: input.userId,
+        actorId: input.userId,
+        isSensitive: true,
+        redactedPreview: `已发送${actionLabel}验证码（验证码已脱敏）`,
+        metadata: { action: input.action },
+      },
     });
     if (!result.ok || (process.env.NODE_ENV === 'production' && result.skipped)) {
       throw new Error('SECURITY_STEP_UP_DELIVERY_FAILED');

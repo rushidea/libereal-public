@@ -22,6 +22,7 @@ async function sendEmailOwnershipCode(
   rawEmail: string,
   subject: string,
   label: string,
+  eventType: 'auth.registration_email_code' | 'account.email_bind_code',
 ): Promise<{ ok: true } | { ok: false; error: string }> {
   const email = normalizeEmail(rawEmail);
   const code = String(randomInt(100000, 1_000_000));
@@ -33,6 +34,11 @@ async function sendEmailOwnershipCode(
     subject,
     text: `${label}：${code}。验证码将在 10 分钟后失效，请勿转发给他人。`,
     html: `<p>${label}：<strong style="font-size:20px;letter-spacing:2px">${code}</strong></p><p>验证码将在 10 分钟后失效，请勿转发给他人。</p>`,
+    trace: {
+      eventType,
+      isSensitive: true,
+      redactedPreview: `已发送${label}（验证码已脱敏）`,
+    },
   });
 
   if (!mailResult.ok || (process.env.NODE_ENV === 'production' && mailResult.skipped)) {
@@ -56,7 +62,13 @@ async function consumeEmailOwnershipCode(prefix: string, rawEmail: string, code:
 }
 
 export async function sendRegistrationEmailCode(rawEmail: string): Promise<{ ok: true } | { ok: false; error: string }> {
-  return sendEmailOwnershipCode(REGISTRATION_EMAIL_PREFIX, rawEmail, 'LIBEREAL · 注册邮箱验证码', '注册邮箱验证码');
+  return sendEmailOwnershipCode(
+    REGISTRATION_EMAIL_PREFIX,
+    rawEmail,
+    'LIBEREAL · 注册邮箱验证码',
+    '注册邮箱验证码',
+    'auth.registration_email_code',
+  );
 }
 
 export async function consumeRegistrationEmailCode(rawEmail: string, code: string): Promise<boolean> {
@@ -64,7 +76,13 @@ export async function consumeRegistrationEmailCode(rawEmail: string, code: strin
 }
 
 export async function sendAccountEmailCode(rawEmail: string): Promise<{ ok: true } | { ok: false; error: string }> {
-  return sendEmailOwnershipCode(ACCOUNT_EMAIL_PREFIX, rawEmail, 'LIBEREAL · 绑定邮箱验证码', '绑定邮箱验证码');
+  return sendEmailOwnershipCode(
+    ACCOUNT_EMAIL_PREFIX,
+    rawEmail,
+    'LIBEREAL · 绑定邮箱验证码',
+    '绑定邮箱验证码',
+    'account.email_bind_code',
+  );
 }
 
 export async function consumeAccountEmailCode(rawEmail: string, code: string): Promise<boolean> {

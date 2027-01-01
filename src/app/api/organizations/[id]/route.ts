@@ -40,6 +40,13 @@ export async function PATCH(request: Request, { params }: RouteParams) {
       subject: 'LIBEREAL · 组织名称修改审核申请',
       message: `组织“${organization.name}”申请修改为“${organization.pendingName || '新名称'}”，请前往组织审核处理。`,
       path: '/admin/organizations',
+      trace: {
+        eventType: 'admin.organization_renamed',
+        targetType: 'Organization',
+        targetId: organization.id,
+        actorId: user.id,
+        actorEmail: user.email,
+      },
     });
     return NextResponse.json({ organization });
   } catch (error) {

@@ -56,7 +56,10 @@ export async function POST(req: NextRequest) {
         }
 
         try {
-          const mailResult = await sendPasswordResetEmail(email, resetToken);
+          const mailResult = await sendPasswordResetEmail(email, resetToken, {
+            targetType: 'User',
+            targetId: user.id,
+          });
           if (!mailResult.ok) console.warn('[forgot-password] reset email was not sent', mailResult);
         } catch (err) {
           // The cooldown remains claimed even when delivery fails, preventing retries

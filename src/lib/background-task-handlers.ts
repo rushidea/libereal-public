@@ -4,6 +4,7 @@ import type { BackgroundTask } from '@prisma/client';
 import { sendAliyunSmsTemplate } from '@/lib/aliyun-sms';
 import { parseTaskPayload } from '@/lib/background-tasks';
 import { sendMail, sendQuoteNotificationEmailNow, type MailMessage } from '@/lib/mail';
+import type { MailTraceContext } from '@/lib/mail-log';
 import { prisma } from '@/lib/prisma';
 import { advanceSearchIndexVersion } from '@/lib/product-search-index-version';
 import { settleExpiredQuotes } from '@/lib/quote-expiry-settle';
@@ -21,6 +22,7 @@ type QuoteNotificationPayload = {
   path: string;
   headline?: string;
   callout?: string;
+  trace?: MailTraceContext;
 };
 type EmailPayload = MailMessage | QuoteNotificationPayload | { kind: 'business_letter'; draftId: string };
 type OrderReminderPayload = { receivableId: string; reminderAt?: string; dueAt?: string };
@@ -34,9 +36,16 @@ async function sendEmail(task: BackgroundTask): Promise<unknown> {
     if (letter.status !== 'accepted') throw new Error(`Business letter ${letter.status}; inspect its persistent record before further action`);
     return { draftId: letter.id, status: letter.status, receipt: letter.result };
   }
+  const payloadTrace = (payload as { trace?: MailTraceContext }).trace;
+  const workerTrace: MailTraceContext = {
+    eventType: 'task.email_send',
+    ...payloadTrace,
+    triggerMode: 'worker_task',
+    taskId: task.id,
+  };
   const result = 'kind' in payload && payload.kind === 'quote'
-    ? await sendQuoteNotificationEmailNow(payload)
-    : await sendMail(payload as MailMessage);
+    ? await sendQuoteNotificationEmailNow({ ...payload, trace: workerTrace })
+    : await sendMail({ ...(payload as MailMessage), trace: workerTrace });
   if (!result.ok) throw new Error(result.error || `Mail provider ${result.provider} failed`);
   return result;
 }
@@ -79,7 +88,19 @@ async function sendOrderReminder(task: BackgroundTask): Promise<unknown> {
   if (!await storeReminderDeliveryScope(prisma,task,[...recipients],smsRecipient)) {
     throw new Error('Credit reminder no longer owns its execution claim');
   }
-  const mailResults = await Promise.all(Array.from(recipients, (to) => sendMail({ to, subject: 'LIBEREAL · 应付款提醒', text: message })));
+  const mailResults = await Promise.all(Array.from(recipients, (to) => sendMail({
+    to,
+    subject: 'LIBEREAL · 应付款提醒',
+    text: message,
+    trace: {
+      eventType: 'finance.credit_overdue_reminder',
+      triggerMode: 'worker_task',
+      targetType: 'AccountReceivable',
+      targetId: receivable.id,
+      taskId: task.id,
+      metadata: { orderId: receivable.order.id, overdueDays, amount },
+    },
+  })));
   const failedMail = mailResults.find((result) => !result.ok);
   if (failedMail && !failedMail.ok) throw new Error(failedMail.error || 'Credit reminder email failed');
 

@@ -114,7 +114,7 @@ describe('POST /api/auth/forgot-password', () => {
     };
     expect(user.resetToken).toHaveLength(64);
     expect(user.resetTokenExpiry).toBeTruthy();
-    expect(sendPasswordResetEmailMock).toHaveBeenCalledWith('user@test.com', user.resetToken);
+    expect(sendPasswordResetEmailMock).toHaveBeenCalledWith('user@test.com', user.resetToken, { targetType: 'User', targetId: 'u1' });
     expect(verifySmsCodeMock).not.toHaveBeenCalled();
   });
 
@@ -313,7 +313,7 @@ describe('POST /api/auth/forgot-password', () => {
     };
     expect(second).toEqual(first);
     expect(sendPasswordResetEmailMock).toHaveBeenCalledTimes(2);
-    expect(sendPasswordResetEmailMock.mock.calls[1]).toEqual(['user@test.com', first.resetToken]);
+    expect(sendPasswordResetEmailMock.mock.calls[1]).toEqual(['user@test.com', first.resetToken, { targetType: 'User', targetId: 'u1' }]);
   });
 
   it('enforces the daily address quota across source IPs and charges failed mail sends', async () => {
@@ -364,7 +364,7 @@ describe('POST /api/auth/forgot-password', () => {
 
     await expireEmailCooldown('user@test.com');
     await forgotPasswordPOST(emailRequest('user@test.com'));
-    expect(sendPasswordResetEmailMock).toHaveBeenLastCalledWith('user@test.com', initial.resetToken);
+    expect(sendPasswordResetEmailMock).toHaveBeenLastCalledWith('user@test.com', initial.resetToken, { targetType: 'User', targetId: 'u1' });
 
     const reset = await resetPasswordPOST(new NextRequest('http://localhost:3000/api/auth/reset-password', {
       method: 'POST',

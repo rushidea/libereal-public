@@ -1176,6 +1176,9 @@ export function getTestDb(): Database.Database {
   if (!_db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='SupportConversation'").get()) {
     _db.exec(readFileSync(resolve('prisma/migrations/20261219000000_add_storefront_support_chat/migration.sql'), 'utf8'));
   }
+  if (!_db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='EmailDeliveryLog'").get()) {
+    _db.exec(readFileSync(resolve('prisma/migrations/20261231200000_add_email_delivery_log/migration.sql'), 'utf8'));
+  }
   return _db;
 }
 
@@ -1292,6 +1295,7 @@ export function clearAllTables(db: Database.Database) {
   db.exec(`
     DELETE FROM SupportMessage;
     DELETE FROM SupportConversation;
+    DELETE FROM EmailDeliveryLog;
     DELETE FROM KycCaptureSession;
     DELETE FROM KycSubmission;
     DELETE FROM FinanceEvent;

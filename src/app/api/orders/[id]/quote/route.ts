@@ -102,6 +102,13 @@ export async function POST(
       const message = shouldConfirm ? '订单已确认，请查看订单详情。' : '报价已发送，请在订单详情中完成支付宝付款。';
       await enqueueBackgroundTask('email.send', {
         kind: 'quote', to: current.email, subject: `LIBEREAL · ${title}`, message, path: '/account/orders',
+        trace: {
+          eventType: shouldConfirm ? 'order.accepted' : 'order.quote_sent',
+          targetType: 'Order',
+          targetId: id,
+          actorId: user.id,
+          actorEmail: user.email,
+        },
       }, {
         priority: 5,
         dedupeKey: shouldConfirm ? `order-acceptance-email:${id}` : `order-quote-email:${id}`,

@@ -1132,6 +1132,13 @@ export async function leaveOrganization(userId: string, organizationId: string) 
       subject: 'LIBEREAL · 成员退出申请待审核',
       message: '组织成员提交了退出申请，请进入组织管理完成审核。',
       path: `/account/organizations?organizationId=${encodeURIComponent(transaction.pendingExitOwner.organizationId)}&approvalId=${encodeURIComponent(transaction.pendingExitOwner.approvalId)}`,
+      trace: {
+        eventType: 'organization.member_exit_requested',
+        targetType: 'OrganizationApprovalRequest',
+        targetId: transaction.pendingExitOwner.approvalId,
+        actorId: userId,
+        metadata: { organizationId: transaction.pendingExitOwner.organizationId },
+      },
     });
   }
   return transaction.result;
