@@ -16,72 +16,16 @@ export type SiteUpdate = {
 // plus 2026-12-14 staging preview branches (feat/home-hero-and-brand-promo-alignment, codex/dynamic-product-filters-20261212).
 export const siteUpdates: SiteUpdate[] = [
   {
-    id: 'kyc-pdp-reference-and-support-upgrade',
+    id: 'december-platform-and-research-tools-upgrade',
     date: '2026-12-31',
-    title: '科研证件认证、商品参考图规范与站内客服升级',
+    title: '科研工具、学术资源与采购体验全面升级',
     description:
-      '上线科研证件现场实拍认证与会员危化品合规查阅，统一商品详情页产品参考图与实验验证图说明，站内客服支持关联商品与订单摘要。',
-    links: [
-      { label: '前往个人中心', href: '/account' },
-      { label: '联系在线客服', href: '/support' },
-    ],
-  },
-  {
-    id: 'research-tools-calculators-and-spectra-upgrade',
-    date: '2026-12-29',
-    title: '科研计算工具扩容与荧光光谱查看器升级',
-    description:
-      '新增 14 款移动端实验计算器并支持自定义排序，优化 CD 分子范围筛选与荧光光谱多染料比对体验，独立整理公共生信分析工具导航。',
+      '扩充标准实验方法、缓冲液与 20 大科研场景，新增 14 款实验计算器与长三角期刊速递，升级商品检索、双模详情页、购物车核价、开票管理、科研认证及站内客服。',
     links: [
       { label: '使用科研计算工具', href: '/research-tools/calculators' },
-      { label: '打开荧光光谱查看器', href: '/research-tools/spectra' },
-      { label: '查询 CD 分子', href: '/research-tools/cd-markers' },
-    ],
-  },
-  {
-    id: 'cart-invoice-and-inquiry-upgrade',
-    date: '2026-12-28',
-    title: '购物车即时核价、开票抬头管理与批量询价升级',
-    description:
-      '升级购物车即时算价与缺货提示，新增常用开票抬头保存、下单明细确认与物流轨迹查询，优化询价单与批量粘贴货号去重体验。',
-    links: [
-      { label: '打开购物车', href: '/cart' },
-      { label: '提交在线询价', href: '/inquiry' },
-    ],
-  },
-  {
-    id: 'academic-support-journals-and-trends-upgrade',
-    date: '2026-12-27',
-    title: '学术支持整合、期刊论文速递上线与研究热点扩容',
-    description:
-      '整合学术支持总览并上线 20 本长三角高校生物医药英文期刊速递与论文摘要，研究热点扩充至 48 篇中文学术综述并配专属插画。',
-    links: [
       { label: '浏览学术支持中心', href: '/academic-support' },
-      { label: '查看期刊论文速递', href: '/academic-support/journals' },
-      { label: '阅读研究热点综述', href: '/research/trends' },
-    ],
-  },
-  {
-    id: 'search-dual-pdp-and-compare-upgrade',
-    date: '2026-12-24',
-    title: '商品检索、双模详情页与品牌对比选型升级',
-    description:
-      '升级自然语言分词、拼写纠错与上下标兼容检索，重构抗体与耗材双模详情页、停产替换提示、产品对比及品牌页，并新增微生物学分类。',
-    links: [
-      { label: '检索产品目录', href: '/products/catalog' },
-      { label: '对比产品参数', href: '/compare' },
-      { label: '查看品牌中心', href: '/brands' },
-    ],
-  },
-  {
-    id: 'protocols-buffers-and-scenes-upgrade',
-    date: '2026-12-20',
-    title: '标准实验方法、缓冲液库与 20 大科研场景升级',
-    description:
-      '标准实验方法扩充至 130 项方案与 72 项缓冲液配方并支持洁净打印，20 大科研应用场景新增关联试剂选型、换货号与一键加购。',
-    links: [
       { label: '查阅标准实验方法', href: '/protocols' },
-      { label: '浏览科研应用场景', href: '/scenes' },
+      { label: '检索产品目录', href: '/products/catalog' },
     ],
   },
   {
