@@ -2,14 +2,15 @@ import { NextRequest, NextResponse } from 'next/server';
 import {
   RESEND_WEBHOOK_MAX_BODY_BYTES,
   applyResendWebhookEvent,
+  parseResendWebhookSecrets,
   verifyResendWebhookSignature,
 } from '@/lib/resend-webhook';
 
 export const dynamic = 'force-dynamic';
 
 export async function POST(request: NextRequest) {
-  const secret = process.env.RESEND_WEBHOOK_SECRET?.trim();
-  if (!secret) {
+  const secrets = parseResendWebhookSecrets(process.env.RESEND_WEBHOOK_SECRET);
+  if (secrets.length === 0) {
     return NextResponse.json({ error: 'Resend webhook secret is not configured' }, { status: 503 });
   }
 
@@ -33,7 +34,7 @@ export async function POST(request: NextRequest) {
     svixId,
     svixTimestamp,
     svixSignature,
-    secret,
+    secret: secrets,
   });
   if (!verified.ok) {
     return NextResponse.json({ error: 'Invalid webhook signature', reason: verified.reason }, { status: 401 });

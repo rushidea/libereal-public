@@ -3,7 +3,7 @@ import type { Prisma } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
 import { requireAdmin } from '@/lib/session';
 import { getMailEventLabel, MAIL_EVENT_LABELS, MAIL_EVENT_TYPES } from '@/lib/mail-log';
-import { MAIL_WEBHOOK_STATUSES } from '@/lib/resend-webhook';
+import { MAIL_WEBHOOK_STATUSES, parseResendWebhookSecrets } from '@/lib/resend-webhook';
 
 export const dynamic = 'force-dynamic';
 
@@ -180,7 +180,7 @@ export async function GET(req: NextRequest) {
     pageCount: Math.max(1, Math.ceil(total / limit)),
     counts,
     webhookCounts,
-    webhookConfigured: Boolean(process.env.RESEND_WEBHOOK_SECRET?.trim()),
+    webhookConfigured: parseResendWebhookSecrets(process.env.RESEND_WEBHOOK_SECRET).length > 0,
     eventTypes: MAIL_EVENT_TYPES.map((value) => ({ value, label: MAIL_EVENT_LABELS[value] })),
   });
 }

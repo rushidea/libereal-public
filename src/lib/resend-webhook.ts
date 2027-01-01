@@ -72,16 +72,33 @@ export function shouldApplyWebhookStatus(
   return nextRank >= currentRank;
 }
 
+export function parseResendWebhookSecrets(raw: string | string[] | null | undefined): string[] {
+  if (!raw) return [];
+  const items = Array.isArray(raw) ? raw : [raw];
+  const seen = new Set<string>();
+  const secrets: string[] = [];
+  for (const item of items) {
+    if (typeof item !== 'string') continue;
+    for (const part of item.split(',')) {
+      const trimmed = part.trim();
+      if (!trimmed || seen.has(trimmed)) continue;
+      seen.add(trimmed);
+      secrets.push(trimmed);
+    }
+  }
+  return secrets;
+}
+
 export function verifyResendWebhookSignature(input: {
   rawBody: string;
   svixId: string | null | undefined;
   svixTimestamp: string | null | undefined;
   svixSignature: string | null | undefined;
-  secret: string;
+  secret: string | string[];
   nowMs?: number;
 }): { ok: true } | { ok: false; reason: string } {
-  const secret = input.secret.trim();
-  if (!secret) return { ok: false, reason: 'missing_secret' };
+  const secrets = parseResendWebhookSecrets(input.secret);
+  if (secrets.length === 0) return { ok: false, reason: 'missing_secret' };
 
   const svixId = input.svixId?.trim() ?? '';
   const svixTimestamp = input.svixTimestamp?.trim() ?? '';
@@ -99,33 +116,41 @@ export function verifyResendWebhookSignature(input: {
     return { ok: false, reason: 'timestamp_out_of_window' };
   }
 
-  const keyBase64 = secret.startsWith('whsec_') ? secret.slice('whsec_'.length) : secret;
-  let key: Buffer;
-  try {
-    key = Buffer.from(keyBase64, 'base64');
-  } catch {
-    return { ok: false, reason: 'invalid_secret' };
-  }
-  if (key.length === 0) return { ok: false, reason: 'invalid_secret' };
-
   const signedContent = `${svixId}.${svixTimestamp}.${input.rawBody}`;
-  const expectedBase64 = createHmac('sha256', key).update(signedContent).digest('base64');
-  const expectedBuf = Buffer.from(expectedBase64, 'utf8');
-
-  const candidates = svixSignature.split(/\s+/).filter(Boolean);
-  for (const candidate of candidates) {
+  const candidateBuffers: Buffer[] = [];
+  for (const candidate of svixSignature.split(/\s+/)) {
+    if (!candidate) continue;
     const commaIdx = candidate.indexOf(',');
     if (commaIdx <= 0) continue;
     const version = candidate.slice(0, commaIdx);
     const sig = candidate.slice(commaIdx + 1);
     if (version !== 'v1' || !sig) continue;
-    const sigBuf = Buffer.from(sig, 'utf8');
-    if (sigBuf.length === expectedBuf.length && timingSafeEqual(sigBuf, expectedBuf)) {
-      return { ok: true };
+    candidateBuffers.push(Buffer.from(sig, 'utf8'));
+  }
+
+  let hasValidKey = false;
+  for (const secret of secrets) {
+    const keyBase64 = secret.startsWith('whsec_') ? secret.slice('whsec_'.length) : secret;
+    let key: Buffer;
+    try {
+      key = Buffer.from(keyBase64, 'base64');
+    } catch {
+      continue;
+    }
+    if (key.length === 0) continue;
+    hasValidKey = true;
+
+    const expectedBase64 = createHmac('sha256', key).update(signedContent).digest('base64');
+    const expectedBuf = Buffer.from(expectedBase64, 'utf8');
+
+    for (const sigBuf of candidateBuffers) {
+      if (sigBuf.length === expectedBuf.length && timingSafeEqual(sigBuf, expectedBuf)) {
+        return { ok: true };
+      }
     }
   }
 
-  return { ok: false, reason: 'signature_mismatch' };
+  return { ok: false, reason: hasValidKey ? 'signature_mismatch' : 'invalid_secret' };
 }
 
 function asRecord(value: unknown): Record<string, unknown> | null {

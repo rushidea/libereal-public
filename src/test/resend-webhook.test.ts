@@ -8,6 +8,10 @@ import { clearAllTables, closeTestDb, getTestDb } from './db-helpers';
 
 const RAW_KEY = Buffer.from('test-resend-webhook-secret-key-32b').toString('base64');
 const SECRET = `whsec_${RAW_KEY}`;
+const SECOND_KEY = Buffer.from('test-resend-second-account-key-32b').toString('base64');
+const SECOND_SECRET = `whsec_${SECOND_KEY}`;
+const OTHER_ENV_KEY = Buffer.from('test-other-env-webhook-key-32bytes').toString('base64');
+const OTHER_ENV_SECRET = `whsec_${OTHER_ENV_KEY}`;
 
 function signPayload(rawBody: string, svixId: string, svixTimestamp: string, secret = SECRET): string {
   const key = Buffer.from(secret.replace(/^whsec_/, ''), 'base64');
@@ -148,5 +152,63 @@ describe('POST /api/webhooks/resend', () => {
     }, { svixId: 'svix_unknown' }));
     expect(res.status).toBe(200);
     expect(await res.json()).toMatchObject({ ok: true, matched: false, updated: 0 });
+  });
+
+  it('supports comma-separated multi-account secrets while rejecting other environments and blank separators', async () => {
+    vi.stubEnv('RESEND_WEBHOOK_SECRET', ' , ');
+    const blankRes = await POST(makeWebhookRequest({ type: 'email.delivered', data: { email_id: 're_multi_1' } }));
+    expect(blankRes.status).toBe(503);
+
+    vi.stubEnv('RESEND_WEBHOOK_SECRET', `${SECRET}, ${SECOND_SECRET}`);
+    const log1 = await prisma.emailDeliveryLog.create({
+      data: {
+        eventType: 'admin.order_created',
+        provider: 'resend',
+        status: 'accepted',
+        recipients: JSON.stringify(['ops@example.com']),
+        recipientSearch: 'ops@example.com',
+        subject: 'Notify account email',
+        providerMessageId: 're_multi_1',
+      },
+    });
+    const log2 = await prisma.emailDeliveryLog.create({
+      data: {
+        eventType: 'business_letter.dispatched',
+        channel: 'business_letter',
+        provider: 'resend',
+        status: 'accepted',
+        recipients: JSON.stringify(['supplier@example.com']),
+        recipientSearch: 'supplier@example.com',
+        subject: 'Business account email',
+        providerMessageId: 're_multi_2',
+      },
+    });
+
+    const ts = String(Math.floor(Date.now() / 1000));
+    const payload1 = { type: 'email.delivered', data: { email_id: 're_multi_1' } };
+    const res1 = await POST(makeWebhookRequest(payload1, {
+      svixId: 'svix_multi_1',
+      svixTimestamp: ts,
+      svixSignature: signPayload(JSON.stringify(payload1), 'svix_multi_1', ts, SECRET),
+    }));
+    expect(res1.status).toBe(200);
+    expect((await prisma.emailDeliveryLog.findUniqueOrThrow({ where: { id: log1.id } })).webhookStatus).toBe('delivered');
+
+    const payload2 = { type: 'email.delivered', data: { email_id: 're_multi_2' } };
+    const res2 = await POST(makeWebhookRequest(payload2, {
+      svixId: 'svix_multi_2',
+      svixTimestamp: ts,
+      svixSignature: signPayload(JSON.stringify(payload2), 'svix_multi_2', ts, SECOND_SECRET),
+    }));
+    expect(res2.status).toBe(200);
+    expect((await prisma.emailDeliveryLog.findUniqueOrThrow({ where: { id: log2.id } })).webhookStatus).toBe('delivered');
+
+    const payloadWrong = { type: 'email.delivered', data: { email_id: 're_multi_1' } };
+    const resWrong = await POST(makeWebhookRequest(payloadWrong, {
+      svixId: 'svix_multi_wrong',
+      svixTimestamp: ts,
+      svixSignature: signPayload(JSON.stringify(payloadWrong), 'svix_multi_wrong', ts, OTHER_ENV_SECRET),
+    }));
+    expect(resWrong.status).toBe(401);
   });
 });
