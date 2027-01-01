@@ -97,6 +97,14 @@ export type LetterListView =
 
 export type LetterListRange = 'all' | '7d' | '30d' | '90d';
 
+export type LetterDeliveryReceipt = {
+  providerMessageId: string | null;
+  status: string | null;
+  webhookStatus: string | null;
+  webhookUpdatedAt: string | null;
+  webhookDetail: string | null;
+};
+
 export type LetterSummary = {
   id: string;
   templateId: string;
@@ -119,6 +127,9 @@ export type LetterSummary = {
   linkedCatalogNumber: string | null;
   providerMessageId: string | null;
   resultError: string | null;
+  webhookStatus: string | null;
+  webhookUpdatedAt: string | null;
+  webhookDetail: string | null;
   isSuperseded: boolean;
 };
 
@@ -256,7 +267,8 @@ export async function listLetterSummaries(filters: LetterListFilters = {}, db: D
   if (query) {
     const pattern = `%${query.replace(/[\\%_]/g, '\\$&')}%`;
     conditions.push(Prisma.sql`(
-      d.businessReference LIKE ${pattern} ESCAPE '\\'
+      d.id = ${query}
+      OR d.businessReference LIKE ${pattern} ESCAPE '\\'
       OR COALESCE(json_extract(${dSnap}, '$.message.to[0]'), '') LIKE ${pattern} ESCAPE '\\'
       OR COALESCE(json_extract(${dSnap}, '$.message.subject'), '') LIKE ${pattern} ESCAPE '\\'
       OR COALESCE(json_extract(${dSnap}, '$.contact.companyName'), '') LIKE ${pattern} ESCAPE '\\'
@@ -334,12 +346,67 @@ export async function listLetterSummaries(filters: LetterListFilters = {}, db: D
   const total = Number(totalRows[0]?.total ?? 0);
   const buckets = bucketRows[0];
 
+  const providerMessageIds = Array.from(new Set(
+    rows
+      .map((row) => (typeof row.providerMessageId === 'string' && row.providerMessageId.trim() ? row.providerMessageId.trim() : null))
+      .filter((value): value is string => value !== null),
+  ));
+  const sentDraftIds = Array.from(new Set(
+    rows
+      .filter((row) => Boolean(row.providerMessageId) || ['accepted', 'sending', 'unknown'].includes(row.status))
+      .map((row) => row.id),
+  ));
+
+  type ReceiptEntry = {
+    webhookStatus: string | null;
+    webhookUpdatedAt: Date | null;
+    webhookDetail: string | null;
+  };
+  const byMessageId = new Map<string, ReceiptEntry>();
+  const byDraftId = new Map<string, ReceiptEntry>();
+
+  if (providerMessageIds.length > 0 || sentDraftIds.length > 0) {
+    const orClauses: Prisma.EmailDeliveryLogWhereInput[] = [];
+    if (providerMessageIds.length > 0) {
+      orClauses.push({ providerMessageId: { in: providerMessageIds } });
+    }
+    if (sentDraftIds.length > 0) {
+      orClauses.push({ targetType: 'BusinessLetterDraft', targetId: { in: sentDraftIds } });
+    }
+    const logRows = await db.emailDeliveryLog.findMany({
+      where: { OR: orClauses },
+      orderBy: [{ webhookUpdatedAt: 'desc' }, { createdAt: 'desc' }],
+      select: {
+        providerMessageId: true,
+        targetId: true,
+        webhookStatus: true,
+        webhookUpdatedAt: true,
+        webhookDetail: true,
+      },
+    });
+    for (const log of logRows) {
+      if (log.providerMessageId && !byMessageId.has(log.providerMessageId)) {
+        byMessageId.set(log.providerMessageId, log);
+      }
+      if (log.targetId && !byDraftId.has(log.targetId)) {
+        byDraftId.set(log.targetId, log);
+      }
+    }
+  }
+
   return {
-    letters: rows.map((row) => ({
-      ...row,
-      templateRevision: Number(row.templateRevision),
-      isSuperseded: Boolean(row.isSuperseded),
-    })),
+    letters: rows.map((row) => {
+      const receipt = (row.providerMessageId ? byMessageId.get(row.providerMessageId) : undefined)
+        ?? byDraftId.get(row.id);
+      return {
+        ...row,
+        templateRevision: Number(row.templateRevision),
+        webhookStatus: receipt?.webhookStatus ?? null,
+        webhookUpdatedAt: receipt?.webhookUpdatedAt ? receipt.webhookUpdatedAt.toISOString() : null,
+        webhookDetail: receipt?.webhookDetail ?? null,
+        isSuperseded: Boolean(row.isSuperseded),
+      };
+    }),
     total,
     page,
     pageSize,
@@ -353,6 +420,54 @@ export async function listLetterSummaries(filters: LetterListFilters = {}, db: D
       superseded: Number(buckets?.supersededCount ?? 0),
       cancelled: Number(buckets?.cancelledCount ?? 0),
     },
+  };
+}
+
+export async function getLetterDeliveryReceipt(
+  draft: LetterDraft,
+  db: Db = prisma,
+): Promise<LetterDeliveryReceipt | null> {
+  let providerMessageId: string | null = null;
+  if (draft.result) {
+    try {
+      const parsed = JSON.parse(draft.result) as { providerMessageId?: unknown };
+      if (typeof parsed.providerMessageId === 'string' && parsed.providerMessageId.trim()) {
+        providerMessageId = parsed.providerMessageId.trim();
+      }
+    } catch {
+      providerMessageId = null;
+    }
+  }
+
+  if (!providerMessageId && !['accepted', 'sending', 'unknown'].includes(draft.status)) {
+    return null;
+  }
+
+  const orClauses: Prisma.EmailDeliveryLogWhereInput[] = [];
+  if (providerMessageId) {
+    orClauses.push({ providerMessageId });
+  }
+  orClauses.push({ targetType: 'BusinessLetterDraft', targetId: draft.id });
+
+  const log = await db.emailDeliveryLog.findFirst({
+    where: { OR: orClauses },
+    orderBy: [{ webhookUpdatedAt: 'desc' }, { createdAt: 'desc' }],
+    select: {
+      providerMessageId: true,
+      status: true,
+      webhookStatus: true,
+      webhookUpdatedAt: true,
+      webhookDetail: true,
+    },
+  });
+
+  if (!log) return null;
+  return {
+    providerMessageId: log.providerMessageId ?? providerMessageId,
+    status: log.status ?? null,
+    webhookStatus: log.webhookStatus ?? null,
+    webhookUpdatedAt: log.webhookUpdatedAt ? log.webhookUpdatedAt.toISOString() : null,
+    webhookDetail: log.webhookDetail ?? null,
   };
 }
 

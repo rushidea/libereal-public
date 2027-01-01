@@ -264,4 +264,66 @@ describe('high-volume business letter scale management', () => {
     }));
     expect(cancelAccepted.status).toBe(409);
   });
+
+  it('enriches sent business letter summaries and details with Resend webhook delivery receipts and matches exact draft id search', async () => {
+    insertLetter({
+      id: 'ltr-receipt-1',
+      businessReference: 'INQ-REC-1',
+      recipientEmail: 'vendor@example.test',
+      status: 'accepted',
+      origin: 'worker',
+      providerMessageId: 're_letter_msg_1',
+      createdAt: '2031-04-02T03:00:00.000Z',
+    });
+
+    await prisma.emailDeliveryLog.create({
+      data: {
+        id: 'log-letter-1',
+        eventType: 'business_letter.dispatched',
+        channel: 'business_letter',
+        triggerMode: 'sync',
+        provider: 'resend',
+        status: 'accepted',
+        deliveryState: 'accepted',
+        fromAddress: 'order@example.test',
+        recipients: JSON.stringify(['vendor@example.test']),
+        recipientSearch: 'vendor@example.test',
+        subject: '询价函：INQ-REC-1',
+        bodyPreview: 'Body preview',
+        targetType: 'BusinessLetterDraft',
+        targetId: 'ltr-receipt-1',
+        providerMessageId: 're_letter_msg_1',
+        webhookStatus: 'delivered',
+        webhookUpdatedAt: new Date('2031-04-02T03:05:00.000Z'),
+        webhookEventId: 'svix-evt-1',
+        webhookDetail: 'Delivered to MX',
+      },
+    });
+
+    const listRes = await lettersGet(new NextRequest('http://localhost/api/admin/business-letters?q=ltr-receipt-1'));
+    expect(listRes.status).toBe(200);
+    const listBody = await listRes.json();
+    expect(listBody.total).toBe(1);
+    expect(listBody.letters[0]).toMatchObject({
+      id: 'ltr-receipt-1',
+      providerMessageId: 're_letter_msg_1',
+      webhookStatus: 'delivered',
+      webhookUpdatedAt: '2031-04-02T03:05:00.000Z',
+      webhookDetail: 'Delivered to MX',
+    });
+
+    const detailRes = await letterByIdGet(
+      new NextRequest('http://localhost/api/admin/business-letters/ltr-receipt-1'),
+      { params: Promise.resolve({ id: 'ltr-receipt-1' }) },
+    );
+    expect(detailRes.status).toBe(200);
+    const detailBody = await detailRes.json();
+    expect(detailBody.deliveryReceipt).toMatchObject({
+      providerMessageId: 're_letter_msg_1',
+      status: 'accepted',
+      webhookStatus: 'delivered',
+      webhookUpdatedAt: '2031-04-02T03:05:00.000Z',
+      webhookDetail: 'Delivered to MX',
+    });
+  });
 });
