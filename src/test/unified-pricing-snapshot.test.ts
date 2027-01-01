@@ -21,7 +21,7 @@ const rule = JSON.stringify({ schemaVersion: 1, template: 'direct-price', groups
 type TestPromotion = { id: string; name: string; type: string; value: number; status: string; startsAt: Date; endsAt: Date; ruleVersion: number; priority: number; exclusive: boolean; ruleDefinition: string | null; products: Array<{ id: string; productId: string; variantId: string | null; groupKey: string }> };
 type TestProduct = { id: string; catalogNumber: string; name: string; price: number; originalPrice: number | null; promotionalPrice: number | null; minimumSalePrice: number | null; pricingMode: string; brand: string; subBrand: string | null; category: string | null; subcategory: string | null; deletedAt: Date | null; hazardous: boolean; inStock: boolean; stockQuantity: number; leadTime: string | null; promotionLinks: Array<{ id: string; promotionId: string; productId: string; variantId: string | null; groupKey: string }>; variants: Array<{ id: string; productId: string; catalogNumber: string; spec: string; price: number; originalPrice: number | null; promotionalPrice: number | null; minimumSalePrice: number | null; inventoryAccounts: Array<{ availableQuantity: number }> }> };
 function client() {
-  const promotion: TestPromotion = { id: 'sale', name: 'Half price', type: 'discount_rate', value: 0.5, status: 'active', startsAt: new Date('2026-01-01T00:00:00Z'), endsAt: new Date('2027-01-01T00:00:00Z'), ruleVersion: 3, priority: 1, exclusive: true, ruleDefinition: rule, products: [{ id: 'binding-sale', productId: 'p1', variantId: null, groupKey: 'benefit' }] };
+  const promotion: TestPromotion = { id: 'sale', name: 'Half price', type: 'discount_rate', value: 0.5, status: 'active', startsAt: new Date('2026-01-01T00:00:00Z'), endsAt: new Date('2099-01-01T00:00:00Z'), ruleVersion: 3, priority: 1, exclusive: true, ruleDefinition: rule, products: [{ id: 'binding-sale', productId: 'p1', variantId: null, groupKey: 'benefit' }] };
   const product: TestProduct = { id: 'p1', catalogNumber: 'P-1', name: 'Product One', price: 10, originalPrice: 20, promotionalPrice: null, minimumSalePrice: null, pricingMode: 'fixed', brand: 'Acme', subBrand: null, category: 'reagents', subcategory: 'buffers', deletedAt: null, hazardous: false, inStock: true, stockQuantity: 9, leadTime: 'in stock', promotionLinks: [{ id: 'link-sale', promotionId: 'sale', productId: 'p1', variantId: null, groupKey: 'benefit' }], variants: [
     { id: 'v1', productId: 'p1', catalogNumber: 'V-1', spec: '10 ml', price: 7, originalPrice: null, promotionalPrice: null, minimumSalePrice: null, inventoryAccounts: [{ availableQuantity: 4 }] },
     { id: 'v2', productId: 'p1', catalogNumber: 'V-2', spec: '20 ml', price: 9, originalPrice: null, promotionalPrice: null, minimumSalePrice: null, inventoryAccounts: [{ availableQuantity: 2 }] },
@@ -107,7 +107,7 @@ function seedSyntheticProduct(dbPath: string, product: { id: string; catalogNumb
 function seedSyntheticPromotion(dbPath: string, promotion: { id: string; type: string; value: number; ruleDefinition: string | null; bindings: Array<{ productId: string; variantId: string | null; groupKey: string }> }) {
   const db = new Database(dbPath);
   db.prepare(`INSERT INTO Promotion (id,name,type,value,ruleDefinition,ruleVersion,status,startsAt,endsAt,priority,exclusive)
-    VALUES (?, ?, ?, ?, ?, 1, 'active', '2026-01-01T00:00:00.000Z', '2027-01-01T00:00:00.000Z', 1, 1)`)
+    VALUES (?, ?, ?, ?, ?, 1, 'active', '2026-01-01T00:00:00.000Z', '2099-01-01T00:00:00.000Z', 1, 1)`)
     .run(promotion.id, `Promotion ${promotion.id}`, promotion.type, promotion.value, promotion.ruleDefinition);
   const insertBinding = db.prepare('INSERT INTO PromotionProduct (id,promotionId,productId,variantId,groupKey) VALUES (?,?,?,?,?)');
   promotion.bindings.forEach((binding, index) => insertBinding.run(`${promotion.id}-binding-${index}`, promotion.id, binding.productId, binding.variantId, binding.groupKey));
@@ -186,7 +186,7 @@ describe('real Prisma static and database promotion integration', () => {
     try {
       seedSyntheticProduct(synthetic.databasePath, { id: 'p', catalogNumber: 'SYN-PAID', price: 30, originalPrice: 30, minimumSalePrice });
       seedPromotionWindows(synthetic.databasePath, [{
-        id: 'paid', status: 'active', startsAt: now.getTime(), endsAt: '2027-01-01T00:00:00.000Z',
+        id: 'paid', status: 'active', startsAt: now.getTime(), endsAt: '2099-01-01T00:00:00.000Z',
         ruleDefinition: JSON.stringify({ schemaVersion: 1, template: 'same-sku-gift', repeat: true, maxApplications: 1,
           partialBenefit: false, freeQuantity: 1, groups: [{ key: 'benefit', role: 'qualifier-and-benefit', quantity: 3, unit: 'each' }],
           benefit: { kind: 'fixed-price', unitPriceCents: 100 } }),
@@ -1025,7 +1025,7 @@ describe('createUnifiedPricingSnapshot', () => {
     const products = await db.product.findMany({});
     products[0].promotionLinks.push({ id: 'link-legacy', promotionId: 'legacy', productId: 'p1', variantId: null, groupKey: 'main' });
     products[0].promotionLinks.push({ id: 'link-legacy2', promotionId: 'legacy2', productId: 'p1', variantId: null, groupKey: 'main' });
-    const legacy = (id: string, value: number) => ({ id, name: `Legacy ${value}`, type: 'discount_rate', value, status: 'active', startsAt: new Date('2026-01-01'), endsAt: new Date('2027-01-01'), priority: 0, exclusive: true, ruleVersion: 1, ruleDefinition: null,
+    const legacy = (id: string, value: number) => ({ id, name: `Legacy ${value}`, type: 'discount_rate', value, status: 'active', startsAt: new Date('2026-01-01'), endsAt: new Date('2099-01-01'), priority: 0, exclusive: true, ruleVersion: 1, ruleDefinition: null,
       products: [{ id: `${id}-binding`, productId: 'p1', variantId: null, groupKey: 'main' }] } as TestPromotion);
     const [active] = await db.promotion.findMany({});
     db.product.findMany.mockResolvedValueOnce(products);
