@@ -49,7 +49,7 @@ describe('LiveCameraKycCapture & KycVerificationModal', () => {
 
     const dialog = screen.getByRole('dialog');
     expect(dialog).toHaveTextContent('完成身份认证');
-    expect(dialog).toHaveTextContent('先货后款/授信超限需完成一次身份认证。');
+    expect(dialog).toHaveTextContent('当前授信超限，请先完成一次身份认证。');
     expect(dialog).toHaveTextContent('暂不认证，改用支付宝支付');
     expect(dialog.textContent).not.toMatch(/实拍|科研身份|高权限|防盗水印|¥1,000|24 个月|36 个月/);
 
@@ -65,6 +65,6 @@ describe('LiveCameraKycCapture & KycVerificationModal', () => {
         onSubmitted={vi.fn()}
       />,
     );
-    expect(screen.getByRole('dialog')).toHaveTextContent('您的身份认证已到期，请重新完成一次认证。');
+    expect(screen.getByRole('dialog')).toHaveTextContent('当前授信超限，您的身份认证已到期，请重新完成一次认证。');
   });
 });

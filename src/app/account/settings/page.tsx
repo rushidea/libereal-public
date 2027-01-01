@@ -843,7 +843,7 @@ function AccountSettings() {
                   身份认证
                 </h2>
                 <p className={`mt-1 text-[length:var(--type-meta)] leading-relaxed tabular-nums ${uiSurfaces.mutedText}`}>
-                  先货后款/授信超限时需完成一次身份认证，支持拍摄学生证、教师证、工作证或校园卡，审核完成后 7 日内自动删除原图。
+                  用于科研采购账户与先货后款/授信核验，支持拍摄学生证、教师证、工作证或校园卡，审核完成后 7 日内自动删除原图。
                 </p>
               </div>
               <span className={

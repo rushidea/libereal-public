@@ -6,7 +6,8 @@ export const DEFAULT_KYC_CREDIT_ORDER_THRESHOLD_YUAN = 1000;
 export const DEFAULT_KYC_IMAGE_RETENTION_DAYS = 7;
 export const KYC_PENDING_FALLBACK_RETENTION_DAYS = 30;
 export const KYC_CAPTURE_SESSION_TTL_MINUTES = 15;
-// 内置定期重认证规则（仅后端校验，不在前台页面或面向用户的接口中展示周期数字）
+// 内置规则（仅后端校验，不在前台页面或面向用户的接口中展示数字）
+export const KYC_POST_DELIVERY_ORDER_TRIGGER = 3;
 export const KYC_STUDENT_RENEWAL_MONTHS = 24;
 export const KYC_STAFF_RENEWAL_MONTHS = 36;
 
@@ -123,13 +124,47 @@ export function resolveEffectiveKycStatus(input: {
   return { status: raw, expired: false };
 }
 
+export function isCreditOrderKycDueByCount(priorValidOrderCount: number): boolean {
+  const safePrior = Number.isFinite(priorValidOrderCount) ? Math.max(0, Math.floor(priorValidOrderCount)) : 0;
+  return safePrior + 1 >= KYC_POST_DELIVERY_ORDER_TRIGGER;
+}
+
+export async function countUserValidOrdersForKyc(
+  db: {
+    order: {
+      count: (args: {
+        where: {
+          archivedAt: null;
+          status: { notIn: string[] };
+          customerId?: string;
+          OR?: Array<{ customerId: string } | { customerId: null; email: string }>;
+        };
+      }) => Promise<number>;
+    };
+  },
+  userId: string,
+  userEmail?: string | null,
+): Promise<number> {
+  const normalizedEmail = userEmail?.trim().toLowerCase() || '';
+  return db.order.count({
+    where: {
+      archivedAt: null,
+      status: { notIn: ['cancelled', 'closed'] },
+      ...(normalizedEmail
+        ? { OR: [{ customerId: userId }, { customerId: null, email: normalizedEmail }] }
+        : { customerId: userId }),
+    },
+  });
+}
+
 export function evaluateOrderKycRequirement(input: {
   userKycStatus?: string | null;
   userKycVerifiedAt?: Date | string | null;
   userKycDocType?: string | null;
   userIdentity?: string | null;
   paymentMethod: unknown;
-  orderTotalYuan: number;
+  priorValidOrderCount?: number;
+  orderTotalYuan?: number;
   thresholdYuan?: number;
   now?: Date;
 }): {
@@ -152,18 +187,18 @@ export function evaluateOrderKycRequirement(input: {
   if (!isPostDeliveryPaymentMethod(input.paymentMethod)) {
     return { required: false, thresholdYuan, kycStatus: effective.status, expired: effective.expired };
   }
-  if (!Number.isFinite(input.orderTotalYuan) || input.orderTotalYuan <= thresholdYuan) {
-    return { required: false, thresholdYuan, kycStatus: effective.status, expired: effective.expired };
-  }
   if (effective.status === 'approved') {
     return { required: false, thresholdYuan, kycStatus: effective.status, expired: false };
+  }
+  if (!isCreditOrderKycDueByCount(input.priorValidOrderCount ?? 0)) {
+    return { required: false, thresholdYuan, kycStatus: effective.status, expired: effective.expired };
   }
 
   const message = effective.status === 'pending'
     ? '您的身份认证正在审核中；审核通过后即可正常使用先货后款或授信方式提交订单，您也可以改用支付宝支付。'
     : effective.expired
-      ? '您的身份认证已到期，请重新完成一次认证后再提交本单（或改用支付宝支付）。'
-      : '先货后款/授信超限需完成一次身份认证（或改用支付宝支付）。';
+      ? '当前授信超限，您的身份认证已到期，请重新完成一次身份认证后再提交本单（或改用支付宝支付）。'
+      : '当前授信超限，请先完成一次身份认证（或改用支付宝支付）。';
 
   return {
     required: true,

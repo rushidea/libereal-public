@@ -2,9 +2,10 @@ import { NextResponse } from 'next/server';
 import { auth } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
 import {
-  getKycCreditOrderThresholdYuan,
+  countUserValidOrdersForKyc,
   getKycDocTypeLabel,
   getKycImageRetentionDays,
+  isCreditOrderKycDueByCount,
   KYC_CONSENT_VERSION,
   resolveEffectiveKycStatus,
 } from '@/lib/kyc';
@@ -19,6 +20,7 @@ export async function GET() {
   const user = await prisma.user.findUnique({
     where: { id: userId },
     select: {
+      email: true,
       identity: true,
       kycStatus: true,
       kycDocType: true,
@@ -53,14 +55,18 @@ export async function GET() {
     kycDocType: user.kycDocType,
     userIdentity: user.identity,
   });
+  const priorValidOrderCount = effective.status === 'approved'
+    ? 0
+    : await countUserValidOrdersForKyc(prisma, userId, user.email);
+  const creditOrderRequiresKyc = effective.status !== 'approved' && isCreditOrderKycDueByCount(priorValidOrderCount);
   return NextResponse.json({
     kycStatus: effective.status,
     kycExpired: effective.expired,
+    creditOrderRequiresKyc,
     kycDocType: user.kycDocType ?? null,
     kycDocTypeLabel: user.kycDocType ? getKycDocTypeLabel(user.kycDocType) : null,
     kycVerifiedAt: user.kycVerifiedAt?.toISOString() ?? null,
     kycRejectReason: user.kycRejectReason ?? null,
-    thresholdYuan: getKycCreditOrderThresholdYuan(),
     retentionDays: getKycImageRetentionDays(),
     consentVersion: KYC_CONSENT_VERSION,
     latestSubmission: latest

@@ -139,18 +139,28 @@ function AdminKycReviewPanel({
     ? '已到期'
     : kycStatus === 'approved' ? '已通过' : kycStatus === 'pending' ? '待审核' : kycStatus === 'rejected' ? '已驳回' : '未认证';
 
-  async function submitReview(action: 'approve' | 'reject' | 'purge_image', deleteImageNow = false) {
+  const canApproveAccountTogether = user.role !== 'admin'
+    && (user.approvalStatus || (user.isNewUser ? 'pending' : 'approved')) === 'pending'
+    && user.registrationStage === 'formal';
+
+  async function submitReview(action: 'approve' | 'reject' | 'purge_image', deleteImageNow = false, approveAccount = false) {
     if (working || mfaPending) return;
     setWorking(true);
     setError('');
     setStatusMsg('');
     try {
       const result = await runWithMfa(token =>
-        userMutation<{ ok?: boolean }>(`/api/admin/users/${encodeURIComponent(user.id)}/kyc/review`, 'POST', {
-          action,
-          note: rejectNote.trim() || undefined,
-          deleteImageNow,
-        }, token),
+        userMutation<{ ok?: boolean; accountApproved?: boolean; invitationRewarded?: boolean; rewardPoints?: number }>(
+          `/api/admin/users/${encodeURIComponent(user.id)}/kyc/review`,
+          'POST',
+          {
+            action,
+            note: rejectNote.trim() || undefined,
+            deleteImageNow,
+            approveAccount,
+          },
+          token,
+        ),
       );
       if (result.kind === 'authenticator-required') {
         setError(result.message);
@@ -161,7 +171,16 @@ function AdminKycReviewPanel({
         setError(userErrorMessage(result.response, '操作失败，请重试。'));
         return;
       }
-      setStatusMsg(action === 'approve' ? '已通过身份认证。' : action === 'reject' ? '已驳回，已通知用户重新提交。' : '已立即销毁证件原图。');
+      const rewardSuffix = result.response.data?.invitationRewarded
+        ? ` 双方已各获得 ${(result.response.data.rewardPoints ?? 2000).toLocaleString('zh-CN')} 绿色积分。`
+        : '';
+      setStatusMsg(
+        action === 'approve'
+          ? (result.response.data?.accountApproved ? `已通过身份认证并批准账号。${rewardSuffix}` : `已通过身份认证。${rewardSuffix}`)
+          : action === 'reject'
+            ? '已驳回，已通知用户重新提交。'
+            : '已立即销毁证件原图。',
+      );
       if (action === 'purge_image' || deleteImageNow) {
         setImageOpen(false);
       }
@@ -232,8 +251,13 @@ function AdminKycReviewPanel({
             />
             <div className="flex flex-wrap gap-2">
               {kycStatus !== 'approved' && (
-                <button type="button" className={userPrimaryClass} disabled={working || mfaPending} onClick={() => void submitReview('approve', false)}>
-                  通过认证（7 日后自动删图）
+                <button
+                  type="button"
+                  className={userPrimaryClass}
+                  disabled={working || mfaPending}
+                  onClick={() => void submitReview('approve', false, canApproveAccountTogether)}
+                >
+                  {canApproveAccountTogether ? '通过认证并批准账号' : '通过认证（7 日后自动删图）'}
                 </button>
               )}
               {kycStatus !== 'rejected' && (
@@ -336,8 +360,14 @@ export function ProfileTab({
                   <button
                     type="button"
                     className={userPrimaryClass}
-                    disabled={busy || isIncompleteProfile}
-                    title={isIncompleteProfile ? '该用户尚未完成手机号与机构资料填写，暂不可审核通过' : undefined}
+                    disabled={busy || isIncompleteProfile || user.kycStatus === 'pending'}
+                    title={
+                      isIncompleteProfile
+                        ? '该用户尚未完成手机号与机构资料填写，暂不可审核通过'
+                        : user.kycStatus === 'pending'
+                          ? '请先在下方「身份认证」面板核验照片并通过认证并批准账号'
+                          : undefined
+                    }
                     onClick={() => onStatusAction('approve')}
                   >
                     通过审核

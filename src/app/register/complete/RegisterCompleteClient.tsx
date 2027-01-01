@@ -19,7 +19,7 @@ import { LoadingButton } from '@/components/ui/LoadingButton';
 import OtpCodeInput from '@/components/security/OtpCodeInput';
 import { AccountRecordLoading } from '@/components/account/AccountRecordState';
 import KycVerificationModal from '@/components/kyc/KycVerificationModal';
-import { DEFAULT_KYC_CREDIT_ORDER_THRESHOLD_YUAN, type KycDocType, type KycStatus } from '@/lib/kyc';
+import { type KycDocType, type KycStatus } from '@/lib/kyc';
 import {
   INSTITUTION_TYPE_PRESETS,
   getInstitutionFieldConfig,
@@ -76,6 +76,10 @@ function RegisterCompleteForm({ previewState }: { previewState?: RegisterComplet
   const [kycStatus, setKycStatus] = useState<KycStatus>('none');
   const [kycDocType, setKycDocType] = useState<KycDocType | null>(null);
   const [showKycModal, setShowKycModal] = useState(false);
+  const [invitedInfo, setInvitedInfo] = useState<{
+    inviterDisplayName: string;
+    rewardPoints: number;
+  } | null>(null);
 
   useEffect(() => {
     if (isPreview) return;
@@ -97,6 +101,36 @@ function RegisterCompleteForm({ previewState }: { previewState?: RegisterComplet
               google: Boolean(data.profile.googleLinked),
               wechat: Boolean(data.profile.wechatLinked),
             });
+            if (data.profile.kycStatus) {
+              setKycStatus(data.profile.kycStatus as KycStatus);
+            }
+            if (data.profile.kycDocType) {
+              setKycDocType(data.profile.kycDocType as KycDocType);
+            }
+            const invited = data.profile.invitedRegistration;
+            if (invited) {
+              setInvitedInfo({
+                inviterDisplayName: invited.inviterDisplayName,
+                rewardPoints: typeof invited.rewardPoints === 'number' ? invited.rewardPoints : 2000,
+              });
+              const prefill = invited.prefill ?? {};
+              if (typeof prefill.institutionType === 'string' && prefill.institutionType.trim()) {
+                const t = prefill.institutionType.trim();
+                setSelectedPreset((INSTITUTION_TYPE_PRESETS as readonly string[]).includes(t) ? t : OTHER_TYPE_VALUE);
+              }
+              setForm((prev) => ({
+                ...prev,
+                phone: prev.phone.trim() ? prev.phone : (prefill.phone || ''),
+                institutionType: (typeof prefill.institutionType === 'string' && prefill.institutionType.trim())
+                  ? prefill.institutionType.trim()
+                  : prev.institutionType,
+                institutionName: prev.institutionName.trim() ? prev.institutionName : (prefill.institutionName || ''),
+                institutionUnit: prev.institutionUnit.trim() ? prev.institutionUnit : (prefill.institutionUnit || ''),
+                department: prev.department.trim() ? prev.department : (prefill.department || ''),
+                institutionFacility: prev.institutionFacility.trim() ? prev.institutionFacility : (prefill.institutionFacility || ''),
+                piLab: prev.piLab.trim() ? prev.piLab : (prefill.piLab || ''),
+              }));
+            }
           }
         })
         .catch(() => {});
@@ -124,7 +158,9 @@ function RegisterCompleteForm({ previewState }: { previewState?: RegisterComplet
     }),
     [form],
   );
-  const canSubmit = phoneValid && smsCodeValid && missingInstitutionFields.length === 0;
+  const isInvited = Boolean(invitedInfo);
+  const kycCompleted = kycStatus === 'pending' || kycStatus === 'approved';
+  const canSubmit = phoneValid && smsCodeValid && missingInstitutionFields.length === 0 && (isInvited || kycCompleted);
 
   const hasInteracted = Boolean(
     form.phone
@@ -134,7 +170,8 @@ function RegisterCompleteForm({ previewState }: { previewState?: RegisterComplet
     || form.department
     || form.institutionFacility
     || form.piLab
-    || form.affiliatedLab,
+    || form.affiliatedLab
+    || kycCompleted,
   );
 
   const submitBlockReason = useMemo(() => {
@@ -142,8 +179,9 @@ function RegisterCompleteForm({ previewState }: { previewState?: RegisterComplet
     if (!phoneValid) return '请输入有效的中国大陆手机号';
     if (!smsCodeValid) return '请输入 6 位短信验证码';
     if (missingInstitutionFields.length > 0) return `请填写${missingInstitutionFields[0]}`;
+    if (!isInvited && !kycCompleted) return '请先完成身份认证';
     return '';
-  }, [hasInteracted, missingInstitutionFields, phoneValid, smsCodeValid]);
+  }, [hasInteracted, isInvited, kycCompleted, missingInstitutionFields, phoneValid, smsCodeValid]);
 
   const selectInstitutionPreset = (preset: string) => {
     setSelectedPreset(preset);
@@ -317,6 +355,14 @@ function RegisterCompleteForm({ previewState }: { previewState?: RegisterComplet
         <div className="mb-5 rounded-brand border border-[var(--brand-color-info-border)] bg-[var(--brand-color-info-bg)] px-4 py-3 text-xs leading-relaxed text-[var(--brand-color-text-secondary)]">
           手机号一年内可自助更换一次；机构与实验室信息提交后将锁定，如后续需变更可联系客服协助修改。
         </div>
+        {invitedInfo && (
+          <div className="mb-5 flex items-start gap-2 rounded-brand border border-[var(--brand-color-success-border)] bg-[var(--brand-color-success-bg)] px-4 py-3 text-xs leading-relaxed text-[var(--brand-color-text)]">
+            <CheckCircle2 className="w-4 h-4 flex-shrink-0 mt-0.5 text-[var(--brand-color-success-text)]" />
+            <span className="tabular-nums">
+              您正在通过 {invitedInfo.inviterDisplayName} 的邀请注册，可先激活账户暂不认证；完成身份认证后双方将各获得 {invitedInfo.rewardPoints.toLocaleString('zh-CN')} 绿色积分。
+            </span>
+          </div>
+        )}
 
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>
@@ -505,10 +551,16 @@ function RegisterCompleteForm({ previewState }: { previewState?: RegisterComplet
             <div className="flex flex-wrap items-start justify-between gap-2">
               <div className="min-w-0 flex-1">
                 <p className={`text-[length:var(--type-body)] font-medium ${uiSurfaces.titleText}`}>
-                  身份认证 <span className={`text-xs font-normal ${uiSurfaces.mutedText}`}>（选填）</span>
+                  {isInvited ? (
+                    <>身份认证 <span className={`text-xs font-normal ${uiSurfaces.mutedText}`}>（选填）</span></>
+                  ) : (
+                    <>身份认证 <span aria-hidden="true" className="text-[var(--brand-color-error-text)]">*</span></>
+                  )}
                 </p>
                 <p className={`mt-1 text-xs leading-relaxed tabular-nums ${uiSurfaces.mutedText}`}>
-                  普通注册无需提供证件；如需使用大额先货后款或授信下单，可现在拍摄工作证或学生证提前审核，审完 7 日内自动删除原图。
+                  {isInvited
+                    ? `受邀注册可跳过本步；完成身份认证后，您和邀请人将各获得 ${(invitedInfo?.rewardPoints ?? 2000).toLocaleString('zh-CN')} 绿色积分，审完 7 日内自动删除原图。`
+                    : '正式科研采购账户须完成一次身份认证；请使用相机拍摄工作证、学生证、教师证或校园卡正面照片，审核完成后 7 日内自动删除原图。'}
                 </p>
               </div>
               {kycStatus === 'pending' && (
@@ -521,9 +573,15 @@ function RegisterCompleteForm({ previewState }: { previewState?: RegisterComplet
             <button
               type="button"
               onClick={() => setShowKycModal(true)}
-              className={`${uiSurfaces.buttonSecondary} mt-3 min-h-[44px] w-full sm:w-auto px-4 text-xs`}
+              className={`${!isInvited && !kycCompleted ? uiSurfaces.buttonPrimary : uiSurfaces.buttonSecondary} mt-3 min-h-[44px] w-full sm:w-auto px-4 text-xs`}
             >
-              {kycStatus === 'pending' ? '查看 / 重新提交' : '提前认证（选填）'}
+              {kycStatus === 'pending'
+                ? '查看 / 重新提交'
+                : kycStatus === 'approved'
+                  ? '查看认证状态'
+                  : isInvited
+                    ? '提前认证（选填）'
+                    : '立即完成身份认证'}
             </button>
           </div>
 
@@ -544,7 +602,7 @@ function RegisterCompleteForm({ previewState }: { previewState?: RegisterComplet
         <KycVerificationModal
           open={showKycModal}
           triggerContext="register_complete"
-          thresholdYuan={DEFAULT_KYC_CREDIT_ORDER_THRESHOLD_YUAN}
+          required={!isInvited}
           kycStatus={kycStatus}
           initialDocType={kycDocType}
           previewMode={isPreview}

@@ -14,6 +14,7 @@ import { buildLegacyInstitution, buildLegacySchoolFields, type InstitutionProfil
 import { validateNewPasswordLengthRange } from '@/lib/password-policy';
 import { normalizeChinaMobilePhone } from '@/lib/sms-verification';
 import { normalizeAdminIdentity } from '@/lib/identity-options';
+import { settleInvitationRewardIfEligible } from '@/lib/invitation-service';
 
 function isEmptyBrandDiscounts(value: unknown): boolean {
   return value === null || value === '' || (typeof value === 'object' && value !== null && !Array.isArray(value) && Object.keys(value as object).length === 0);
@@ -121,6 +122,7 @@ export async function updateAdminUser(req: NextRequest, pathId?: string) {
       isFrozen: true,
       isNewUser: true,
       registrationStage: true,
+      kycStatus: true,
       tier: true,
     } as const;
     const targetUser = await prisma.user.findUnique({ where: { id: userId }, select });
@@ -210,6 +212,19 @@ export async function updateAdminUser(req: NextRequest, pathId?: string) {
         {
           error: '该用户尚未完成手机号与机构资料填写，暂不可审核通过',
           code: 'PROFILE_INCOMPLETE_APPROVAL_BLOCKED',
+        },
+        { status: 409 },
+      );
+    }
+    if (
+      targetUser.role !== 'admin'
+      && approvalChanges.approvalStatus === 'approved'
+      && targetUser.kycStatus === 'pending'
+    ) {
+      return NextResponse.json(
+        {
+          error: '该用户有待审核的身份认证照片，请先在详情抽屉核验照片后再通过',
+          code: 'KYC_REVIEW_REQUIRED',
         },
         { status: 409 },
       );
@@ -495,6 +510,12 @@ export async function updateAdminUser(req: NextRequest, pathId?: string) {
             title: '账户审核已通过',
             content: '您的账户已通过审核，现在可以正常使用所有功能。',
           },
+        });
+      }
+      if (approvalChanges.approvalStatus === 'approved') {
+        await settleInvitationRewardIfEligible(tx, userId, now, {
+          id: user.id,
+          email: user.email,
         });
       }
       await writeAuditLog({

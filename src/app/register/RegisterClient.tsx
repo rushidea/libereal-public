@@ -39,6 +39,7 @@ function RegisterForm() {
   const wechat = searchParams.get('wechat');
   const oauth = searchParams.get('oauth');
   const oauthEmailParam = searchParams.get('email') ?? '';
+  const inviteToken = searchParams.get('invite')?.trim() ?? '';
   const returnPath = sanitizeAuthCallbackUrl(searchParams.get('callbackUrl'), '');
   const arrivedLoggedOut = useRef(false);
 
@@ -57,6 +58,13 @@ function RegisterForm() {
   );
 
   const [oauthContext, setOauthContext] = useState<RegisterOAuthContext>(null);
+  const [inviteInfo, setInviteInfo] = useState<{
+    valid: boolean;
+    inviterDisplayName?: string;
+    inviterInstitutionName?: string | null;
+    rewardPoints?: number;
+    error?: string;
+  } | null>(null);
 
   const [form, setForm] = useState({
     name: '',
@@ -113,6 +121,43 @@ function RegisterForm() {
       cancelled = true;
     };
   }, []);
+
+  useEffect(() => {
+    if (!inviteToken) return;
+    let cancelled = false;
+    fetch(`/api/invitations/${encodeURIComponent(inviteToken)}`, { cache: 'no-store' })
+      .then((res) => res.json().then((data) => ({ ok: res.ok, data })))
+      .then(({ ok, data }) => {
+        if (cancelled) return;
+        if (!ok || !data?.valid) {
+          setInviteInfo({
+            valid: false,
+            error: typeof data?.error === 'string' ? data.error : '该邀请链接已失效，您仍可直接完成常规注册。',
+          });
+          return;
+        }
+        setInviteInfo({
+          valid: true,
+          inviterDisplayName: data.inviterDisplayName,
+          inviterInstitutionName: data.inviterInstitutionName ?? null,
+          rewardPoints: typeof data.rewardPoints === 'number' ? data.rewardPoints : 2000,
+        });
+        const prefill = data.prefill ?? {};
+        setForm((prev) => ({
+          ...prev,
+          name: prev.name.trim() ? prev.name : (typeof prefill.name === 'string' ? prefill.name : ''),
+          email: prev.email.trim() ? prev.email : (typeof prefill.email === 'string' ? prefill.email : ''),
+        }));
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setInviteInfo({ valid: false, error: '邀请信息加载失败，您仍可直接完成常规注册。' });
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [inviteToken]);
 
   const resetTurnstile = () => {
     setTurnstileToken('');
@@ -243,6 +288,7 @@ function RegisterForm() {
           emailCode: isGoogleVerifiedEmail ? undefined : form.emailCode,
           password: form.password,
           turnstileToken,
+          inviteToken: inviteToken && inviteInfo?.valid ? inviteToken : undefined,
           acceptedLegalIds,
         }),
       });
@@ -355,6 +401,23 @@ function RegisterForm() {
             创建账户
           </h1>
         </div>
+
+        {inviteToken && inviteInfo?.valid && (
+          <div className="mb-5 flex items-start gap-2 rounded-brand border border-[var(--brand-color-success-border)] bg-[var(--brand-color-success-bg)] px-4 py-3 text-xs leading-relaxed text-[var(--brand-color-text)]">
+            <CheckCircle2 className="w-4 h-4 flex-shrink-0 mt-0.5 text-[var(--brand-color-success-text)]" />
+            <span className="tabular-nums">
+              {inviteInfo.inviterDisplayName}
+              {inviteInfo.inviterInstitutionName ? `（${inviteInfo.inviterInstitutionName}）` : ''}
+              邀请您注册 LIBEREAL。完成注册并通过身份认证后，双方将各获得 {(inviteInfo.rewardPoints ?? 2000).toLocaleString('zh-CN')} 绿色积分。
+            </span>
+          </div>
+        )}
+        {inviteToken && inviteInfo && !inviteInfo.valid && (
+          <div className="mb-5 flex items-start gap-2 rounded-brand border border-[var(--brand-color-warning-border)] bg-[var(--brand-color-warning-bg)] px-4 py-3 text-xs leading-relaxed text-[var(--brand-color-text)]">
+            <AlertCircle className="w-4 h-4 flex-shrink-0 mt-0.5 text-[var(--brand-color-warning-text)]" />
+            <span>{inviteInfo.error}</span>
+          </div>
+        )}
 
         {error && (
           <div role="alert" className="mb-5 flex items-center gap-2 rounded-brand border border-[var(--brand-color-error-border)] bg-[var(--brand-color-error-bg)] px-4 py-3 text-[length:var(--type-body)] text-[var(--brand-color-error-text)]">

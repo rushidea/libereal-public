@@ -18,6 +18,7 @@ import {
   Waves,
   Ticket,
   User,
+  UserPlus,
 } from 'lucide-react';
 
 import { useCustomerNotifications } from '@/context/CustomerNotificationsContext';
@@ -34,6 +35,7 @@ export type AccountTabKey =
   | 'inquiries'
   | 'wishlist'
   | 'points'
+  | 'invitations'
   | 'protocols'
   | 'recipes'
   | 'notifications'
@@ -58,6 +60,7 @@ const accountTabs: AccountTab[] = [
   { key: 'inquiries', label: '我的询价', icon: FileText, standaloneHref: '/account/inquiries' },
   { key: 'wishlist', label: '我的收藏', icon: Heart, standaloneHref: '/account?tab=wishlist' },
   { key: 'points', label: '积分商城', icon: Coins, rootHref: '/account/points', standaloneHref: '/account/points' },
+  { key: 'invitations', label: '邀请好友', icon: UserPlus, rootHref: '/account/invitations', standaloneHref: '/account/invitations' },
   { key: 'protocols', label: '我的实验方案', icon: FlaskConical, standaloneHref: '/account?tab=protocols' },
   { key: 'recipes', label: '我的配方', icon: Beaker, standaloneHref: '/account?tab=recipes' },
   { key: 'notifications', label: '消息中心', icon: Bell, standaloneHref: '/account/notifications' },

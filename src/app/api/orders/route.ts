@@ -18,7 +18,7 @@ import { isOrderIdUniqueConflict, ORDER_NUMBER_BUSY_ERROR, withAllocatedOrderNum
 import { calculateCheckoutSettlementAdjustments } from '@/lib/checkout-fees';
 import { loadShippingItemsMetadata } from '@/lib/checkout-shipping-loader';
 import { isPostDeliveryPaymentMethod, isThirdPartyPaymentMethod, normalizeOrderPaymentMethod } from '@/data/payment-methods';
-import { evaluateOrderKycRequirement } from '@/lib/kyc';
+import { countUserValidOrdersForKyc, evaluateOrderKycRequirement, resolveEffectiveKycStatus } from '@/lib/kyc';
 import {
   isFullyPaidByBluePointsOrder,
   saveUserInvoiceProfileIfPresent,
@@ -833,12 +833,22 @@ async function post(req: NextRequest, dependencies: UnifiedOrderDependencies) {
           ) / 100,
         )
       : (pointsBreakdown?.payableAfterPoints ?? amounts.total);
+    const effectiveKyc = resolveEffectiveKycStatus({
+      kycStatus: user.kycStatus,
+      kycVerifiedAt: user.kycVerifiedAt,
+      kycDocType: user.kycDocType,
+      userIdentity: user.identity,
+    });
+    const priorValidOrderCount = (isPostDeliveryPaymentMethod(normalizedPaymentMethod) && effectiveKyc.status !== 'approved')
+      ? await countUserValidOrdersForKyc(prisma, session.user!.id as string, user.email)
+      : 0;
     const kycCheck = evaluateOrderKycRequirement({
       userKycStatus: user.kycStatus,
       userKycVerifiedAt: user.kycVerifiedAt,
       userKycDocType: user.kycDocType,
       userIdentity: user.identity,
       paymentMethod: normalizedPaymentMethod,
+      priorValidOrderCount,
       orderTotalYuan: payableTotalForKyc,
     });
     if (kycCheck.required) {
@@ -848,7 +858,7 @@ async function post(req: NextRequest, dependencies: UnifiedOrderDependencies) {
           code: 'KYC_REQUIRED',
           kycStatus: kycCheck.kycStatus,
           kycExpired: kycCheck.expired,
-          thresholdYuan: kycCheck.thresholdYuan,
+          creditOrderRequiresKyc: true,
         },
         { status: 403 },
       );

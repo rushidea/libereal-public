@@ -276,6 +276,10 @@ export function UserDetailDrawer({ userId, meta, permissions, actorId, revision,
       fail('该用户尚未完成手机号与机构资料填写，暂不可审核通过。');
       return;
     }
+    if (action === 'approve' && user.kycStatus === 'pending') {
+      fail('该用户有待审核的身份认证照片，请先在下方「身份认证」面板核验照片并通过。');
+      return;
+    }
     if (action === 'deactivate' && (user.id === actorId || !reason)) return;
     const { body, message } = accountActions[action];
     const saved = await mutate('PATCH', url, { ...body, ...(action === 'deactivate' ? { deactivatedReason: reason } : {}) }, message);
@@ -407,8 +411,14 @@ export function UserDetailDrawer({ userId, meta, permissions, actorId, revision,
             <button
               type="button"
               className={`${uiSurfaces.buttonPrimary} px-3 text-xs`}
-              disabled={busy || isIncompleteProfile}
-              title={isIncompleteProfile ? '该用户尚未完成手机号与机构资料填写，暂不可审核通过' : undefined}
+              disabled={busy || isIncompleteProfile || user?.kycStatus === 'pending'}
+              title={
+                isIncompleteProfile
+                  ? '该用户尚未完成手机号与机构资料填写，暂不可审核通过'
+                  : user?.kycStatus === 'pending'
+                    ? '请先在下方「身份认证」面板核验照片并通过'
+                    : undefined
+              }
               onClick={() => setAction('approve')}
             >
               通过审核

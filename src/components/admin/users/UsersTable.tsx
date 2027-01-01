@@ -349,15 +349,31 @@ export function UsersTable({
                         {canMutateCustomer && onQuickAction && (
                           <>
                             <div className={`my-1 border-t ${uiSurfaces.border}`} />
+                            {user.kycStatus === 'pending' && !user.deactivatedAt && (
+                              <button
+                                type="button" role="menuitem"
+                                onClick={() => { setOpenMenuUserId(null); onOpen(user.id, 'profile'); }}
+                                className={`flex w-full items-center rounded-[var(--brand-border-radius-sm)] px-2.5 py-2 text-left text-[var(--brand-color-warning-text)] hover:bg-[var(--surface-hover)] ${uiSurfaces.focusRing}`}
+                              >
+                                核验身份认证
+                              </button>
+                            )}
                             {approval === 'pending' && !user.deactivatedAt && (
                               <>
                                 <button
                                   type="button" role="menuitem"
                                   disabled={user.registrationStage === 'email_verified'}
-                                  onClick={() => { setOpenMenuUserId(null); onQuickAction(user, 'approve'); }}
+                                  onClick={() => {
+                                    setOpenMenuUserId(null);
+                                    if (user.kycStatus === 'pending') {
+                                      onOpen(user.id, 'profile');
+                                    } else {
+                                      onQuickAction(user, 'approve');
+                                    }
+                                  }}
                                   className={`flex w-full items-center rounded-[var(--brand-border-radius-sm)] px-2.5 py-2 text-left text-[var(--brand-color-success-text)] hover:bg-[var(--surface-hover)] disabled:cursor-not-allowed disabled:opacity-50 ${uiSurfaces.focusRing}`}
                                 >
-                                  通过审核
+                                  {user.kycStatus === 'pending' ? '查看照片并审批' : '通过审核'}
                                 </button>
                                 <button
                                   type="button" role="menuitem"

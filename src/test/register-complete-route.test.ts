@@ -66,8 +66,8 @@ describe('POST /api/auth/register/complete', () => {
       name: '阶段一用户',
     });
     getTestDb()
-      .prepare('UPDATE User SET registrationStage = ?, profileCompletedAt = NULL WHERE id = ?')
-      .run('email_verified', 'usr_stage1');
+      .prepare('UPDATE User SET registrationStage = ?, profileCompletedAt = NULL, kycStatus = ? WHERE id = ?')
+      .run('email_verified', 'pending', 'usr_stage1');
 
     mocks.auth.mockResolvedValue({
       user: { id: 'usr_stage1', email: 'stage1@test.com', role: 'customer', registrationStage: 'email_verified' },
@@ -133,7 +133,37 @@ describe('POST /api/auth/register/complete', () => {
     expect(notifs).toHaveLength(1);
     expect(notifs[0].title).toBe('新用户注册');
     expect(notifs[0].content).toContain('13800001111');
-    expect(notifs[0].linkUrl).toBe('/admin/users?approvalStatus=pending&registrationStage=formal&userId=usr_stage1');
+    expect(notifs[0].linkUrl).toBe('/admin/users?reviewQueue=pending&userId=usr_stage1');
+  });
+
+  it('blocks self-registered user without KYC from completing stage-2 registration (400)', async () => {
+    getTestDb().prepare('UPDATE User SET kycStatus = ? WHERE id = ?').run('none', 'usr_stage1');
+    const res = await completePOST(makeCompleteReq(validBody()));
+    expect(res.status).toBe(400);
+    expect(await res.json()).toMatchObject({ code: 'KYC_REQUIRED_FOR_REGISTRATION' });
+    expect(mocks.verifySmsCode).not.toHaveBeenCalled();
+  });
+
+  it('exempts invited users from KYC during stage-2 registration', async () => {
+    const db = getTestDb();
+    seedUser(db, { id: 'usr_inviter', email: 'inviter@test.com', name: '邀请人' });
+    db.prepare('UPDATE User SET kycStatus = ? WHERE id = ?').run('none', 'usr_stage1');
+    const nowIso = new Date().toISOString();
+    const expIso = new Date(Date.now() + 86400000 * 30).toISOString();
+    db.prepare(`
+      INSERT INTO UserInvitation (id, inviterId, token, inviteeName, status, rewardPoints, acceptedByUserId, acceptedAt, expiresAt, createdAt, updatedAt)
+      VALUES (?, ?, ?, ?, 'registered', 2000, ?, ?, ?, ?, ?)
+    `).run('inv_1', 'usr_inviter', 'tok_test_exempt', '受邀用户', 'usr_stage1', nowIso, expIso, nowIso, nowIso);
+
+    const res = await completePOST(makeCompleteReq(validBody()));
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ ok: true, registrationStage: 'formal' });
+
+    const notifs = db
+      .prepare("SELECT content, linkUrl FROM Notification WHERE email = 'admin'")
+      .all() as Array<{ content: string; linkUrl: string }>;
+    expect(notifs[0].content).toContain('邀请注册');
+    expect(notifs[0].linkUrl).toBe('/admin/users?reviewQueue=pending&userId=usr_stage1');
   });
 
   it('allows enterprise registration with only core required fields (name, department, team/lab)', async () => {
