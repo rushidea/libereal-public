@@ -142,7 +142,7 @@ interface CartContextType {
   promotionIdentityError: boolean;
   promotionQuoteGeneration: number;
   cartHydrating: boolean;
-  addItem: (product: Product) => void;
+  addItem: (product: Product, quantity?: number) => void;
   /** 以换购价加入购物车（product 原价结算，结算页按 addon 优惠扣除差额） */
   addAddonItem: (product: Product, ruleId: string, addonPrice: number, serverQualified?: boolean) => void;
   /** 活动页选中的换购品或赠品带活动标记入车，价格由购物车和服务端重新计算。 */
@@ -435,23 +435,24 @@ export function CartProvider({ children }: { children: ReactNode }) {
     }
   }, [status, syncToDb, toast]);
 
-  const addItem = (product: Product) => {
+  const addItem = (product: Product, quantity = 1) => {
     if (product.hazardous) {
       toast?.show('该产品无法订购，请联系客服', 'error');
       return;
     }
+    const addedQty = Number.isSafeInteger(quantity) && quantity > 0 ? quantity : 1;
     setItemsAndSync((prev) => {
       const key = getProductCartKey(product);
       let found = false;
       const next = prev.map((item) => {
         if (!item.isQuickOrder && !item.addon && getProductCartKey(item.product) === key) {
           found = true;
-          return { ...item, product, quantity: item.quantity + 1 };
+          return { ...item, product, quantity: item.quantity + addedQty };
         }
         return item;
       });
       if (found) return next;
-      return [...prev, { product, quantity: 1 }];
+      return [...prev, { product, quantity: addedQty }];
     }, 'add');
   };
 

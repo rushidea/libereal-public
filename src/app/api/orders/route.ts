@@ -1142,6 +1142,11 @@ async function post(req: NextRequest, dependencies: UnifiedOrderDependencies) {
       subject: 'LIBEREAL · 新订单',
       message: `新订单 ${order.id}，金额 ¥${amounts.total.toLocaleString()}`,
       path: '/admin/orders',
+      trace: {
+        eventType: 'admin.order_created',
+        targetType: 'Order',
+        targetId: order.id,
+      },
     });
 
     return NextResponse.json({

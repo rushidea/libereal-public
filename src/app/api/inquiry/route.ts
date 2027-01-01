@@ -284,6 +284,12 @@ export async function POST(req: NextRequest) {
       subject: 'LIBEREAL · 新询价单',
       message: `新询价单 ${id}（${itemsArray.length} 项），请登录管理后台查看详情。`,
       path: '/admin/inquiries',
+      trace: {
+        eventType: 'admin.inquiry_created',
+        targetType: 'Inquiry',
+        targetId: id,
+        metadata: { itemsCount: itemsArray.length },
+      },
     });
 
     console.log(

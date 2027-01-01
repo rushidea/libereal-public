@@ -6,7 +6,7 @@ import Link from 'next/link';
 import Image from 'next/image';
 import { useRouter } from 'next/navigation';
 import {
-  Package, ShoppingCart, Check,
+  Package, ShoppingCart, Check, Minus, Plus,
   Tag, AlertTriangle, ZoomIn, X, ChevronLeft, ChevronRight, MessageCircle,
 } from 'lucide-react';
 
@@ -42,7 +42,7 @@ import {
   getProductDocumentLinks,
   getSafeProductDocumentUrl,
 } from '@/lib/product-detail-content';
-import { getVariantOptionCopy, isSameNormalizedSpec, mergeProductPackageOptions, sortProductVariants } from '@/lib/product-variants';
+import { getVariantOptionCopy, isSameNormalizedSpec, mergeProductPackageOptions, resolveProductDisplaySpec, sortProductVariants } from '@/lib/product-variants';
 import { acquireSupportWidgetSuppression } from '@/lib/suppress-support-widget';
 import { HAZARDOUS_UNORDERABLE_MESSAGE, openSupportConsultation } from '@/lib/open-support-chat';
 import { getCartPromotionQualificationViews } from '@/lib/cart-promotions/detect';
@@ -57,6 +57,11 @@ import { formatPoints } from '@/lib/points';
 import { POINTS_BADGE_TONE_CLASSES } from '@/lib/storefront-points-badge';
 
 const inventoryBadge = { success: uiSurfaces.badgeSuccess, warning: uiSurfaces.badgeWarning, error: uiSurfaces.badgeError };
+const inventoryInlineTone = {
+  success: 'text-[var(--brand-color-success-text)]',
+  warning: 'text-[var(--brand-color-warning-text)]',
+  error: 'text-[var(--brand-color-error-text)]',
+};
 
 const GENERIC_FALLBACK_IMAGE_RE = /\/general\.(?:webp|png|jpe?g|gif|svg)$/i;
 
@@ -371,6 +376,9 @@ export default function ProductDetailClient({
   const [searchQuery, setSearchQuery] = useState('');
   const [heroLightboxOpen, setHeroLightboxOpen] = useState(false);
   const [brokenPlanBHeroUrl, setBrokenPlanBHeroUrl] = useState<string | null>(null);
+  const [purchaseQuantity, setPurchaseQuantity] = useState(1);
+  const [planASelectedApp, setPlanASelectedApp] = useState<string | null>(null);
+  const [planAActiveUrl, setPlanAActiveUrl] = useState<string | null>(null);
 
   const packagingVariants = variants.filter((variant) => Boolean(variant.variantId));
   const showBasePackage = includesBasePackage ?? mergeProductPackageOptions(
@@ -426,6 +434,7 @@ export default function ProductDetailClient({
   const requiresInquiry = !selectedVariant.hazardous && (selectedVariant.pricingMode ?? product.pricingMode) === 'inquiry';
   const selectedHasPrice = !selectedVariant.hazardous && !requiresInquiry && selectedDisplay.hasPrice;
   const selectedPointsBadge = selectedVariant.hazardous ? null : (selectedVariant.pointsBadge ?? product.pointsBadge ?? null);
+  const resolvedDisplaySpec = resolveProductDisplaySpec(selectedVariant);
   const inventory = getProductFulfillmentPresentation(selectedVariant);
 
   const selectedPromotionViews = useMemo(() => {
@@ -465,6 +474,11 @@ export default function ProductDetailClient({
       return;
     }
     setSelectedVariant(variant);
+    setPurchaseQuantity(1);
+  };
+
+  const stepPurchaseQuantity = (delta: number) => {
+    setPurchaseQuantity((prev) => Math.min(999, Math.max(1, prev + delta)));
   };
 
   const handleVariantKeyDown = (event: ReactKeyboardEvent<HTMLButtonElement>, currentIndex: number) => {
@@ -507,8 +521,8 @@ export default function ProductDetailClient({
     if (requiresInquiry) {
       addQuickOrderItem({
         name: selectedVariant.name, brand: selectedVariant.brand, catalogNumber: selectedVariant.catalogNumber,
-        ...(cartProduct.variantId ? { productId: cartProduct.id, variantId: cartProduct.variantId, spec: cartProduct.spec } : {}),
-        quantity: 1, unit: selectedVariant.spec || selectedVariant.salesUnit || '件',
+        ...(cartProduct.variantId ? { productId: cartProduct.id, variantId: cartProduct.variantId, spec: resolvedDisplaySpec || cartProduct.spec } : {}),
+        quantity: purchaseQuantity, unit: resolvedDisplaySpec || selectedVariant.salesUnit || '件',
       });
       router.push('/inquiry');
       return;
@@ -518,8 +532,32 @@ export default function ProductDetailClient({
       return;
     }
     // 详情页已展示规格选择，直接加入当前选型，不再弹出规格对话框。
+    if (purchaseQuantity > 1) {
+      addItem(cartProduct, purchaseQuantity);
+      return;
+    }
     addItem(cartProduct);
   };
+
+  const handleAddToInquiry = () => {
+    if (selectedVariant.hazardous || discontinuedNotice?.isDiscontinued) return;
+    const cartProduct = selectedVariant.variantId ? { ...selectedVariant, id: product.id } : selectedVariant;
+    addQuickOrderItem({
+      name: selectedVariant.name,
+      brand: selectedVariant.brand,
+      catalogNumber: selectedVariant.catalogNumber,
+      ...(cartProduct.variantId ? { productId: cartProduct.id, variantId: cartProduct.variantId, spec: resolvedDisplaySpec || cartProduct.spec } : {}),
+      quantity: purchaseQuantity,
+      unit: resolvedDisplaySpec || selectedVariant.salesUnit || '件',
+    });
+    router.push('/inquiry');
+  };
+
+  const showInquirySecondaryButton =
+    !discontinuedNotice?.isDiscontinued
+    && !selectedVariant.hazardous
+    && !requiresInquiry
+    && selectedHasPrice;
 
   const brandLabel = [...new Set([product.subBrand, selectedVariant.brand].filter(Boolean))].join(' · ');
   const quickSpecs = buildProductQuickSpecs(product, selectedVariant);
@@ -540,6 +578,7 @@ export default function ProductDetailClient({
   // 方案 B（数据优先）：仅用于抗体类；有参考/验证图时在左上角展示紧凑实验验证参考图位，无图则保持纯数据布局
   // 方案 A（左图右购）：耗材、一般试剂、仪器类；有产品参考图时左上角直出（单图去重），无图保留品类示意
   const isAntibodyDataFirst = detailCopy.profile === 'antibody';
+  const showDesktopStatusBar = isAntibodyDataFirst || product.hazardous || showPromoBadge || Boolean(inventory.detail);
 
   const normalizedReferenceImages = useMemo<NormalizedOfficialImage[]>(() => {
     const out: NormalizedOfficialImage[] = [];
@@ -589,6 +628,39 @@ export default function ProductDetailClient({
     return null;
   }, [initialApplication, isAntibodyDataFirst, normalizedReferenceImages, product.imageUrl]);
 
+  const planAGalleryImages = useMemo<NormalizedOfficialImage[]>(() => {
+    if (isAntibodyDataFirst) return [];
+    const seen = new Set<string>();
+    const out: NormalizedOfficialImage[] = [];
+    const candidates = heroOfficialImage
+      ? [heroOfficialImage, ...normalizedReferenceImages]
+      : normalizedReferenceImages;
+    for (const img of candidates) {
+      const key = canonicalProductImageAssetKey(img.url);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push(img);
+    }
+    return out;
+  }, [heroOfficialImage, isAntibodyDataFirst, normalizedReferenceImages]);
+
+  const planAAppTokens = useMemo(
+    () => [...new Set(planAGalleryImages.flatMap(({ application }) => application ? [application] : []))],
+    [planAGalleryImages],
+  );
+  const showPlanAThumbnails = !isAntibodyDataFirst && planAGalleryImages.length > 1;
+  const showPlanAAppTabs = showPlanAThumbnails && planAAppTokens.length > 1;
+  const activePlanAApp = showPlanAAppTabs && planASelectedApp && planAAppTokens.includes(planASelectedApp)
+    ? planASelectedApp
+    : null;
+  const filteredPlanAImages = useMemo(
+    () => (activePlanAApp ? planAGalleryImages.filter((img) => img.application === activePlanAApp) : planAGalleryImages),
+    [activePlanAApp, planAGalleryImages],
+  );
+  const activeHeroImage = showPlanAThumbnails
+    ? (filteredPlanAImages.find((img) => img.url === planAActiveUrl) ?? filteredPlanAImages[0] ?? heroOfficialImage)
+    : heroOfficialImage;
+
   const isSingleDuplicatePlanAHero =
     !isAntibodyDataFirst
     && Boolean(heroOfficialImage)
@@ -601,18 +673,18 @@ export default function ProductDetailClient({
   );
 
   const fallbackBannerProduct = { category: product.category, subcategory: product.subcategory };
-  const heroProductForImage = heroOfficialImage
-    ? { ...product, imageUrl: heroOfficialImage.url }
+  const heroProductForImage = activeHeroImage
+    ? { ...product, imageUrl: activeHeroImage.url }
     : fallbackBannerProduct;
   const placeholderImageUrl = getProductImageUrl(fallbackBannerProduct);
-  const showHeroImage = !isAntibodyDataFirst && (Boolean(heroOfficialImage) || Boolean(placeholderImageUrl));
+  const showHeroImage = !isAntibodyDataFirst && (Boolean(activeHeroImage) || Boolean(placeholderImageUrl));
   const isValidationHeroImage = Boolean(
-    heroOfficialImage && (isAntibodyDataFirst || heroOfficialImage.application),
+    activeHeroImage && (isAntibodyDataFirst || activeHeroImage.application),
   );
   const isStructureHeroImage = Boolean(
-    heroOfficialImage
+    activeHeroImage
     && !isValidationHeroImage
-    && isChemicalStructureImageUrl(heroOfficialImage.url),
+    && isChemicalStructureImageUrl(activeHeroImage.url),
   );
   const heroReferenceLabel = isStructureHeroImage
     ? '化学结构式参考图'
@@ -620,11 +692,11 @@ export default function ProductDetailClient({
   const heroReferenceTitle = isStructureHeroImage
     ? CHEMICAL_STRUCTURE_COPY
     : (isValidationHeroImage ? `${product.brand}实验验证参考图` : PRODUCT_REF_PACKAGING_COPY);
-  const heroCaption = heroOfficialImage
+  const heroCaption = activeHeroImage
     ? (isStructureHeroImage
         ? CHEMICAL_STRUCTURE_COPY
         : isValidationHeroImage
-          ? `${product.brand}实验验证参考图${heroOfficialImage.application ? ` · ${formatApplicationImageBadgeLabel(heroOfficialImage.application)}` : ''}`
+          ? `${product.brand}实验验证参考图${activeHeroImage.application ? ` · ${formatApplicationImageBadgeLabel(activeHeroImage.application)}` : ''}`
           : PRODUCT_REF_PACKAGING_COPY)
     : `${product.subcategory || product.category || '产品'} · 品类示意`;
 
@@ -826,46 +898,111 @@ export default function ProductDetailClient({
                   </div>
 
                   {showHeroImage ? (
-                    <figure className="overflow-hidden rounded-brand border border-[var(--brand-color-border-secondary)] bg-white dark:bg-white/95">
-                      {heroOfficialImage ? (
-                        <button
-                          type="button"
-                          onClick={() => setHeroLightboxOpen(true)}
-                          aria-label={`放大查看 ${product.name} ${heroReferenceLabel}`}
-                          className={`block min-h-[44px] w-full text-left ${uiSurfaces.focusRing}`}
-                        >
-                          <div className="relative aspect-[4/3] w-full p-4">
-                            <ProductImage
-                              product={heroProductForImage}
-                              alt={heroOfficialImage.caption?.trim() || getProductImageAlt(product)}
-                              sizes="(min-width: 1024px) 520px, (min-width: 768px) 44vw, 100vw"
-                              className="object-contain object-center"
-                            />
-                          </div>
-                          <figcaption className={`flex flex-wrap items-center justify-between gap-2 border-t border-[var(--brand-color-border-secondary)] bg-[var(--brand-color-bg-subtle)] px-3.5 py-2 text-xs ${uiSurfaces.textSecondary}`}>
-                            <span className="min-w-0 leading-snug">{heroCaption}</span>
-                            <span className={`inline-flex shrink-0 items-center gap-1 font-medium ${uiSurfaces.textInteractive}`}>
-                              <ZoomIn aria-hidden="true" className="size-3.5" />
-                              点击放大
-                            </span>
-                          </figcaption>
-                        </button>
-                      ) : (
-                        <>
-                          <div className="relative aspect-[4/3] w-full p-4">
-                            <ProductImage
-                              product={fallbackBannerProduct}
-                              alt={getProductImageAlt(product)}
-                              sizes="(min-width: 1024px) 520px, (min-width: 768px) 44vw, 100vw"
-                              className="object-contain object-center"
-                            />
-                          </div>
-                          <figcaption className={`border-t border-[var(--brand-color-border-secondary)] bg-[var(--brand-color-bg-subtle)] px-3.5 py-2 text-xs ${uiSurfaces.textSecondary}`}>
-                            {heroCaption}
-                          </figcaption>
-                        </>
+                    <div className="space-y-3">
+                      <figure className="overflow-hidden rounded-brand border border-[var(--brand-color-border-secondary)] bg-white dark:bg-white/95">
+                        {activeHeroImage ? (
+                          <button
+                            type="button"
+                            onClick={() => setHeroLightboxOpen(true)}
+                            aria-label={`放大查看 ${product.name} ${heroReferenceLabel}`}
+                            className={`block min-h-[44px] w-full text-left ${uiSurfaces.focusRing}`}
+                          >
+                            <div className="relative aspect-[4/3] w-full p-4">
+                              <ProductImage
+                                product={heroProductForImage}
+                                alt={activeHeroImage.caption?.trim() || getProductImageAlt(product)}
+                                sizes="(min-width: 1024px) 520px, (min-width: 768px) 44vw, 100vw"
+                                className="object-contain object-center"
+                              />
+                            </div>
+                            <figcaption className={`flex flex-wrap items-center justify-between gap-2 border-t border-[var(--brand-color-border-secondary)] bg-[var(--brand-color-bg-subtle)] px-3.5 py-2 text-xs ${uiSurfaces.textSecondary}`}>
+                              <span className="min-w-0 leading-snug">{heroCaption}</span>
+                              <span className={`inline-flex shrink-0 items-center gap-1 font-medium ${uiSurfaces.textInteractive}`}>
+                                <ZoomIn aria-hidden="true" className="size-3.5" />
+                                点击放大
+                              </span>
+                            </figcaption>
+                          </button>
+                        ) : (
+                          <>
+                            <div className="relative aspect-[4/3] w-full p-4">
+                              <ProductImage
+                                product={fallbackBannerProduct}
+                                alt={getProductImageAlt(product)}
+                                sizes="(min-width: 1024px) 520px, (min-width: 768px) 44vw, 100vw"
+                                className="object-contain object-center"
+                              />
+                            </div>
+                            <figcaption className={`border-t border-[var(--brand-color-border-secondary)] bg-[var(--brand-color-bg-subtle)] px-3.5 py-2 text-xs ${uiSurfaces.textSecondary}`}>
+                              {heroCaption}
+                            </figcaption>
+                          </>
+                        )}
+                      </figure>
+
+                      {showPlanAAppTabs && (
+                        <div aria-label="主图应用筛选" className="flex flex-wrap gap-1.5">
+                          {[null, ...planAAppTokens].map((app) => {
+                            const isActive = app === activePlanAApp;
+                            const label = app ? formatApplicationImageBadgeLabel(app) : '全部';
+                            return (
+                              <button
+                                key={app ?? 'all'}
+                                type="button"
+                                aria-pressed={isActive}
+                                onClick={() => {
+                                  setPlanASelectedApp(app);
+                                  const nextList = app
+                                    ? planAGalleryImages.filter((img) => img.application === app)
+                                    : planAGalleryImages;
+                                  setPlanAActiveUrl(nextList[0]?.url ?? null);
+                                }}
+                                className={`min-h-11 rounded-brand border px-3 text-xs font-medium transition-colors md:min-h-8 ${uiSurfaces.focusRing} ${
+                                  isActive
+                                    ? 'border-[var(--brand-color-primary)] bg-[var(--brand-color-primary)] text-[var(--brand-color-primary-text)]'
+                                    : 'border-[var(--brand-color-border)] bg-[var(--brand-color-bg-container)] text-[var(--brand-color-text-secondary)] hover:border-[var(--brand-color-primary)] hover:text-[var(--brand-color-text-interactive)]'
+                                }`}
+                              >
+                                {label}
+                              </button>
+                            );
+                          })}
+                        </div>
                       )}
-                    </figure>
+
+                      {showPlanAThumbnails && (
+                        <div data-testid="plan-a-thumbnails" className="flex gap-2 overflow-x-auto pb-1">
+                          {filteredPlanAImages.map((img, idx) => {
+                            const isActive = img.url === activeHeroImage?.url;
+                            const appLabel = img.application ? formatApplicationImageBadgeLabel(img.application) : null;
+                            const thumbAlt = img.caption?.trim() || `${product.name} ${appLabel ?? '缩略图'} ${idx + 1}`;
+                            return (
+                              <button
+                                key={img.url}
+                                type="button"
+                                aria-label={`查看主图：${thumbAlt}`}
+                                aria-pressed={isActive}
+                                onClick={() => setPlanAActiveUrl(img.url)}
+                                className={`flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-brand border bg-white p-1 transition-colors dark:bg-white/95 ${uiSurfaces.focusRing} ${
+                                  isActive
+                                    ? 'border-[var(--brand-color-primary)] ring-1 ring-[var(--brand-color-primary)]'
+                                    : 'border-[var(--brand-color-border-secondary)] hover:border-[var(--brand-color-primary)]'
+                                }`}
+                              >
+                                <Image
+                                  src={img.url}
+                                  alt={thumbAlt}
+                                  width={64}
+                                  height={64}
+                                  unoptimized={img.url.startsWith('http://') || img.url.startsWith('https://')}
+                                  className="h-full w-full object-contain"
+                                />
+                              </button>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
                   ) : null}
 
                   {product.description && (
@@ -898,7 +1035,11 @@ export default function ProductDetailClient({
               >
                 <div
                   data-product-status-bar
-                  className="hidden flex-wrap items-center gap-2 border-b border-[var(--brand-color-border)]/70 px-5 py-3 tabular-nums md:flex [@media(max-height:540px)]:py-2"
+                  className={
+                    showDesktopStatusBar
+                      ? 'hidden flex-wrap items-center gap-2 border-b border-[var(--brand-color-border)]/70 px-5 py-3 tabular-nums md:flex [@media(max-height:540px)]:py-2'
+                      : 'hidden'
+                  }
                 >
                   <span className={inventoryBadge[inventory.tone]}>
                     <span aria-hidden="true" className="size-1.5 rounded-full bg-current" />
@@ -925,31 +1066,39 @@ export default function ProductDetailClient({
                       <h1 className={`text-[length:var(--type-display-mobile)] font-medium leading-[var(--type-leading-display)] tracking-[var(--type-tracking-display)] [overflow-wrap:anywhere] lg:text-[length:var(--type-display)] ${uiSurfaces.titleText} ${uiSurfaces.headingBalance}`}>
                         {selectedVariant.name}
                       </h1>
-                      <div className={`mt-2 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-sm ${uiSurfaces.textSecondary}`}>
+                      <ProductAliases aliases={product.aliases} />
+                      <div className={`mt-2.5 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-sm ${uiSurfaces.textSecondary}`}>
                         <span className="inline-flex flex-wrap items-center gap-x-1.5 rounded-lg border border-[var(--brand-color-border-secondary)] bg-[var(--brand-color-bg-subtle)] px-2.5 py-1">
                           <ProductCatalogNumber key={selectedVariant.catalogNumber} catalogNumber={selectedVariant.catalogNumber} />
                           <PriceTraceCode itemKey={`pdp:${selectedVariant.catalogNumber || product.id}`} separator="·" />
                         </span>
                       </div>
-                      <ProductAliases aliases={product.aliases} />
                     </div>
                   )}
 
-                  {hasVariants && (
+                  {hasVariants ? (
                     <div
                       data-product-variant-panel
-                      className="@container relative isolate mb-5 overflow-hidden rounded-brand border border-[var(--brand-color-border-secondary)] bg-[var(--brand-color-bg-subtle)] p-3"
+                      className={
+                        isAntibodyDataFirst
+                          ? '@container relative isolate mb-5 overflow-hidden rounded-brand border border-[var(--brand-color-border-secondary)] bg-[var(--brand-color-bg-subtle)] p-3'
+                          : '@container relative isolate mb-5 overflow-hidden rounded-brand py-1'
+                      }
                     >
                       <PriceTraceSurface
                         itemKey={`pdp-variants:${selectedVariant.catalogNumber || product.id}`}
                         className="!z-20"
                     />
-                    <div className="relative z-10 mb-3 flex items-center justify-between gap-2">
+                    <div className="relative z-10 mb-2.5 flex items-center justify-between gap-2">
                       <h3
                         id="product-variant-heading"
-                        className={`text-[length:var(--type-card-title)] font-medium leading-[var(--type-leading-card-title)] tracking-[var(--type-tracking-card-title)] ${uiSurfaces.text}`}
+                        className={
+                          isAntibodyDataFirst
+                            ? `text-[length:var(--type-card-title)] font-medium leading-[var(--type-leading-card-title)] tracking-[var(--type-tracking-card-title)] ${uiSurfaces.text}`
+                            : `text-xs font-medium ${uiSurfaces.textSecondary}`
+                        }
                       >
-                        选择规格
+                        {isAntibodyDataFirst ? '选择规格' : '包装规格'}
                       </h3>
                       <PriceTraceCode
                         itemKey={`pdp-variants:${selectedVariant.catalogNumber || product.id}`}
@@ -958,7 +1107,7 @@ export default function ProductDetailClient({
                     </div>
                     <div
                       role="radiogroup"
-                      aria-labelledby="product-variant-heading"
+                      aria-label="选择规格"
                       className={`relative z-10 grid gap-2 ${variantGridClass}`}
                     >
                       {variantOptions.map(({ variant: v, copy: { title, subtitle }, optionKey }, optionIndex) => {
@@ -975,14 +1124,20 @@ export default function ProductDetailClient({
                             onKeyDown={(event) => handleVariantKeyDown(event, optionIndex)}
                             className={`min-h-11 w-full min-w-0 rounded-brand border px-2 py-2 text-[13px] font-medium leading-tight tabular-nums transition-colors ${uiSurfaces.focusRing} ${
                               isSelected
-                                ? 'border-[var(--brand-color-primary)] bg-[var(--brand-color-primary)] text-[var(--brand-color-primary-text)]'
+                                ? isAntibodyDataFirst
+                                  ? 'border-[var(--brand-color-primary)] bg-[var(--brand-color-primary)] text-[var(--brand-color-primary-text)]'
+                                  : 'border-[var(--brand-color-primary)] bg-[var(--brand-color-primary)]/10 text-[var(--brand-color-text-interactive)] ring-1 ring-[var(--brand-color-primary)]'
                                 : 'border-[var(--brand-color-border)] bg-[var(--brand-color-bg-container)] text-[var(--brand-color-text)] hover:border-[var(--brand-color-primary)]'
                             }`}
                           >
                             <div className="flex flex-col items-center text-center">
                               <span className="max-w-full [overflow-wrap:anywhere]">{title}</span>
                               {subtitle ? (
-                                <span className={`mt-0.5 max-w-full text-[11px] leading-tight [overflow-wrap:anywhere] ${isSelected ? 'text-[var(--brand-color-primary-text)]/90' : uiSurfaces.mutedText}`}>
+                                <span className={`mt-0.5 max-w-full text-[11px] leading-tight [overflow-wrap:anywhere] ${
+                                  isSelected
+                                    ? (isAntibodyDataFirst ? 'text-[var(--brand-color-primary-text)]/90' : 'text-[var(--brand-color-text-interactive)]/85')
+                                    : uiSurfaces.mutedText
+                                }`}>
                                   {subtitle}
                                 </span>
                               ) : null}
@@ -1001,34 +1156,53 @@ export default function ProductDetailClient({
                       })}
                     </div>
                   </div>
-                )}
+                ) : resolvedDisplaySpec ? (
+                  <div data-testid="product-single-spec" className="mb-5">
+                    <p className={`mb-2 text-xs font-medium ${uiSurfaces.textSecondary}`}>包装规格</p>
+                    <span className="inline-flex min-h-10 items-center rounded-brand border border-[var(--brand-color-primary)] bg-[var(--brand-color-primary)]/10 px-4 py-1.5 text-[13px] font-medium tabular-nums text-[var(--brand-color-text-interactive)]">
+                      {resolvedDisplaySpec}
+                    </span>
+                  </div>
+                ) : null}
 
                 {/* Price */}
                 <div className="relative isolate -mx-2 mb-4 overflow-hidden rounded-brand px-2 py-1 tabular-nums">
                   <PriceTraceSurface itemKey={`pdp-card:${selectedVariant.catalogNumber || product.id}`} guardTamper />
                   <div className="relative z-10">
-                    <div className="mb-1 flex flex-wrap items-baseline gap-x-2">
-                      {selectedVariant.hazardous ? (
-                        <span className="text-2xl font-medium text-[var(--brand-color-error-text)]">无法订购</span>
-                      ) : !selectedHasPrice ? (
-                        <span className="text-2xl font-medium text-[var(--brand-color-warning-text)]">{requiresInquiry ? '需询价' : '待报价'}</span>
-                      ) : (
-                        <>
-                          <span className={`text-2xl font-medium ${selectedDisplay.showGuestDiscount || selectedVariant.promotion ? uiSurfaces.textInteractive : uiSurfaces.titleText}`}>
-                            {formatPrice(selectedPrice)}
-                          </span>
-                          {selectedDisplay.strikethroughPrice ? (
-                            <span className="text-sm text-[var(--brand-color-text-secondary)] line-through">
-                              {formatPrice(selectedDisplay.strikethroughPrice)}
+                    <div className="mb-1 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+                      <div className="flex flex-wrap items-baseline gap-x-2">
+                        {selectedVariant.hazardous ? (
+                          <span className="text-2xl font-medium text-[var(--brand-color-error-text)]">无法订购</span>
+                        ) : !selectedHasPrice ? (
+                          <span className="text-2xl font-medium text-[var(--brand-color-warning-text)]">{requiresInquiry ? '需询价' : '待报价'}</span>
+                        ) : (
+                          <>
+                            <span className={`text-2xl font-medium ${selectedDisplay.showGuestDiscount || selectedVariant.promotion ? uiSurfaces.textInteractive : uiSurfaces.titleText}`}>
+                              {formatPrice(selectedPrice)}
                             </span>
-                          ) : null}
-                          {selectedVariant.salesUnit ? <span className="text-xs text-[var(--brand-color-text-secondary)]">/{selectedVariant.salesUnit}</span> : null}
-                        </>
-                      )}
-                      <PriceTraceCode
-                        itemKey={`pdp-card:${selectedVariant.catalogNumber || product.id}`}
-                        className="ml-auto self-center"
-                      />
+                            {selectedDisplay.strikethroughPrice ? (
+                              <span className="text-sm text-[var(--brand-color-text-secondary)] line-through">
+                                {formatPrice(selectedDisplay.strikethroughPrice)}
+                              </span>
+                            ) : null}
+                            {selectedVariant.salesUnit ? <span className="text-xs text-[var(--brand-color-text-secondary)]">/{selectedVariant.salesUnit}</span> : null}
+                          </>
+                        )}
+                      </div>
+                      <div className="ml-auto flex items-center gap-2 self-center">
+                        <PriceTraceCode
+                          itemKey={`pdp-card:${selectedVariant.catalogNumber || product.id}`}
+                        />
+                        {!isAntibodyDataFirst && !showDesktopStatusBar && (
+                          <span
+                            data-testid="pdp-inline-stock"
+                            className={`inline-flex items-center gap-1.5 whitespace-nowrap text-xs font-medium ${inventoryInlineTone[inventory.tone]}`}
+                          >
+                            <span aria-hidden="true" className="size-1.5 rounded-full bg-current" />
+                            {inventory.label}
+                          </span>
+                        )}
+                      </div>
                     </div>
                     {selectedHasPrice && selectedDisplay.strikethroughPrice && selectedDisplay.strikethroughPrice > selectedPrice ? (
                       <p className="text-xs text-[var(--brand-color-text-secondary)]">
@@ -1164,28 +1338,78 @@ export default function ProductDetailClient({
                   </div>
                 ) : (
                   <>
-                    {/* Add to cart */}
-                    <button
-                      onClick={handleToggleCart}
-                      disabled={Boolean(discontinuedNotice?.isDiscontinued || (!requiresInquiry && !selectedVariant.inStock))}
-                      className={`flex min-h-11 w-full items-center justify-center gap-2 rounded-brand px-3 py-2.5 text-[13px] font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-60 ${uiSurfaces.focusRing} ${
-                        inCart && !requiresInquiry && !discontinuedNotice?.isDiscontinued
-                          ? 'border border-[var(--brand-color-success-border)] bg-[var(--brand-color-success-bg)] text-[var(--brand-color-success-text)]'
-                          : discontinuedNotice?.isDiscontinued
-                            ? 'border border-[var(--brand-color-border-secondary)] bg-[var(--brand-color-bg-subtle)] text-[var(--brand-color-text-secondary)]'
-                            : 'bg-[var(--brand-color-primary)] text-[var(--brand-color-primary-text)] enabled:hover:bg-[var(--brand-color-primary-hover)]'
-                      }`}
-                    >
-                      {discontinuedNotice?.isDiscontinued ? (
-                        <><Package className="w-5 h-5" /> 该商品已下架</>
-                      ) : requiresInquiry ? (
-                        <><Package className="w-5 h-5" /> 提交询价</>
-                      ) : inCart ? (
-                        <><Check className="w-5 h-5" /> {selectedHasPrice ? '已加入购物车' : '已加入询价清单'}</>
-                      ) : (
-                        <><ShoppingCart className="w-5 h-5" /> {!selectedHasPrice ? '加入询价清单' : selectedVariant.inStock ? '加入购物车' : '缺货'}</>
+                    {/* Quantity stepper + primary / secondary actions */}
+                    <div className="flex flex-wrap items-stretch gap-2.5 sm:flex-nowrap">
+                      {!discontinuedNotice?.isDiscontinued && (
+                        <div
+                          aria-label="购买数量"
+                          className="inline-flex min-h-11 shrink-0 items-center rounded-brand border border-[var(--brand-color-border)] bg-[var(--brand-color-bg-container)] tabular-nums"
+                        >
+                          <button
+                            type="button"
+                            aria-label="减少数量"
+                            disabled={purchaseQuantity <= 1}
+                            onClick={() => stepPurchaseQuantity(-1)}
+                            className={`inline-flex min-h-11 w-9 items-center justify-center rounded-l-brand text-[var(--brand-color-text-secondary)] transition-colors hover:text-[var(--brand-color-text)] disabled:cursor-not-allowed disabled:opacity-40 ${uiSurfaces.focusRing}`}
+                          >
+                            <Minus aria-hidden="true" className="size-3.5" />
+                          </button>
+                          <span
+                            data-testid="pdp-quantity-value"
+                            className={`min-w-8 px-1 text-center text-[13px] font-medium ${uiSurfaces.text}`}
+                          >
+                            {purchaseQuantity}
+                          </span>
+                          <button
+                            type="button"
+                            aria-label="增加数量"
+                            disabled={purchaseQuantity >= 999}
+                            onClick={() => stepPurchaseQuantity(1)}
+                            className={`inline-flex min-h-11 w-9 items-center justify-center rounded-r-brand text-[var(--brand-color-text-secondary)] transition-colors hover:text-[var(--brand-color-text)] disabled:cursor-not-allowed disabled:opacity-40 ${uiSurfaces.focusRing}`}
+                          >
+                            <Plus aria-hidden="true" className="size-3.5" />
+                          </button>
+                        </div>
                       )}
-                    </button>
+
+                      <button
+                        onClick={handleToggleCart}
+                        disabled={Boolean(discontinuedNotice?.isDiscontinued || (!requiresInquiry && !selectedVariant.inStock))}
+                        className={`flex min-h-11 min-w-[140px] flex-1 items-center justify-center gap-2 whitespace-nowrap rounded-brand px-4 py-2.5 text-[13px] font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-60 ${uiSurfaces.focusRing} ${
+                          inCart && !requiresInquiry && !discontinuedNotice?.isDiscontinued
+                            ? 'border border-[var(--brand-color-success-border)] bg-[var(--brand-color-success-bg)] text-[var(--brand-color-success-text)]'
+                            : discontinuedNotice?.isDiscontinued
+                              ? 'border border-[var(--brand-color-border-secondary)] bg-[var(--brand-color-bg-subtle)] text-[var(--brand-color-text-secondary)]'
+                              : 'bg-[var(--brand-color-primary)] text-[var(--brand-color-primary-text)] enabled:hover:bg-[var(--brand-color-primary-hover)]'
+                        }`}
+                      >
+                        {discontinuedNotice?.isDiscontinued ? (
+                          <><Package className="w-5 h-5" /> 该商品已下架</>
+                        ) : requiresInquiry ? (
+                          <><Package className="w-5 h-5" /> 提交询价</>
+                        ) : inCart ? (
+                          <><Check className="w-5 h-5" /> {selectedHasPrice ? '已加入购物车' : '已加入询价清单'}</>
+                        ) : (
+                          <><ShoppingCart className="w-5 h-5" /> {!selectedHasPrice ? '加入询价清单' : selectedVariant.inStock ? '加入购物车' : '缺货'}</>
+                        )}
+                      </button>
+
+                      {showInquirySecondaryButton && (
+                        <button
+                          type="button"
+                          onClick={handleAddToInquiry}
+                          className={`inline-flex min-h-11 shrink-0 items-center justify-center whitespace-nowrap rounded-brand border border-[var(--brand-color-border)] bg-[var(--brand-color-bg-container)] px-4 py-2.5 text-[13px] font-medium text-[var(--brand-color-text)] transition-colors hover:border-[var(--brand-color-primary)] hover:text-[var(--brand-color-text-interactive)] ${uiSurfaces.focusRing}`}
+                        >
+                          加入询价单
+                        </button>
+                      )}
+                    </div>
+
+                    {showInquirySecondaryButton && (
+                      <p className={`mt-2 text-xs ${uiSurfaces.textSecondary}`}>
+                        批量采购请带数量加入询价清单
+                      </p>
+                    )}
 
                     {inCart && !requiresInquiry && (
                       <button
@@ -1196,6 +1420,12 @@ export default function ProductDetailClient({
                       </button>
                     )}
                   </>
+                )}
+
+                {!isAntibodyDataFirst && documentLinks.length > 0 && (
+                  <div className="mt-4 flex flex-wrap gap-2 border-t border-[var(--brand-color-hairline)] pt-3.5">
+                    <ProductDocumentLinks links={documentLinks} variant="inline" />
+                  </div>
                 )}
               </div>
             </div>
@@ -1325,7 +1555,7 @@ export default function ProductDetailClient({
       </main>
       </div>
 
-      {heroLightboxOpen && heroOfficialImage ? (
+      {heroLightboxOpen && activeHeroImage ? (
         <Modal
           open
           ariaLabel={`${product.name} ${heroReferenceLabel}预览`}
@@ -1344,25 +1574,25 @@ export default function ProductDetailClient({
             </button>
           </div>
           <Image
-            src={heroOfficialImage.url}
-            alt={heroOfficialImage.caption?.trim() || `${product.brand} ${product.name} ${heroReferenceLabel}`}
+            src={activeHeroImage.url}
+            alt={activeHeroImage.caption?.trim() || `${product.brand} ${product.name} ${heroReferenceLabel}`}
             width={1200}
             height={900}
-            unoptimized={heroOfficialImage.url.startsWith('http://') || heroOfficialImage.url.startsWith('https://')}
+            unoptimized={activeHeroImage.url.startsWith('http://') || activeHeroImage.url.startsWith('https://')}
             className="mx-auto h-auto max-h-[70dvh] w-auto max-w-full rounded-brand object-contain"
           />
           <div className="mt-3 space-y-1.5">
             <div className="flex flex-wrap items-center gap-2 text-xs">
               <span className={`font-medium ${uiSurfaces.titleText}`}>{heroReferenceTitle}</span>
-              {heroOfficialImage.application ? (
+              {activeHeroImage.application ? (
                 <span className={`${uiSurfaces.badge} font-medium`}>
-                  {formatApplicationImageBadgeLabel(heroOfficialImage.application)}
+                  {formatApplicationImageBadgeLabel(activeHeroImage.application)}
                 </span>
               ) : null}
             </div>
-            {heroOfficialImage.caption ? (
+            {activeHeroImage.caption ? (
               <p className={`whitespace-pre-wrap break-words text-sm ${uiSurfaces.text}`}>
-                {heroOfficialImage.caption}
+                {activeHeroImage.caption}
               </p>
             ) : null}
           </div>

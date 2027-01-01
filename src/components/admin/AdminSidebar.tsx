@@ -7,7 +7,7 @@ import {
   LayoutDashboard, Receipt, MessageSquare,
   Users, Coins, Tag, Home, ClipboardList, Zap, Package, BookOpen, MoreHorizontal, Scale,
   Warehouse, BadgePercent, ShieldCheck, ListTodo, Megaphone, Newspaper, Building2,
-  SlidersHorizontal, Ticket, Fingerprint, ChevronDown, ChevronRight, PanelLeftClose, PanelLeftOpen,
+  SlidersHorizontal, Ticket, Fingerprint, ChevronDown, ChevronRight, PanelLeftClose, PanelLeftOpen, Mail,
 } from 'lucide-react';
 import BottomPopup from '@/components/mobile/BottomPopup';
 import { useAdminAccess } from '@/components/admin/workbench/AdminAccessContext';
@@ -93,6 +93,7 @@ const NAV_SECTIONS: NavSection[] = [
     items: [
       { href: '/admin/notifications', label: '消息管理', icon: Megaphone, permission: 'content.read' },
       { href: '/admin/business-letters', label: '商务信函', icon: Receipt, permission: 'inquiries.read', alternativePermission: 'content.read' },
+      { href: '/admin/mail-logs', label: '邮件追溯', icon: Mail, permission: 'audit.read' },
       { href: '/admin/wechat-articles', label: '服务号文章', icon: Newspaper, permission: 'content.read' },
       { href: '/admin/legal', label: '文书管理', icon: Scale, permission: 'content.read' },
       { href: '/admin/community', label: '社区共创', icon: BookOpen, permission: 'content.read' },

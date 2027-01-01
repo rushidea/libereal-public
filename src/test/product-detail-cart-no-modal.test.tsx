@@ -680,4 +680,44 @@ describe('ProductDetailClient add to cart', () => {
     expect(longGroup).toHaveClass('grid-cols-2');
     expect(longGroup).not.toHaveClass('@[276px]:grid-cols-3');
   });
+
+  it('passes selected quantity to addItem and addQuickOrderItem from the stepper', () => {
+    const product: Product = {
+      id: 'p-qty-1',
+      brand: 'Sigma-Aldrich',
+      catalogNumber: 'A8056-10G',
+      name: 'Sample Chemical',
+      category: '化学试剂',
+      price: 180,
+      displayPrice: { salePrice: 180, showGuestDiscount: false, isPromo: false, hasPrice: true },
+      spec: '',
+      inStock: true,
+    };
+
+    render(<ProductDetailClient product={product} variants={[]} related={[]} />);
+
+    const incBtn = screen.getByRole('button', { name: '增加数量' });
+    fireEvent.click(incBtn);
+    fireEvent.click(incBtn);
+    expect(screen.getByTestId('pdp-quantity-value')).toHaveTextContent('3');
+
+    fireEvent.click(screen.getByRole('button', { name: /加入购物车/ }));
+    expect(addItem).toHaveBeenCalledWith(
+      expect.objectContaining({ catalogNumber: 'A8056-10G', price: 180 }),
+      3,
+    );
+
+    fireEvent.click(incBtn);
+    fireEvent.click(incBtn);
+    expect(screen.getByTestId('pdp-quantity-value')).toHaveTextContent('5');
+    fireEvent.click(screen.getByRole('button', { name: '加入询价单' }));
+    expect(addQuickOrderItem).toHaveBeenCalledWith({
+      name: 'Sample Chemical',
+      brand: 'Sigma-Aldrich',
+      catalogNumber: 'A8056-10G',
+      quantity: 5,
+      unit: '10 g',
+    });
+    expect(router.push).toHaveBeenCalledWith('/inquiry');
+  });
 });

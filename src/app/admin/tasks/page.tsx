@@ -971,10 +971,19 @@ export default function AdminTasksPage() {
               </section>
             ) : null}
 
-            {(selectedTask.orderId || selectedTask.inquiryId || (selectedTask.type === 'inquiry.supplier_mail_headers' && !selectedTask.inquiryId)) && (
+            {(selectedTask.orderId || selectedTask.inquiryId || selectedTask.type === 'email.send' || selectedTask.type === 'order.reminder' || (selectedTask.type === 'inquiry.supplier_mail_headers' && !selectedTask.inquiryId)) && (
               <section className="space-y-2.5 rounded-[var(--brand-border-radius-lg)] border border-[var(--surface-border)] p-4">
                 <h3 className={`text-sm font-medium ${uiSurfaces.titleText}`}>原业务入口</h3>
                 <div className="flex flex-wrap items-center gap-2">
+                  {(selectedTask.type === 'email.send' || selectedTask.type === 'order.reminder') && (
+                    <a
+                      href={`/admin/mail-logs?taskId=${encodeURIComponent(selectedTask.id)}`}
+                      className={`inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium ${uiSurfaces.button} ${workbenchControl}`}
+                    >
+                      查看邮件发送记录
+                      <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+                    </a>
+                  )}
                   {selectedTask.orderId && (
                     <a
                       href={`/admin/purchases?orderId=${encodeURIComponent(selectedTask.orderId)}`}
