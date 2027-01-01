@@ -7,7 +7,7 @@ export const revalidate = 0;
 
 export const metadata: Metadata = {
   ...privatePageMetadata,
-  title: '科研证件现场实拍',
+  title: '身份认证',
 };
 
 export default function KycCapturePage() {

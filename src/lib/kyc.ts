@@ -1,10 +1,14 @@
 import { isPostDeliveryPaymentMethod } from '@/data/payment-methods';
+import { identityRequiresAdvisor } from '@/lib/identity-options';
 
 export const KYC_CONSENT_VERSION = '2026-12-24.1';
 export const DEFAULT_KYC_CREDIT_ORDER_THRESHOLD_YUAN = 1000;
 export const DEFAULT_KYC_IMAGE_RETENTION_DAYS = 7;
 export const KYC_PENDING_FALLBACK_RETENTION_DAYS = 30;
 export const KYC_CAPTURE_SESSION_TTL_MINUTES = 15;
+// 内置定期重认证规则（仅后端校验，不在前台页面或面向用户的接口中展示周期数字）
+export const KYC_STUDENT_RENEWAL_MONTHS = 24;
+export const KYC_STAFF_RENEWAL_MONTHS = 36;
 
 export const KYC_DOC_TYPES = [
   { value: 'student_id', label: '研究生证 / 学生证' },
@@ -46,40 +50,127 @@ export function getKycImageRetentionDays(): number {
   return DEFAULT_KYC_IMAGE_RETENTION_DAYS;
 }
 
+export type KycRenewalProfile = {
+  kycDocType?: string | null;
+  userIdentity?: string | null;
+};
+
+export function isStudentKycProfile(profile: KycRenewalProfile): boolean {
+  return profile.kycDocType === 'student_id' || identityRequiresAdvisor(profile.userIdentity);
+}
+
+export function getKycRenewalMonths(profile: KycRenewalProfile): 24 | 36 {
+  return isStudentKycProfile(profile) ? KYC_STUDENT_RENEWAL_MONTHS : KYC_STAFF_RENEWAL_MONTHS;
+}
+
+function addUtcMonths(date: Date, months: number): Date {
+  const year = date.getUTCFullYear();
+  const month = date.getUTCMonth();
+  const day = date.getUTCDate();
+  const targetYear = year + Math.floor((month + months) / 12);
+  const targetMonth = (month + months) % 12;
+  const lastDayOfTargetMonth = new Date(Date.UTC(targetYear, targetMonth + 1, 0)).getUTCDate();
+  return new Date(Date.UTC(
+    targetYear,
+    targetMonth,
+    Math.min(day, lastDayOfTargetMonth),
+    date.getUTCHours(),
+    date.getUTCMinutes(),
+    date.getUTCSeconds(),
+    date.getUTCMilliseconds(),
+  ));
+}
+
+function parseValidDate(value: Date | string | null | undefined): Date | null {
+  if (!value) return null;
+  const date = value instanceof Date ? value : new Date(value);
+  return Number.isNaN(date.getTime()) ? null : date;
+}
+
+export function getKycExpiresAt(
+  verifiedAt: Date | string | null | undefined,
+  profile: KycRenewalProfile,
+): Date | null {
+  const parsed = parseValidDate(verifiedAt);
+  if (!parsed) return null;
+  return addUtcMonths(parsed, getKycRenewalMonths(profile));
+}
+
+export function isKycApprovalExpired(
+  verifiedAt: Date | string | null | undefined,
+  profile: KycRenewalProfile & { now?: Date },
+): boolean {
+  const expiresAt = getKycExpiresAt(verifiedAt, profile);
+  if (!expiresAt) return false;
+  return (profile.now ?? new Date()).getTime() >= expiresAt.getTime();
+}
+
+export function resolveEffectiveKycStatus(input: {
+  kycStatus?: string | null;
+  kycVerifiedAt?: Date | string | null;
+  kycDocType?: string | null;
+  userIdentity?: string | null;
+  now?: Date;
+}): { status: KycStatus; expired: boolean } {
+  const raw = normalizeKycStatus(input.kycStatus);
+  if (raw === 'approved' && isKycApprovalExpired(input.kycVerifiedAt, {
+    kycDocType: input.kycDocType,
+    userIdentity: input.userIdentity,
+    now: input.now,
+  })) {
+    return { status: 'none', expired: true };
+  }
+  return { status: raw, expired: false };
+}
+
 export function evaluateOrderKycRequirement(input: {
   userKycStatus?: string | null;
+  userKycVerifiedAt?: Date | string | null;
+  userKycDocType?: string | null;
+  userIdentity?: string | null;
   paymentMethod: unknown;
   orderTotalYuan: number;
   thresholdYuan?: number;
+  now?: Date;
 }): {
   required: boolean;
   reason?: 'credit_order_threshold';
   thresholdYuan: number;
   kycStatus: KycStatus;
+  expired: boolean;
   message?: string;
 } {
   const thresholdYuan = input.thresholdYuan ?? getKycCreditOrderThresholdYuan();
-  const kycStatus = normalizeKycStatus(input.userKycStatus);
+  const effective = resolveEffectiveKycStatus({
+    kycStatus: input.userKycStatus,
+    kycVerifiedAt: input.userKycVerifiedAt,
+    kycDocType: input.userKycDocType,
+    userIdentity: input.userIdentity,
+    now: input.now,
+  });
 
   if (!isPostDeliveryPaymentMethod(input.paymentMethod)) {
-    return { required: false, thresholdYuan, kycStatus };
+    return { required: false, thresholdYuan, kycStatus: effective.status, expired: effective.expired };
   }
   if (!Number.isFinite(input.orderTotalYuan) || input.orderTotalYuan <= thresholdYuan) {
-    return { required: false, thresholdYuan, kycStatus };
+    return { required: false, thresholdYuan, kycStatus: effective.status, expired: effective.expired };
   }
-  if (kycStatus === 'approved') {
-    return { required: false, thresholdYuan, kycStatus };
+  if (effective.status === 'approved') {
+    return { required: false, thresholdYuan, kycStatus: effective.status, expired: false };
   }
 
-  const message = kycStatus === 'pending'
-    ? `您的科研证件实拍正在审核中；审核通过后即可使用先货后款/授信方式提交超 ¥${thresholdYuan} 订单，您也可改选支付宝先付。`
-    : `先货后款/授信方式下单金额超出 ¥${thresholdYuan} 时，需先完成一次现场实拍证件身份认证（或改选支付宝先付）。`;
+  const message = effective.status === 'pending'
+    ? '您的身份认证正在审核中；审核通过后即可正常使用先货后款或授信方式提交订单，您也可以改用支付宝支付。'
+    : effective.expired
+      ? '您的身份认证已到期，请重新完成一次认证后再提交本单（或改用支付宝支付）。'
+      : '先货后款/授信超限需完成一次身份认证（或改用支付宝支付）。';
 
   return {
     required: true,
     reason: 'credit_order_threshold',
     thresholdYuan,
-    kycStatus,
+    kycStatus: effective.status,
+    expired: effective.expired,
     message,
   };
 }

@@ -80,7 +80,7 @@ describe('KYC routes (submit, mobile handoff, admin review)', () => {
 
     const res = await submitPOST(new NextRequest('http://localhost/api/kyc/submit', { method: 'POST', body: form }));
     expect(res.status).toBe(400);
-    expect((await res.json()).error).toMatch(/单独勾选/);
+    expect((await res.json()).error).toMatch(/勾选并同意/);
   });
 
   it('stores live camera submission, updates status to pending, and allows admin approval with 7-day purge date', async () => {
@@ -155,5 +155,30 @@ describe('KYC routes (submit, mobile handoff, admin review)', () => {
     const pollJson = await pollRes.json();
     expect(pollJson.status).toBe('uploaded');
     expect(pollJson.kycStatus).toBe('pending');
+  });
+
+  it('expires approved students after 24 months and keeps teachers approved without leaking renewalMonths or expiresAt', async () => {
+    const verified25MonthsAgo = new Date();
+    verified25MonthsAgo.setUTCMonth(verified25MonthsAgo.getUTCMonth() - 25);
+
+    getTestDb().prepare('UPDATE User SET kycStatus = ?, kycDocType = ?, kycVerifiedAt = ?, identity = ? WHERE id = ?')
+      .run('approved', 'student_id', verified25MonthsAgo.toISOString(), '博士研究生', 'usr_kyc');
+
+    const studentRes = await statusGET();
+    const studentJson = await studentRes.json();
+    expect(studentJson.kycStatus).toBe('none');
+    expect(studentJson.kycExpired).toBe(true);
+    expect(studentJson).not.toHaveProperty('renewalMonths');
+    expect(studentJson).not.toHaveProperty('expiresAt');
+
+    getTestDb().prepare('UPDATE User SET kycDocType = ?, identity = ? WHERE id = ?')
+      .run('faculty_id', '教授', 'usr_kyc');
+
+    const facultyRes = await statusGET();
+    const facultyJson = await facultyRes.json();
+    expect(facultyJson.kycStatus).toBe('approved');
+    expect(facultyJson.kycExpired).toBe(false);
+    expect(facultyJson).not.toHaveProperty('renewalMonths');
+    expect(facultyJson).not.toHaveProperty('expiresAt');
   });
 });

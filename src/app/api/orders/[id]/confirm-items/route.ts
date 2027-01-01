@@ -561,18 +561,22 @@ export async function POST(
         }
         const acceptanceActor = isAdmin ? null : await tx.user.findUnique({
           where: { id: user.id },
-          select: { approvalStatus: true, isNewUser: true, isFrozen: true, isBlacklisted: true, registrationStage: true, kycStatus: true },
+          select: { approvalStatus: true, isNewUser: true, isFrozen: true, isBlacklisted: true, registrationStage: true, identity: true, kycStatus: true, kycVerifiedAt: true, kycDocType: true },
         });
         if (!isAdmin) {
           const kycCheck = evaluateOrderKycRequirement({
             userKycStatus: acceptanceActor?.kycStatus,
+            userKycVerifiedAt: acceptanceActor?.kycVerifiedAt,
+            userKycDocType: acceptanceActor?.kycDocType,
+            userIdentity: acceptanceActor?.identity,
             paymentMethod: orderPaymentMethod,
             orderTotalYuan: orderTotal,
           });
           if (kycCheck.required) {
-            throw Object.assign(new Error(kycCheck.message || '需先完成科研证件实拍认证'), {
+            throw Object.assign(new Error(kycCheck.message || '先货后款/授信超限需完成一次身份认证'), {
               code: 'KYC_REQUIRED',
               kycStatus: kycCheck.kycStatus,
+              kycExpired: kycCheck.expired,
               thresholdYuan: kycCheck.thresholdYuan,
             });
           }
@@ -805,11 +809,12 @@ export async function POST(
         return NextResponse.json({ error: '库存不足', code: 'INSUFFICIENT_STOCK' }, { status: 409 });
       }
       if (e instanceof Error && (e as { code?: string }).code === 'KYC_REQUIRED') {
-        const kycErr = e as Error & { kycStatus?: string; thresholdYuan?: number };
+        const kycErr = e as Error & { kycStatus?: string; kycExpired?: boolean; thresholdYuan?: number };
         return NextResponse.json({
           error: kycErr.message,
           code: 'KYC_REQUIRED',
           kycStatus: kycErr.kycStatus ?? 'none',
+          kycExpired: Boolean(kycErr.kycExpired),
           thresholdYuan: kycErr.thresholdYuan ?? 1000,
         }, { status: 403 });
       }

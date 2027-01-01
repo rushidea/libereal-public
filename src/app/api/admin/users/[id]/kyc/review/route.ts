@@ -53,7 +53,7 @@ export async function POST(req: NextRequest, { params }: Context) {
 
   const latest = user.kycSubmissions[0] ?? null;
   if (!latest) {
-    return NextResponse.json({ error: '该用户尚未提交证件实拍记录' }, { status: 404 });
+    return NextResponse.json({ error: '该用户尚未提交身份认证记录' }, { status: 404 });
   }
 
   const now = new Date();
@@ -109,7 +109,7 @@ export async function POST(req: NextRequest, { params }: Context) {
         kycStatus: nextStatus,
         kycVerifiedAt: nextStatus === 'approved' ? now : null,
         kycReviewedBy: actorEmail,
-        kycRejectReason: nextStatus === 'rejected' ? (note || '证件模糊或信息不符，请重新现场实拍') : null,
+        kycRejectReason: nextStatus === 'rejected' ? (note || '证件信息模糊或与资料不符，请重新拍摄清晰正面照片') : null,
       },
     });
 
@@ -118,10 +118,10 @@ export async function POST(req: NextRequest, { params }: Context) {
         email: user.email,
         role: 'customer',
         type: 'kyc_reviewed',
-        title: nextStatus === 'approved' ? '科研身份实拍认证已通过' : '科研身份实拍认证未通过',
+        title: nextStatus === 'approved' ? '身份认证已通过' : '身份认证未通过',
         content: nextStatus === 'approved'
-          ? `您的科研证件实拍认证已通过，现在可使用先货后款/授信方式正常下单；原图将在 ${retentionDays} 日内自动销毁。`
-          : `您的科研证件实拍认证未通过：${note || '证件模糊或信息不符，请重新现场实拍'}。`,
+          ? `您的身份认证已通过，现在可使用先货后款或授信方式正常下单；证件原图将在 ${retentionDays} 日内自动删除。`
+          : `您的身份认证未通过：${note || '证件信息模糊或与资料不符，请重新拍摄清晰正面照片'}。`,
         linkUrl: '/account/settings',
         metadata: JSON.stringify({ submissionId: latest.id, status: nextStatus }),
       },
