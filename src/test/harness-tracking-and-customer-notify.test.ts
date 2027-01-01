@@ -288,7 +288,12 @@ describe('Harness tracking correction, customer notify & Brain V2 sync', () => {
     expect(notifs[0]!.linkUrl).toBe(`/account/orders/${f.orderId}`);
     expect(notifs[0]!.content).toContain('SF100000000002');
     assertNoSensitiveLeak(notifs[0]!.content, poId);
-    assertNoSensitiveLeak(notifs[0]!.metadata ?? '', poId);
+    // Mask random non-secret record IDs (CUIDs can coincidentally contain "25").
+    let sanitizedMetadata = notifs[0]!.metadata ?? '';
+    for (const id of [parcel.id, parcel.shipmentId, events[0]!.id]) {
+      if (id) sanitizedMetadata = sanitizedMetadata.replaceAll(id, '<id>');
+    }
+    assertNoSensitiveLeak(sanitizedMetadata, poId);
 
     const emailTask = await prisma.backgroundTask.findUniqueOrThrow({
       where: { dedupeKey: `customer-tracking-corrected:${events[0]!.id}` },

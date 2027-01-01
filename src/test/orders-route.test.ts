@@ -126,7 +126,7 @@ function unifiedCheckoutDependencies(stockQuantity = 10, noOrdinaryPrice = false
     catalogNumber: 'CAT-1', name: '数据库商品', brand: 'BrandX', category: 'Lab', subcategory: null, deletedAt: null,
     pricingMode: 'standard', available: true, stockQuantity, leadTime: null, spec: null };
   const promotion = { id: 'campaign-1', name: '合成活动', type: noOrdinaryPrice ? 'catalog_discount' : 'fixed_price', value: 50, status: 'active',
-    startsAt: '2026-01-01T00:00:00.000Z', endsAt: '2027-01-01T00:00:00.000Z', priority: 1, exclusive: true,
+    startsAt: '2026-01-01T00:00:00.000Z', endsAt: '2099-01-01T00:00:00.000Z', priority: 1, exclusive: true,
     ruleDefinition: null, ruleVersion: 1, bindings: [{ bindingId: 'binding-1', productId: 'product-1', variantId: null, groupKey: 'benefit' }] };
   const snapshot = {
     items: [identity], evidenceHash: 'a'.repeat(64),
@@ -209,7 +209,7 @@ describe('POST /api/orders', () => {
         groups: [{ key: 'benefit', role: 'benefit', unit: 'each', quantity: 1 }],
         benefit: { kind: 'percentage', basisPoints }, repeat: true, partialBenefit: false, maxApplications: null });
       for (const [id, basisPoints] of [['sale-half', 5000], ['sale-eighty', 8000]] as const) {
-        await db.$executeRaw`INSERT INTO Promotion(id,name,type,value,ruleDefinition,status,startsAt,endsAt,exclusive) VALUES (${id}, ${id}, 'discount_rate', 1, ${saleRule(basisPoints)}, 'active', '2026-01-01T00:00:00.000Z', '2027-01-01T00:00:00.000Z', 1)`;
+        await db.$executeRaw`INSERT INTO Promotion(id,name,type,value,ruleDefinition,status,startsAt,endsAt,exclusive) VALUES (${id}, ${id}, 'discount_rate', 1, ${saleRule(basisPoints)}, 'active', '2026-01-01T00:00:00.000Z', '2099-01-01T00:00:00.000Z', 1)`;
         await db.$executeRaw`INSERT INTO PromotionProduct(id,promotionId,productId,groupKey) VALUES (${`${id}-binding`}, ${id}, 'main', 'benefit')`;
       }
       const choiceInput = { items: [{ productId: 'main', quantity: 1 }], paymentMethod: 'bank_transfer', invoiceTitle: '合成测试大学', invoiceTaxId: '91110000000000001X' };
