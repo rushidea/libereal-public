@@ -9,8 +9,25 @@ export type SiteUpdate = {
 // Dates describe repository milestones, not independently verified launch dates.
 // Evidence (legacy): 4bd7afd8, b1083022, f698c0d0, b508b00b, f980d1a4.
 // Evidence (libereal-public): PR #3, #12, #14–#16, #18, #27–#34, #44, #51, #61–#65, #67, #69, #71,
+// #74, #78, #83, #91, #93–#95, #98, #103, #104, #108, #113–#116, #120–#123, #125, #127, #128,
+// #130–#133, #136–#139, #142, #145, #147, #149, #152, #154, #155, #157, #160–#164, #169–#175,
+// #183, #189, #191, #194, #197, #198, #200, #201, #203–#205, #207, #210, #214, #216, #217,
+// #220, #221, #225, #228–#232, #238, #240–#244, #246, #247,
 // plus 2026-12-14 staging preview branches (feat/home-hero-and-brand-promo-alignment, codex/dynamic-product-filters-20261212).
 export const siteUpdates: SiteUpdate[] = [
+  {
+    id: 'december-platform-and-research-tools-upgrade',
+    date: '2026-12-31',
+    title: '科研工具、学术资源与采购体验全面升级',
+    description:
+      '扩充标准实验方法、缓冲液与 20 大科研场景，新增 14 款实验计算器与长三角期刊速递，升级商品检索、双模详情页、购物车核价、开票管理、科研认证及站内客服。',
+    links: [
+      { label: '使用科研计算工具', href: '/research-tools/calculators' },
+      { label: '浏览学术支持中心', href: '/academic-support' },
+      { label: '查阅标准实验方法', href: '/protocols' },
+      { label: '检索产品目录', href: '/products/catalog' },
+    ],
+  },
   {
     id: 'pdp-filters-and-brand-center-upgrade',
     date: '2026-12-14',
