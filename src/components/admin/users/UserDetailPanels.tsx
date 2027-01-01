@@ -10,7 +10,7 @@ import { uiSurfaces } from '@/lib/ui-surfaces';
 import { RetentionStatus, AuditTimeline, TierHistoryTimeline } from './UserDetailTimeline';
 import { UserField, InstitutionFields, userButtonClass, userInputClass, userPrimaryClass, type InstitutionDraft } from './user-form-fields';
 import { useAdminMfaAction } from '@/components/admin/workbench';
-import { getKycDocTypeLabel } from '@/lib/kyc';
+import { getKycDocTypeLabel, getKycExpiresAt, resolveEffectiveKycStatus } from '@/lib/kyc';
 import { userErrorMessage, userMutation } from './users-api';
 import { approvalLabels, creditStatusLabels, formatUserDate, formatUserMoney, roleLabels, UserBadge, userLabel, UserStatusBadges } from './user-display';
 import type { TierRecalculation, UserDetail, UsersMeta } from './types';
@@ -120,10 +120,24 @@ function AdminKycReviewPanel({
   const [statusMsg, setStatusMsg] = useState('');
   const { runWithMfa, mfaDialog, mfaPending } = useAdminMfaAction();
 
-  const kycStatus = user.kycStatus ?? 'none';
+  const rawKycStatus = user.kycStatus ?? 'none';
   const latest = user.kycSubmissions?.[0] ?? null;
-  const tone = kycStatus === 'approved' ? 'success' : kycStatus === 'pending' ? 'warning' : kycStatus === 'rejected' ? 'error' : 'default';
-  const label = kycStatus === 'approved' ? '已通过' : kycStatus === 'pending' ? '待审核' : kycStatus === 'rejected' ? '已驳回' : '未认证';
+  const effectiveKyc = resolveEffectiveKycStatus({
+    kycStatus: rawKycStatus,
+    kycVerifiedAt: user.kycVerifiedAt,
+    kycDocType: user.kycDocType,
+    userIdentity: user.identity,
+  });
+  const kycStatus = effectiveKyc.status;
+  const kycExpiresAt = rawKycStatus === 'approved'
+    ? getKycExpiresAt(user.kycVerifiedAt, { kycDocType: user.kycDocType, userIdentity: user.identity })
+    : null;
+  const tone = effectiveKyc.expired
+    ? 'warning'
+    : kycStatus === 'approved' ? 'success' : kycStatus === 'pending' ? 'warning' : kycStatus === 'rejected' ? 'error' : 'default';
+  const label = effectiveKyc.expired
+    ? '已到期'
+    : kycStatus === 'approved' ? '已通过' : kycStatus === 'pending' ? '待审核' : kycStatus === 'rejected' ? '已驳回' : '未认证';
 
   async function submitReview(action: 'approve' | 'reject' | 'purge_image', deleteImageNow = false) {
     if (working || mfaPending) return;
@@ -147,7 +161,7 @@ function AdminKycReviewPanel({
         setError(userErrorMessage(result.response, '操作失败，请重试。'));
         return;
       }
-      setStatusMsg(action === 'approve' ? '已通过科研身份实拍认证。' : action === 'reject' ? '已驳回，已通知用户重新实拍。' : '已立即销毁证件原图。');
+      setStatusMsg(action === 'approve' ? '已通过身份认证。' : action === 'reject' ? '已驳回，已通知用户重新提交。' : '已立即销毁证件原图。');
       if (action === 'purge_image' || deleteImageNow) {
         setImageOpen(false);
       }
@@ -159,13 +173,14 @@ function AdminKycReviewPanel({
   }
 
   return (
-    <Panel title="科研证件实拍认证（KYC）">
+    <Panel title="身份认证">
       <div className="space-y-3 text-xs">
         <div className="flex flex-wrap items-center gap-2">
           <span className={uiSurfaces.textSecondary}>当前状态：</span>
           <UserBadge tone={tone}>{label}</UserBadge>
           {user.kycDocType && <span className={uiSurfaces.textSecondary}>证件：{getKycDocTypeLabel(user.kycDocType)}</span>}
           {user.kycVerifiedAt && <span className={uiSurfaces.textSecondary}>通过于 {formatUserDate(user.kycVerifiedAt)}</span>}
+          {!latest && kycExpiresAt && <span className={uiSurfaces.textSecondary}>预计到期时间：{formatUserDate(kycExpiresAt.toISOString())}</span>}
         </div>
         {user.kycRejectReason && (
           <p className={uiSurfaces.statusError}>上次驳回原因：{user.kycRejectReason}</p>
@@ -173,9 +188,12 @@ function AdminKycReviewPanel({
         {latest && (
           <dl className="grid grid-cols-1 gap-2 sm:grid-cols-2">
             <DetailValue label="提交时间" value={formatUserDate(latest.createdAt)} />
-            <DetailValue label="拍摄方式" value={latest.captureSource === 'mobile_handoff' ? '手机扫码实拍' : '本机相机实拍'} />
-            <DetailValue label="原图状态" value={latest.hasImage ? '已加密留存（带防盗水印）' : (latest.imageDeletedAt ? `已销毁（${formatUserDate(latest.imageDeletedAt)}）` : '无原图')} />
+            <DetailValue label="拍摄方式" value={latest.captureSource === 'mobile_handoff' ? '手机扫码拍照' : '本机拍照'} />
+            <DetailValue label="原图状态" value={latest.hasImage ? '已加密保存（含核验水印）' : (latest.imageDeletedAt ? `已销毁（${formatUserDate(latest.imageDeletedAt)}）` : '无原图')} />
             <DetailValue label="计划销毁时间" value={latest.imageDeleteAfterAt ? formatUserDate(latest.imageDeleteAfterAt) : '—'} />
+            {kycExpiresAt && (
+              <DetailValue label="预计到期时间" value={formatUserDate(kycExpiresAt.toISOString())} />
+            )}
           </dl>
         )}
         {latest?.hasImage && (
@@ -196,7 +214,7 @@ function AdminKycReviewPanel({
                 <img
                   key={imageKey}
                   src={`/api/admin/users/${encodeURIComponent(user.id)}/kyc/image?v=${imageKey}`}
-                  alt="已加水印的科研证件实拍照片"
+                  alt="已加水印的身份认证证件照片"
                   className="max-h-96 w-full object-contain"
                 />
               </div>
@@ -220,7 +238,7 @@ function AdminKycReviewPanel({
               )}
               {kycStatus !== 'rejected' && (
                 <button type="button" className={`${uiSurfaces.buttonDanger} min-h-11 md:min-h-9`} disabled={working || mfaPending} onClick={() => void submitReview('reject', false)}>
-                  驳回重拍
+                  驳回重交
                 </button>
               )}
               {latest.hasImage && (

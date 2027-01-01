@@ -387,7 +387,7 @@ async function post(req: NextRequest, dependencies: UnifiedOrderDependencies) {
 
     const user = await prisma.user.findUnique({
       where: { id: session.user.id as string },
-      select: { email: true, role: true, isNewUser: true, isBlacklisted: true, isFrozen: true, deactivatedAt: true, approvalStatus: true, registrationStage: true, kycStatus: true, creditAccount: { select: { status: true } } },
+      select: { email: true, role: true, identity: true, isNewUser: true, isBlacklisted: true, isFrozen: true, deactivatedAt: true, approvalStatus: true, registrationStage: true, kycStatus: true, kycVerifiedAt: true, kycDocType: true, creditAccount: { select: { status: true } } },
     });
     if (!user) {
       return NextResponse.json({ error: 'User not found' }, { status: 404 });
@@ -835,6 +835,9 @@ async function post(req: NextRequest, dependencies: UnifiedOrderDependencies) {
       : (pointsBreakdown?.payableAfterPoints ?? amounts.total);
     const kycCheck = evaluateOrderKycRequirement({
       userKycStatus: user.kycStatus,
+      userKycVerifiedAt: user.kycVerifiedAt,
+      userKycDocType: user.kycDocType,
+      userIdentity: user.identity,
       paymentMethod: normalizedPaymentMethod,
       orderTotalYuan: payableTotalForKyc,
     });
@@ -844,6 +847,7 @@ async function post(req: NextRequest, dependencies: UnifiedOrderDependencies) {
           error: kycCheck.message,
           code: 'KYC_REQUIRED',
           kycStatus: kycCheck.kycStatus,
+          kycExpired: kycCheck.expired,
           thresholdYuan: kycCheck.thresholdYuan,
         },
         { status: 403 },

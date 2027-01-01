@@ -6,7 +6,7 @@ import {
   getKycDocTypeLabel,
   getKycImageRetentionDays,
   KYC_CONSENT_VERSION,
-  normalizeKycStatus,
+  resolveEffectiveKycStatus,
 } from '@/lib/kyc';
 
 export async function GET() {
@@ -19,6 +19,7 @@ export async function GET() {
   const user = await prisma.user.findUnique({
     where: { id: userId },
     select: {
+      identity: true,
       kycStatus: true,
       kycDocType: true,
       kycVerifiedAt: true,
@@ -46,8 +47,15 @@ export async function GET() {
   }
 
   const latest = user.kycSubmissions[0] ?? null;
+  const effective = resolveEffectiveKycStatus({
+    kycStatus: user.kycStatus,
+    kycVerifiedAt: user.kycVerifiedAt,
+    kycDocType: user.kycDocType,
+    userIdentity: user.identity,
+  });
   return NextResponse.json({
-    kycStatus: normalizeKycStatus(user.kycStatus),
+    kycStatus: effective.status,
+    kycExpired: effective.expired,
     kycDocType: user.kycDocType ?? null,
     kycDocTypeLabel: user.kycDocType ? getKycDocTypeLabel(user.kycDocType) : null,
     kycVerifiedAt: user.kycVerifiedAt?.toISOString() ?? null,

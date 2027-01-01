@@ -12,6 +12,7 @@ type KycVerificationModalProps = {
   triggerContext: KycTriggerContext;
   thresholdYuan?: number;
   kycStatus?: KycStatus;
+  kycExpired?: boolean;
   initialDocType?: KycDocType | null;
   rejectReason?: string | null;
   previewMode?: boolean;
@@ -23,8 +24,8 @@ type KycVerificationModalProps = {
 export default function KycVerificationModal({
   open,
   triggerContext,
-  thresholdYuan = 1000,
   kycStatus = 'none',
+  kycExpired = false,
   initialDocType,
   rejectReason,
   previewMode = false,
@@ -49,16 +50,20 @@ export default function KycVerificationModal({
   if (!open || typeof document === 'undefined') return null;
 
   const title = triggerContext === 'checkout_credit'
-    ? '完成科研身份实拍认证'
+    ? '完成身份认证'
     : triggerContext === 'register_complete'
-      ? '科研身份实拍认证（选填）'
-      : '科研身份实拍认证';
+      ? '身份认证（选填）'
+      : '身份认证';
 
   const subtitle = triggerContext === 'checkout_credit'
-    ? `当前先货后款/授信订单金额超出 ¥${thresholdYuan.toLocaleString()}，需完成一次现场实拍证件核验。`
+    ? (kycExpired
+        ? '您的身份认证已到期，请重新完成一次认证。'
+        : '先货后款/授信超限需完成一次身份认证。')
     : triggerContext === 'register_complete'
-      ? `普通注册可跳过；如预计使用超 ¥${thresholdYuan.toLocaleString()} 的先货后款/授信下单，可现在实拍提前审核。`
-      : `认证通过后，可使用先货后款/授信方式提交超 ¥${thresholdYuan.toLocaleString()} 订单。`;
+      ? '普通注册可跳过；如需提交大额先货后款或授信订单，可现在提交证件提前审核。'
+      : (kycExpired
+          ? '您的身份认证已到期，请重新完成一次认证。'
+          : '认证通过后，可正常使用先货后款或授信方式提交订单。');
 
   return createPortal(
     <div className="fixed inset-0 z-site-overlay flex items-end justify-center p-3 sm:items-center sm:p-4">
@@ -100,9 +105,9 @@ export default function KycVerificationModal({
                 <Clock className="h-6 w-6 text-[var(--brand-color-warning-text)]" />
               </div>
               <div>
-                <p className={`text-sm font-medium ${uiSurfaces.titleText}`}>您的实拍证件正在审核中</p>
+                <p className={`text-sm font-medium ${uiSurfaces.titleText}`}>您的认证资料正在审核中</p>
                 <p className={`mt-1.5 text-xs leading-relaxed tabular-nums ${uiSurfaces.mutedText}`}>
-                  审核通过后即可使用先货后款/授信方式提交超 ¥{thresholdYuan.toLocaleString()} 订单，原图将在审核完成后 7 日内自动删除。
+                  审核通过后即可正常使用先货后款或授信方式提交订单；证件原图将在审核完成后 7 日内自动删除。
                 </p>
               </div>
               <div className="flex flex-col sm:flex-row gap-2 pt-2">
@@ -115,7 +120,7 @@ export default function KycVerificationModal({
                     }}
                     className={`${uiSurfaces.buttonPrimary} min-h-[44px] flex-1 justify-center`}
                   >
-                    改用支付宝先付
+                    改用支付宝支付
                   </button>
                 )}
                 <button
@@ -152,7 +157,7 @@ export default function KycVerificationModal({
                     }}
                     className={`min-h-[44px] text-xs font-medium underline ${uiSurfaces.textInteractive} ${uiSurfaces.focusRing}`}
                   >
-                    暂不实拍，返回改用支付宝先付（无需认证）
+                    暂不认证，改用支付宝支付
                   </button>
                 </div>
               )}

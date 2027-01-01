@@ -155,6 +155,7 @@ function AccountSettings() {
   const [identityChoice, setIdentityChoice] = useState('');
   const [identityLoaded, setIdentityLoaded] = useState(false);
   const [kycStatus, setKycStatus] = useState<KycStatus>('none');
+  const [kycExpired, setKycExpired] = useState(false);
   const [kycThresholdYuan, setKycThresholdYuan] = useState(DEFAULT_KYC_CREDIT_ORDER_THRESHOLD_YUAN);
   const [kycDocType, setKycDocType] = useState<KycDocType | null>(null);
   const [kycRejectReason, setKycRejectReason] = useState<string | null>(null);
@@ -169,6 +170,7 @@ function AccountSettings() {
       .then((data) => {
         if (!active || !data) return;
         if (data.kycStatus) setKycStatus(data.kycStatus as KycStatus);
+        setKycExpired(Boolean(data.kycExpired));
         if (typeof data.thresholdYuan === 'number' && data.thresholdYuan > 0) setKycThresholdYuan(data.thresholdYuan);
         setKycDocType(data.kycDocType ?? null);
         setKycRejectReason(data.kycRejectReason ?? null);
@@ -838,28 +840,35 @@ function AccountSettings() {
             <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[var(--brand-color-border)] px-5 py-4 sm:px-6">
               <div className="min-w-0 flex-1">
                 <h2 className="text-[length:var(--type-section)] font-medium text-[var(--brand-color-text)] libereal-heading-balance">
-                  科研身份实拍认证
+                  身份认证
                 </h2>
                 <p className={`mt-1 text-[length:var(--type-meta)] leading-relaxed tabular-nums ${uiSurfaces.mutedText}`}>
-                  先货后款/授信订单超出 ¥{kycThresholdYuan.toLocaleString()} 时需完成现场实拍证件核验（仅限相机实拍研究生证、教师证、工作证或校园卡；审核完成后 7 日内自动删除原图）。
+                  先货后款/授信超限时需完成一次身份认证，支持拍摄学生证、教师证、工作证或校园卡，审核完成后 7 日内自动删除原图。
                 </p>
               </div>
               <span className={
-                kycStatus === 'approved' ? uiSurfaces.badgeSuccess
-                  : kycStatus === 'pending' ? uiSurfaces.badgeWarning
-                    : kycStatus === 'rejected' ? uiSurfaces.badgeError
-                      : uiSurfaces.badge
+                kycExpired ? uiSurfaces.badgeWarning
+                  : kycStatus === 'approved' ? uiSurfaces.badgeSuccess
+                    : kycStatus === 'pending' ? uiSurfaces.badgeWarning
+                      : kycStatus === 'rejected' ? uiSurfaces.badgeError
+                        : uiSurfaces.badge
               }>
-                {kycStatus === 'approved' ? '已认证'
-                  : kycStatus === 'pending' ? '审核中'
-                    : kycStatus === 'rejected' ? '未通过'
-                      : '未认证'}
+                {kycExpired ? '已到期'
+                  : kycStatus === 'approved' ? '已认证'
+                    : kycStatus === 'pending' ? '审核中'
+                      : kycStatus === 'rejected' ? '未通过'
+                        : '未认证'}
               </span>
             </div>
             <div className="px-5 py-4 sm:px-6">
               {kycDocType && (
                 <p className={`text-xs ${uiSurfaces.textSecondary}`}>
                   最近提交证件：{getKycDocTypeLabel(kycDocType)}
+                </p>
+              )}
+              {kycExpired && (
+                <p className={`mt-2 text-xs ${uiSurfaces.statusWarning}`}>
+                  您的身份认证已到期，请重新完成一次认证。
                 </p>
               )}
               {kycStatus === 'rejected' && kycRejectReason && (
@@ -871,9 +880,9 @@ function AccountSettings() {
                 <button
                   type="button"
                   onClick={() => setShowKycModal(true)}
-                  className={`${uiSurfaces.buttonSecondary} ${kycDocType || (kycStatus === 'rejected' && kycRejectReason) ? 'mt-3' : ''} min-h-[44px] px-4 text-[length:var(--type-button)]`}
+                  className={`${uiSurfaces.buttonSecondary} ${kycDocType || kycExpired || (kycStatus === 'rejected' && kycRejectReason) ? 'mt-3' : ''} min-h-[44px] px-4 text-[length:var(--type-button)]`}
                 >
-                  {kycStatus === 'pending' ? '重新实拍提交' : kycStatus === 'rejected' ? '重新现场实拍' : '去现场实拍认证'}
+                  {kycStatus === 'pending' ? '重新提交' : (kycStatus === 'rejected' || kycExpired) ? '重新认证' : '去认证'}
                 </button>
               )}
             </div>
@@ -884,11 +893,13 @@ function AccountSettings() {
             triggerContext="account_settings"
             thresholdYuan={kycThresholdYuan}
             kycStatus={kycStatus}
+            kycExpired={kycExpired}
             initialDocType={kycDocType}
             rejectReason={kycRejectReason}
             onClose={() => setShowKycModal(false)}
             onSubmitted={({ kycStatus: nextStatus, docType }) => {
               setKycStatus(nextStatus);
+              setKycExpired(false);
               setKycDocType(docType);
             }}
           />

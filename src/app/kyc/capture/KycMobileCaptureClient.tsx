@@ -51,7 +51,7 @@ function MobileCaptureContent() {
   }, [token]);
 
   if (loading) {
-    return <AccountRecordLoading shape="detail" message="正在校验扫码凭证…" />;
+    return <AccountRecordLoading shape="detail" message="正在验证扫码链接…" />;
   }
 
   return (
@@ -61,10 +61,10 @@ function MobileCaptureContent() {
           <div className="py-8 text-center space-y-3">
             <CheckCircle2 className="mx-auto h-12 w-12 text-[var(--brand-color-success-text)]" />
             <h1 className="text-[length:var(--type-display)] font-medium text-[var(--brand-color-text)]">
-              实拍照片已提交
+              证件照片已提交
             </h1>
             <p className={`text-[length:var(--type-body)] leading-relaxed ${uiSurfaces.mutedText}`}>
-              照片已自动添加防盗水印并加密隔离存储。您可返回电脑端继续操作，审核完成后 7 日内将自动删除原图。
+              照片已添加核验专用水印并加密保存，审核完成后 7 日内将自动删除原图。您现在可以返回电脑端继续操作。
             </p>
             <Link
               href="/"
@@ -76,7 +76,7 @@ function MobileCaptureContent() {
         ) : error || !sessionInfo ? (
           <div className="py-8 text-center space-y-3">
             <AlertCircle className="mx-auto h-10 w-10 text-[var(--brand-color-error-text)]" />
-            <h1 className="text-lg font-medium text-[var(--brand-color-text)]">无法开始实拍</h1>
+            <h1 className="text-lg font-medium text-[var(--brand-color-text)]">扫码链接已失效</h1>
             <p className={`text-sm ${uiSurfaces.mutedText}`}>{error || '请返回电脑端重新生成二维码'}</p>
             <Link
               href="/"
@@ -89,10 +89,10 @@ function MobileCaptureContent() {
           <div className="space-y-4">
             <div>
               <h1 className="text-lg font-medium text-[var(--brand-color-text)]">
-                科研证件现场实拍
+                身份认证
               </h1>
               <p className={`mt-1 text-xs ${uiSurfaces.mutedText}`}>
-                正在为账户「{sessionInfo.userDisplayName}」（{sessionInfo.institutionSummary}）提交身份核验
+                正在为账户「{sessionInfo.userDisplayName}」（{sessionInfo.institutionSummary}）拍摄并提交认证证件
               </p>
             </div>
             <LiveCameraKycCapture
@@ -111,7 +111,7 @@ function MobileCaptureContent() {
 
 export default function KycMobileCaptureClient() {
   return (
-    <Suspense fallback={<AccountRecordLoading shape="detail" message="正在加载实拍页面…" />}>
+    <Suspense fallback={<AccountRecordLoading shape="detail" message="正在加载认证页面…" />}>
       <MobileCaptureContent />
     </Suspense>
   );

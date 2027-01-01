@@ -217,6 +217,7 @@ export default function OrderCheckoutPage() {
   const [showLegalModal, setShowLegalModal] = useState(false);
   const [showKycModal, setShowKycModal] = useState(false);
   const [kycStatus, setKycStatus] = useState<KycStatus>('none');
+  const [kycExpired, setKycExpired] = useState(false);
   const [kycThresholdYuan, setKycThresholdYuan] = useState(DEFAULT_KYC_CREDIT_ORDER_THRESHOLD_YUAN);
   const [kycDocType, setKycDocType] = useState<KycDocType | null>(null);
   const [kycRejectReason, setKycRejectReason] = useState<string | null>(null);
@@ -334,6 +335,7 @@ export default function OrderCheckoutPage() {
       .then((data) => {
         if (!active || !data) return;
         if (data.kycStatus) setKycStatus(data.kycStatus as KycStatus);
+        setKycExpired(Boolean(data.kycExpired));
         if (typeof data.thresholdYuan === 'number' && data.thresholdYuan > 0) setKycThresholdYuan(data.thresholdYuan);
         setKycDocType(data.kycDocType ?? null);
         setKycRejectReason(data.kycRejectReason ?? null);
@@ -825,6 +827,7 @@ export default function OrderCheckoutPage() {
         const data = await res.json();
         if (res.status === 403 && data.code === 'KYC_REQUIRED') {
           if (data.kycStatus) setKycStatus(data.kycStatus as KycStatus);
+          setKycExpired(Boolean(data.kycExpired));
           if (typeof data.thresholdYuan === 'number') setKycThresholdYuan(data.thresholdYuan);
           setShowKycModal(true);
           setSubmitting(false);
@@ -1637,13 +1640,17 @@ export default function OrderCheckoutPage() {
                 <div className="mb-3 rounded-[var(--brand-border-radius)] border border-[var(--brand-color-warning-border)] bg-[var(--brand-color-warning-bg)] p-3 text-xs leading-relaxed text-[var(--brand-color-text)]">
                   <p className="font-medium mb-1">
                     {kycStatus === 'pending'
-                      ? '科研证件实拍审核中'
-                      : `先货后款/授信超 ¥${kycThresholdYuan.toLocaleString()} 需完成身份实拍`}
+                      ? '身份认证审核中'
+                      : kycExpired
+                        ? '身份认证已到期'
+                        : '先货后款/授信超限需完成一次身份认证'}
                   </p>
                   <p className="text-[var(--brand-color-text-secondary)]">
                     {kycStatus === 'pending'
-                      ? '审核通过后即可提交本单，也可先改选支付宝先付。'
-                      : '点击提交将自动弹出实拍认证窗口（仅限现场拍照，也可改选支付宝先付）。'}
+                      ? '审核通过后即可提交本单，您也可以先改用支付宝支付。'
+                      : kycExpired
+                        ? '您的身份认证已到期，请重新完成一次认证后再提交本单，也可改用支付宝支付。'
+                        : '请先完成身份认证后再提交本单，您也可以改用支付宝直接支付。'}
                   </p>
                   <div className="mt-2 flex flex-wrap gap-2">
                     <button
@@ -1651,14 +1658,14 @@ export default function OrderCheckoutPage() {
                       onClick={() => setShowKycModal(true)}
                       className={`${uiSurfaces.buttonPrimary} min-h-[44px] px-3 text-xs`}
                     >
-                      {kycStatus === 'pending' ? '查看审核说明' : '立即实拍认证'}
+                      {kycStatus === 'pending' ? '查看审核说明' : kycExpired ? '重新认证' : '立即认证'}
                     </button>
                     <button
                       type="button"
                       onClick={() => handlePaymentMethodChange('alipay')}
                       className={`${uiSurfaces.buttonSecondary} min-h-[44px] px-3 text-xs`}
                     >
-                      改用支付宝先付
+                      改用支付宝支付
                     </button>
                   </div>
                 </div>
@@ -1817,11 +1824,13 @@ export default function OrderCheckoutPage() {
         triggerContext="checkout_credit"
         thresholdYuan={kycThresholdYuan}
         kycStatus={kycStatus}
+        kycExpired={kycExpired}
         initialDocType={kycDocType}
         rejectReason={kycRejectReason}
         onClose={() => setShowKycModal(false)}
         onSubmitted={({ kycStatus: nextStatus, docType }) => {
           setKycStatus(nextStatus);
+          setKycExpired(false);
           setKycDocType(docType);
         }}
         onSwitchToAlipay={() => handlePaymentMethodChange('alipay')}

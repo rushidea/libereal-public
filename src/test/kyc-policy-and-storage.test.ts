@@ -3,7 +3,13 @@ import os from 'node:os';
 import path from 'node:path';
 import sharp from 'sharp';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { evaluateOrderKycRequirement } from '@/lib/kyc';
+import {
+  evaluateOrderKycRequirement,
+  getKycExpiresAt,
+  getKycRenewalMonths,
+  isKycApprovalExpired,
+  resolveEffectiveKycStatus,
+} from '@/lib/kyc';
 import {
   deleteKycImageFile,
   processAndStoreKycImage,
@@ -55,6 +61,63 @@ describe('evaluateOrderKycRequirement', () => {
       paymentMethod: 'bank_transfer',
       orderTotalYuan: 5000,
     }).required).toBe(false);
+  });
+
+  it('enforces internal 24-month renewal for students and 36-month renewal for teachers/staff without exposing period numbers', () => {
+    expect(getKycRenewalMonths({ kycDocType: 'student_id', userIdentity: null })).toBe(24);
+    expect(getKycRenewalMonths({ kycDocType: 'campus_card', userIdentity: '博士研究生' })).toBe(24);
+    expect(getKycRenewalMonths({ kycDocType: 'campus_card', userIdentity: '硕士研究生' })).toBe(24);
+    expect(getKycRenewalMonths({ kycDocType: 'campus_card', userIdentity: '学生' })).toBe(24);
+    expect(getKycRenewalMonths({ kycDocType: 'faculty_id', userIdentity: '教授' })).toBe(36);
+    expect(getKycRenewalMonths({ kycDocType: 'work_badge', userIdentity: '技术员' })).toBe(36);
+    expect(getKycRenewalMonths({ kycDocType: 'campus_card', userIdentity: null })).toBe(36);
+
+    // Leap-year clamping: Feb 29 2024 + 24 months -> Feb 28 2026
+    const leapVerified = new Date('2024-02-29T00:00:00.000Z');
+    expect(getKycExpiresAt(leapVerified, { kycDocType: 'student_id' })?.toISOString()).toBe('2026-02-28T00:00:00.000Z');
+
+    const verifiedAt = new Date('2024-01-15T00:00:00.000Z');
+    // Student valid at 23m29d, expired at 24m
+    expect(isKycApprovalExpired(verifiedAt, { kycDocType: 'student_id', now: new Date('2026-01-14T23:59:59.000Z') })).toBe(false);
+    expect(isKycApprovalExpired(verifiedAt, { kycDocType: 'student_id', now: new Date('2026-01-15T00:00:00.000Z') })).toBe(true);
+
+    const expiredStudent = evaluateOrderKycRequirement({
+      userKycStatus: 'approved',
+      userKycVerifiedAt: verifiedAt,
+      userKycDocType: 'student_id',
+      userIdentity: '博士研究生',
+      paymentMethod: 'bank_transfer',
+      orderTotalYuan: 2000,
+      now: new Date('2026-01-15T00:00:00.000Z'),
+    });
+    expect(expiredStudent.required).toBe(true);
+    expect(expiredStudent.expired).toBe(true);
+    expect(expiredStudent.kycStatus).toBe('none');
+    expect(expiredStudent.message).toContain('到期');
+    expect(expiredStudent.message).not.toMatch(/24|36|¥1,000|1000|实拍/);
+
+    // Staff valid at 24m and 35m, expired at 36m
+    expect(resolveEffectiveKycStatus({
+      kycStatus: 'approved',
+      kycVerifiedAt: verifiedAt,
+      kycDocType: 'work_badge',
+      userIdentity: '研究员',
+      now: new Date('2026-12-15T00:00:00.000Z'),
+    })).toEqual({ status: 'approved', expired: false });
+    expect(resolveEffectiveKycStatus({
+      kycStatus: 'approved',
+      kycVerifiedAt: verifiedAt,
+      kycDocType: 'work_badge',
+      userIdentity: '研究员',
+      now: new Date('2027-01-15T00:00:00.000Z'),
+    })).toEqual({ status: 'none', expired: true });
+
+    // Legacy approved row without kycVerifiedAt remains valid
+    expect(resolveEffectiveKycStatus({
+      kycStatus: 'approved',
+      kycVerifiedAt: null,
+      kycDocType: 'work_badge',
+    })).toEqual({ status: 'approved', expired: false });
   });
 });
 

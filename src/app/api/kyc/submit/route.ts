@@ -15,7 +15,7 @@ import { processAndStoreKycImage } from '@/lib/kyc-storage';
 function mapStorageError(error: unknown): { status: number; message: string } {
   const code = error instanceof Error ? error.message : '';
   if (code === 'KYC_IMAGE_SIZE_INVALID') return { status: 400, message: '图片大小须在 8 MB 以内' };
-  if (code === 'KYC_IMAGE_FORMAT_INVALID') return { status: 400, message: '仅支持实时拍摄生成的 JPEG / PNG / WebP 图片' };
+  if (code === 'KYC_IMAGE_FORMAT_INVALID') return { status: 400, message: '仅支持 JPEG / PNG / WebP 格式照片' };
   if (code === 'KYC_IMAGE_RESOLUTION_LOW') return { status: 400, message: '照片分辨率过低，请靠近并保持光线充足后重新拍摄' };
   return { status: 500, message: '证件照片处理失败，请重试' };
 }
@@ -45,13 +45,13 @@ export async function POST(req: NextRequest) {
     const photo = formData.get('photo');
 
     if (consentAccepted !== 'true') {
-      return NextResponse.json({ error: '请先单独勾选并同意证件实拍核验授权' }, { status: 400 });
+      return NextResponse.json({ error: '请先勾选并同意身份核验授权' }, { status: 400 });
     }
     if (!isValidKycDocType(docType)) {
       return NextResponse.json({ error: '请选择有效的证件类型' }, { status: 400 });
     }
     if (!(photo instanceof File)) {
-      return NextResponse.json({ error: '请使用相机现场拍摄证件正面照片' }, { status: 400 });
+      return NextResponse.json({ error: '请使用相机拍摄证件正面照片' }, { status: 400 });
     }
 
     const triggerContext = typeof triggerContextRaw === 'string'
@@ -103,8 +103,8 @@ export async function POST(req: NextRequest) {
           email: 'admin',
           role: 'admin',
           type: 'kyc_submitted',
-          title: '新科研证件实拍待审核',
-          content: `${user.name || user.email}（${user.institutionName || user.institution || '未填单位'}）已实拍上传「${getKycDocTypeLabel(docType)}」，请及时审核。`,
+          title: '新身份认证待审核',
+          content: `${user.name || user.email}（${user.institutionName || user.institution || '未填单位'}）已提交「${getKycDocTypeLabel(docType)}」身份认证，请及时审核。`,
           linkUrl: `/admin/users?userId=${encodeURIComponent(user.id)}`,
           metadata: JSON.stringify({ userId: user.id, submissionId }),
         },

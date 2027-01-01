@@ -505,10 +505,10 @@ function RegisterCompleteForm({ previewState }: { previewState?: RegisterComplet
             <div className="flex flex-wrap items-start justify-between gap-2">
               <div className="min-w-0 flex-1">
                 <p className={`text-[length:var(--type-body)] font-medium ${uiSurfaces.titleText}`}>
-                  科研身份实拍认证 <span className={`text-xs font-normal ${uiSurfaces.mutedText}`}>（选填）</span>
+                  身份认证 <span className={`text-xs font-normal ${uiSurfaces.mutedText}`}>（选填）</span>
                 </p>
                 <p className={`mt-1 text-xs leading-relaxed tabular-nums ${uiSurfaces.mutedText}`}>
-                  常规注册无需上传证件；如预计使用超 ¥{DEFAULT_KYC_CREDIT_ORDER_THRESHOLD_YUAN.toLocaleString()} 的先货后款/授信下单，可现在现场实拍工作证或学生证提前审核（仅限相机实拍，审完 7 日内自动删图）。
+                  普通注册无需提供证件；如需使用大额先货后款或授信下单，可现在拍摄工作证或学生证提前审核，审完 7 日内自动删除原图。
                 </p>
               </div>
               {kycStatus === 'pending' && (
@@ -523,7 +523,7 @@ function RegisterCompleteForm({ previewState }: { previewState?: RegisterComplet
               onClick={() => setShowKycModal(true)}
               className={`${uiSurfaces.buttonSecondary} mt-3 min-h-[44px] w-full sm:w-auto px-4 text-xs`}
             >
-              {kycStatus === 'pending' ? '查看 / 重新实拍认证' : '现场实拍认证（选填）'}
+              {kycStatus === 'pending' ? '查看 / 重新提交' : '提前认证（选填）'}
             </button>
           </div>
 

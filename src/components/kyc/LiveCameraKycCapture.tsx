@@ -104,7 +104,7 @@ export default function LiveCameraKycCapture({
     setCameraError('');
     setSubmitError('');
     if (!navigator.mediaDevices || typeof navigator.mediaDevices.getUserMedia !== 'function') {
-      setCameraError('当前浏览器或环境不支持直接调用摄像头（需 HTTPS 环境）。请切换至「手机扫码实拍」。');
+      setCameraError('当前浏览器或环境不支持直接调用摄像头（需 HTTPS 环境）。请切换至「手机扫码拍照」。');
       return;
     }
     setCameraLoading(true);
@@ -127,11 +127,11 @@ export default function LiveCameraKycCapture({
     } catch (err) {
       const name = err instanceof DOMException ? err.name : '';
       if (name === 'NotAllowedError' || name === 'PermissionDeniedError') {
-        setCameraError('未获得摄像头权限，请在浏览器设置中允许访问摄像头，或切换至「手机扫码实拍」。');
+        setCameraError('未获得摄像头权限，请在浏览器设置中允许访问摄像头，或切换至「手机扫码拍照」。');
       } else if (name === 'NotFoundError' || name === 'DevicesNotFoundError') {
-        setCameraError('未检测到可用摄像头（常见于实验室台式机），请切换至「手机扫码实拍」。');
+        setCameraError('未检测到可用摄像头（常见于实验室台式机），请切换至「手机扫码拍照」。');
       } else {
-        setCameraError('无法打开摄像头，请重试或切换至「手机扫码实拍」。');
+        setCameraError('无法打开摄像头，请重试或切换至「手机扫码拍照」。');
       }
       setCameraActive(false);
     } finally {
@@ -203,7 +203,7 @@ export default function LiveCameraKycCapture({
     ctx.strokeRect(20, 20, 600, 360);
     ctx.fillStyle = '#065f46';
     ctx.font = '28px sans-serif';
-    ctx.fillText('LIBEREAL 实拍证件预览示例', 120, 175);
+    ctx.fillText('LIBEREAL 证件预览示例', 120, 175);
     ctx.font = '18px sans-serif';
     ctx.fillText('（仅用于本地交互验收，不会上传服务器）', 135, 225);
     canvas.toBlob((blob) => {
@@ -276,11 +276,11 @@ export default function LiveCameraKycCapture({
   const handleSubmit = async () => {
     setSubmitError('');
     if (!consentAccepted) {
-      setSubmitError('请先单独勾选并同意证件实拍核验授权');
+      setSubmitError('请先勾选并同意身份核验授权');
       return;
     }
     if (!capturedBlob) {
-      setSubmitError('请先完成现场实拍');
+      setSubmitError('请先拍摄证件照片');
       return;
     }
     if (previewMode) {
@@ -349,7 +349,7 @@ export default function LiveCameraKycCapture({
       {/* 2. 拍摄要求提示 */}
       <div className="rounded-xl border border-[var(--brand-color-warning-border)] bg-[var(--brand-color-warning-bg)] px-4 py-3 text-xs leading-relaxed text-[var(--brand-color-text)]">
         <ul className="list-disc pl-4 space-y-0.5 text-[var(--brand-color-text-secondary)]">
-          <li>请拍摄完整证件正面原件（无需遮挡人像），确保姓名、单位与照片清晰反光不严重。</li>
+          <li>请拍摄证件原件正面，确保姓名、单位和照片清晰完整，避免反光。</li>
           <li>请勿拍摄居民身份证或护照。</li>
         </ul>
       </div>
@@ -376,13 +376,13 @@ export default function LiveCameraKycCapture({
         />
         <span>
           <span className={`font-medium ${uiSurfaces.titleText}`}>本人同意：</span>
-          本人同意拍摄并提交上述科研/工作证件完整照片（含证面头像）为本人证件，仅用于 LIBEREAL 科研采购主体人工身份核验；系统将自动添加防盗水印并加密隔离存储，审核完成后 7 日内自动物理删除原图。（盗用他人证件需承担相关法律责任。）
+          本人确认提交本人有效证件照片（含证面照片），授权 LIBEREAL 仅用于本次身份核验。照片将自动添加核验专用水印并加密保存，审核完成后 7 日内自动删除原图。
         </span>
       </label>
 
       {!consentAccepted && (
         <p className={`text-xs ${uiSurfaces.mutedText}`}>
-          勾选上述同意项后，即可启用现场实拍或手机扫码实拍。
+          勾选同意后，即可使用本机拍照或手机扫码拍照。
         </p>
       )}
 
@@ -401,7 +401,7 @@ export default function LiveCameraKycCapture({
                 }`}
               >
                 <Camera className="h-4 w-4" />
-                本机相机实拍
+                本机拍照
               </button>
               <button
                 type="button"
@@ -419,7 +419,7 @@ export default function LiveCameraKycCapture({
                 }`}
               >
                 <QrCode className="h-4 w-4" />
-                手机扫码实拍
+                手机扫码拍照
               </button>
             </div>
           )}
@@ -437,7 +437,7 @@ export default function LiveCameraKycCapture({
                         onClick={() => setCaptureTab('qr')}
                         className="mt-1.5 font-medium underline"
                       >
-                        改为手机扫码实拍
+                        改用手机扫码拍照
                       </button>
                     )}
                   </div>
@@ -450,13 +450,13 @@ export default function LiveCameraKycCapture({
                     {/* eslint-disable-next-line @next/next/no-img-element */}
                     <img
                       src={capturedUrl}
-                      alt="现场实拍证件预览"
+                      alt="证件照片预览"
                       className="h-full w-full object-contain"
                     />
                   </div>
                   <p className={`flex items-center justify-center gap-1.5 text-xs ${uiSurfaces.statusSuccess}`}>
                     <ShieldCheck className="h-3.5 w-3.5" />
-                    {previewSimulated ? '已生成预览示例照片（未上传服务器）' : '上传时将自动加防盗水印并加密隔离存储'}
+                    {previewSimulated ? '已生成预览示例照片（未上传服务器）' : '照片将添加核验专用水印并加密保存，审完 7 日内自动删除'}
                   </p>
                   <div className="flex flex-col sm:flex-row gap-2">
                     <button
@@ -496,7 +496,7 @@ export default function LiveCameraKycCapture({
                       <div className="px-6 text-center space-y-2">
                         <Camera className={`mx-auto h-8 w-8 ${uiSurfaces.mutedText}`} />
                         <p className={`text-xs ${uiSurfaces.textSecondary}`}>
-                          点击下方按钮启用摄像头现场实拍
+                          点击下方按钮打开相机拍摄证件
                         </p>
                       </div>
                     )}
@@ -512,7 +512,7 @@ export default function LiveCameraKycCapture({
                         className={`${uiSurfaces.buttonPrimary} w-full min-h-[44px]`}
                       >
                         <Camera className="h-4 w-4" />
-                        打开相机实拍
+                        打开相机
                       </LoadingButton>
                       {previewMode && (
                         <button
@@ -520,7 +520,7 @@ export default function LiveCameraKycCapture({
                           onClick={simulatePreviewCapture}
                           className={`${uiSurfaces.buttonSecondary} w-full min-h-[44px] text-xs`}
                         >
-                          模拟实拍完成（无摄像头预览用）
+                          模拟拍照完成（无摄像头预览用）
                         </button>
                       )}
                     </div>
@@ -561,18 +561,18 @@ export default function LiveCameraKycCapture({
               {qrStatus === 'uploaded' ? (
                 <div className="py-4 space-y-2">
                   <CheckCircle2 className="mx-auto h-10 w-10 text-[var(--brand-color-success-text)]" />
-                  <p className={`text-sm font-medium ${uiSurfaces.titleText}`}>已收到手机实拍证件</p>
-                  <p className={`text-xs tabular-nums ${uiSurfaces.mutedText}`}>审核通过后即可使用超 ¥1,000 先货后款/授信下单。</p>
+                  <p className={`text-sm font-medium ${uiSurfaces.titleText}`}>已收到证件照片</p>
+                  <p className={`text-xs tabular-nums ${uiSurfaces.mutedText}`}>审核通过后即可正常使用先货后款或授信方式提交订单。</p>
                 </div>
               ) : qrLoading ? (
-                <p className={`py-8 text-xs ${uiSurfaces.mutedText}`}>正在生成一次性实拍二维码…</p>
+                <p className={`py-8 text-xs ${uiSurfaces.mutedText}`}>正在生成二维码…</p>
               ) : previewMode ? (
                 <div className="py-3 space-y-2.5">
                   <div className="mx-auto flex h-44 w-44 items-center justify-center rounded-xl border border-dashed border-[var(--brand-color-border-strong)] bg-[var(--brand-color-bg-container)] p-3">
                     <div className="space-y-1 text-center">
                       <QrCode className={`mx-auto h-10 w-10 ${uiSurfaces.textInteractive}`} />
                       <p className={`text-[11px] ${uiSurfaces.mutedText}`}>预览模式二维码占位</p>
-                      <p className={`text-[11px] ${uiSurfaces.mutedText}`}>真实环境扫码直达手机实拍页</p>
+                      <p className={`text-[11px] ${uiSurfaces.mutedText}`}>真实环境扫码直达手机拍照页</p>
                     </div>
                   </div>
                   <button
@@ -583,18 +583,18 @@ export default function LiveCameraKycCapture({
                     }}
                     className={`${uiSurfaces.buttonSecondary} min-h-[44px] px-4 text-xs`}
                   >
-                    模拟手机已完成实拍上传
+                    模拟手机已完成拍照上传
                   </button>
                 </div>
               ) : qrSession?.qrDataUrl ? (
                 <div className="space-y-2.5">
                   <div className="mx-auto w-fit rounded-xl border border-[var(--brand-color-border)] bg-white p-2.5">
                     {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img src={qrSession.qrDataUrl} alt="手机扫码实拍二维码" className="h-44 w-44" />
+                    <img src={qrSession.qrDataUrl} alt="手机扫码拍照二维码" className="h-44 w-44" />
                   </div>
                   <p className={`flex items-center justify-center gap-1.5 text-xs ${uiSurfaces.titleText}`}>
                     <Smartphone className="h-4 w-4 text-[var(--brand-color-text-interactive)]" />
-                    请使用手机浏览器或微信扫码现场拍摄
+                    使用手机微信或浏览器扫码拍照
                   </p>
                   <p className={`text-xs ${uiSurfaces.mutedText}`}>
                     {qrStatus === 'expired'
@@ -616,7 +616,7 @@ export default function LiveCameraKycCapture({
                   onClick={() => void createQrSession()}
                   className={`${uiSurfaces.buttonPrimary} min-h-[44px] px-4 text-xs`}
                 >
-                  生成实拍二维码
+                  生成二维码
                 </button>
               )}
             </div>
