@@ -4,7 +4,7 @@ import { PasswordInput } from '@/components/security/SecurityStepUpDialog';
 import { uiSurfaces } from '@/lib/ui-surfaces';
 import { AccountRecordLoading } from '@/components/account/AccountRecordState';
 import { LoadingButton } from '@/components/ui/LoadingButton';
-import { useState, Suspense, useMemo, useSyncExternalStore } from 'react';
+import { useState, useRef, Suspense, useMemo, useSyncExternalStore } from 'react';
 import { browserSupportsWebAuthn, startAuthentication } from '@simplewebauthn/browser';
 import { signIn } from 'next-auth/react';
 import Link from 'next/link';
@@ -43,6 +43,8 @@ function LoginForm() {
   const [localError, setLocalError] = useState('');
   const [turnstileToken, setTurnstileToken] = useState('');
   const [turnstileReset, setTurnstileReset] = useState(0);
+  const emailInputRef = useRef<HTMLInputElement>(null);
+  const [showPasskeyEmail, setShowPasskeyEmail] = useState(false);
   const initialTab = useMemo<'email' | 'quick'>(() => {
     if (wechatParam != null) return 'quick';
     if (error === 'GoogleLink' || error === 'GoogleEmailUnverified' || error === 'WechatLink') return 'quick';
@@ -51,6 +53,13 @@ function LoginForm() {
   }, [error, searchParams, wechatParam]);
   const [loginTab, setLoginTab] = useState<'email' | 'quick'>(initialTab);
   const passkeyAvailable = useSyncExternalStore(subscribeToWebAuthn, browserSupportsWebAuthn, () => false);
+
+  const syncEmailFromDom = () => {
+    const domEmail = emailInputRef.current?.value?.trim();
+    if (domEmail && domEmail !== form.email) {
+      setForm((current) => ({ ...current, email: domEmail }));
+    }
+  };
 
   const authErrorMessage = useMemo(() => {
     if (localError) return localError;
@@ -143,7 +152,7 @@ function LoginForm() {
     setPasskeyLoading(true);
     setLocalError('');
     try {
-      const email = form.email.trim();
+      const email = (form.email || emailInputRef.current?.value || '').trim();
       let challengeId = '';
       let options: unknown;
       let verifyUrl = '';
@@ -200,9 +209,15 @@ function LoginForm() {
       const errorData = passkeyError as { message?: unknown; name?: unknown; code?: unknown; cause?: { name?: unknown } } | null;
       const message = typeof errorData?.message === 'string' ? errorData.message : '';
       const errorName = [errorData?.name, errorData?.code, errorData?.cause?.name].filter(Boolean).join(' ');
+      const isNotFoundLike = errorName.includes('NotAllowedError')
+        || errorName.includes('ERROR_PASSTHROUGH_SEE_CAUSE_PROPERTY')
+        || message.includes('未找到');
+      if (isNotFoundLike) {
+        setShowPasskeyEmail(true);
+      }
       setLocalError(
-        errorName.includes('NotAllowedError') || errorName.includes('ERROR_PASSTHROUGH_SEE_CAUSE_PROPERTY') || message.includes('未找到')
-          ? '当前设备未找到可用的通行密钥。也可输入邮箱后继续验证，或在账户安全页重新添加。'
+        isNotFoundLike
+          ? '当前设备未找到可用的通行密钥。请在下方输入机构邮箱以精准匹配通行密钥，或在账户安全页重新添加。'
           : message || '通行密钥登录失败，请重试。',
       );
       setPasskeyLoading(false);
@@ -247,7 +262,10 @@ function LoginForm() {
                   type="button"
                   role="tab"
                   aria-selected={loginTab === 'quick'}
-                  onClick={() => setLoginTab('quick')}
+                  onClick={() => {
+                    syncEmailFromDom();
+                    setLoginTab('quick');
+                  }}
                   className={`min-h-[44px] rounded-brand px-3 py-2 text-[length:var(--type-button)] font-medium transition-colors ${
                     loginTab === 'quick'
                       ? uiSurfaces.buttonPrimary
@@ -283,6 +301,7 @@ function LoginForm() {
                     <div className="relative">
                       <Mail className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--brand-color-text-secondary)]" />
                       <input
+                        ref={emailInputRef}
                         id="login-email"
                         type="email"
                         autoComplete="username"
@@ -381,6 +400,60 @@ function LoginForm() {
                       </LoadingButton>
                     )}
                   </div>
+                  {passkeyAvailable && (
+                    <div className="border-t border-[var(--brand-color-border)] pt-3">
+                      {showPasskeyEmail || form.email.trim() ? (
+                        <div className="space-y-2">
+                          <div className="flex items-center justify-between gap-2">
+                            <label
+                              htmlFor="quick-passkey-email"
+                              className="text-[length:var(--type-card-meta)] font-medium text-[var(--brand-color-text)]"
+                            >
+                              按邮箱匹配通行密钥（可选）
+                            </label>
+                            {form.email && (
+                              <button
+                                type="button"
+                                onClick={() => setForm((current) => ({ ...current, email: '' }))}
+                                className={`inline-flex min-h-[44px] items-center px-1 text-[length:var(--type-card-meta)] text-[var(--brand-color-text-secondary)] hover:text-[var(--brand-color-text)] ${uiSurfaces.focusRing}`}
+                              >
+                                清除
+                              </button>
+                            )}
+                          </div>
+                          <div className="relative">
+                            <Mail className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--brand-color-text-secondary)]" />
+                            <input
+                              id="quick-passkey-email"
+                              type="email"
+                              autoComplete="username"
+                              placeholder="you@institution.edu.cn"
+                              value={form.email}
+                              onChange={(e) => setForm((current) => ({ ...current, email: e.target.value }))}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter') {
+                                  e.preventDefault();
+                                  void handlePasskeySignIn();
+                                }
+                              }}
+                              className={`${uiSurfaces.input} min-h-[44px] w-full rounded-brand py-2.5 pl-10 pr-3.5 text-[length:var(--type-body)] text-[var(--brand-color-text)]`}
+                            />
+                          </div>
+                          <p className="text-[length:var(--type-card-meta)] text-[var(--brand-color-text-secondary)]">
+                            本机存有多个或旧版通行密钥时，填写邮箱可按账户精准筛选
+                          </p>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setShowPasskeyEmail(true)}
+                          className={`inline-flex min-h-[44px] w-full items-center justify-center rounded-brand px-2 text-[length:var(--type-card-meta)] text-[var(--brand-color-text-secondary)] hover:bg-[var(--surface-hover)] hover:text-[var(--brand-color-text)] ${uiSurfaces.focusRing}`}
+                        >
+                          本机有多个通行密钥？按邮箱指定验证
+                        </button>
+                      )}
+                    </div>
+                  )}
                 </div>
               )}
             </div>
