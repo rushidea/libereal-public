@@ -1402,9 +1402,9 @@ html.dark .libereal-floating-batch-bar {
 html.dark header[data-fixed-header="true"] {
   background-color: color-mix(in srgb, var(--brand-color-bg-elevated) 52%, transparent);
   background-image: linear-gradient(
-    180deg,
-    rgba(255, 255, 255, 0.08) 0%,
-    color-mix(in srgb, #059669 10%, transparent) 100%
+    to bottom,
+    color-mix(in srgb, #059669 22%, transparent) 0%,
+    transparent 60%
   );
   border-bottom-color: rgba(255, 255, 255, 0.14);
   box-shadow: inset 0 -1px 0 rgba(255, 255, 255, 0.08);
@@ -1527,9 +1527,9 @@ header[data-fixed-header="true"] {
   padding-top: env(safe-area-inset-top, 0px);
   background-color: rgba(247, 254, 249, 0.38);
   background-image: linear-gradient(
-    180deg,
-    rgba(255, 255, 255, 0.56) 0%,
-    rgba(236, 253, 245, 0.32) 100%
+    to bottom,
+    rgba(110, 231, 183, 0.7) 0%,
+    rgba(110, 231, 183, 0) 60%
   );
   -webkit-backdrop-filter: blur(18px) saturate(180%);
   backdrop-filter: blur(18px) saturate(180%);
