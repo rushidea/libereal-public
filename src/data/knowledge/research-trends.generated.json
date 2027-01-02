@@ -1,6 +1,6 @@
 {
-  "releaseId": "public-trends-2026-12-15",
-  "asOfDate": "2026-12-15",
+  "releaseId": "public-trends-2027-01-01",
+  "asOfDate": "2027-01-01",
   "researchWindow": "2020–2026",
   "categoryCount": 15,
   "hotspotCount": 48,
@@ -278,7 +278,7 @@
       "nameZh": "多模态生物分子结构与相互作用预测",
       "nameEn": "Multimodal Biomolecular Structure and Interaction Prediction",
       "summary": "覆盖蛋白质、核酸、小分子及其复合体的统一结构与相互作用预测。",
-      "trendSignal": "2026 年 RNA 结合位点基准与人线粒体互作组研究，分别检验了结构感知预测在不同任务中的适用边界。"
+      "trendSignal": "2026 年末开源全原子复合物模型 Boltz-1 与覆盖 33 个病毒科的三维病毒–宿主互作组图谱，进一步拓展了结构基准与致病机制筛查边界。"
     },
     {
       "id": "H002",
@@ -286,7 +286,7 @@
       "nameZh": "AI 分子设计与虚拟筛选",
       "nameEn": "AI Molecular Design and Virtual Screening",
       "summary": "利用生成模型、结构预测与排序算法，提出并优选小分子及蛋白质候选。",
-      "trendSignal": "2026 年 GPR183 药物再利用与抗真菌先导物研究，为虚拟筛选候选补充了直接作用与模型验证证据。"
+      "trendSignal": "2026 年末多模态模型 SMRTnet 在缺乏 RNA 三级结构条件下实现小分子–RNA 虚拟筛选并在多个靶标取得实验结合命中。"
     },
     {
       "id": "H003",
@@ -302,7 +302,7 @@
       "nameZh": "长读长、人类泛基因组与复杂变异",
       "nameEn": "Long Reads Human Pangenomes and Complex Variation",
       "summary": "解析结构变异、单倍型、重复序列区域与线性参考基因组偏倚。",
-      "trendSignal": "2026 年冰岛人群研究与泛基因组图谱工作，细化了低可比对区变异表征及图谱隐私问题。"
+      "trendSignal": "2026 年末稀有 k-mer 着丝粒单倍群框架与单平台纳米孔二倍体 T2T 组装工作，将复杂重复区解析推进至群体与肿瘤重排尺度。"
     },
     {
       "id": "H005",
@@ -318,7 +318,7 @@
       "nameZh": "CRISPR 精准编辑与功能筛选",
       "nameEn": "Precision CRISPR Editing and Functional Screens",
       "summary": "运用碱基编辑、先导编辑（Prime Editing）与扰动筛选解析或改写基因功能。",
-      "trendSignal": "2026 年多项研究评估了人胚早期位点及工程化免疫细胞中的碱基编辑效率、修复特征与功能影响。"
+      "trendSignal": "2026 年末 SPARCS 激光显微切割图像筛选平台在 7,000 万细胞尺度实现全基因组敲除筛选与命中细胞蛋白组同步测定。"
     },
     {
       "id": "H007",
@@ -326,7 +326,7 @@
       "nameZh": "高通量单细胞转录组与扰动筛选",
       "nameEn": "High-Throughput Single-Cell Transcriptomics and Perturbation Screens",
       "summary": "以单细胞转录检测读数连接细胞状态与大规模遗传或化学扰动。",
-      "trendSignal": "2026 年扰动响应模型开展跨条件预测验证，空间组学同步刻画神经母细胞瘤细胞状态差异。"
+      "trendSignal": "2026 年末 Superb-seq 实现单细胞水平 Cas9 在靶/脱靶编辑与转录组同步捕获，RNA fingerprinting 推进了扰动词典映射。"
     },
     {
       "id": "H008",
@@ -358,7 +358,7 @@
       "nameZh": "纵向组学与动态系统建模",
       "nameEn": "Longitudinal Omics and Dynamic Systems Modeling",
       "summary": "通过重复采样与时序模型刻画状态转变轨迹及治疗动态响应。",
-      "trendSignal": "2026 年体外肝交叉循环系统与人群纵向队列研究，分别补充了短程分子波动与长期个体轨迹证据。"
+      "trendSignal": "2026 年末长达 10 年随访的轻度认知障碍多队列脑脊液与血浆蛋白组研究，识别出独立于经典病理的记忆韧性轨迹分子特征。"
     },
     {
       "id": "H012",
@@ -374,7 +374,7 @@
       "nameZh": "冷冻电镜、原位结构与动态构象",
       "nameEn": "Cryo-EM In Situ Structure and Conformational Dynamics",
       "summary": "解析大分子复合体的高分辨结构、细胞原位装配与构象动态变化。",
-      "trendSignal": "2026 年裂解物冷冻电镜与胚胎原位断层成像研究，进一步揭示了核糖体及胞质晶格在近生理状态下的装配特征。"
+      "trendSignal": "2026 年末脑组织内源性 mGluR2 复合物的冷冻电镜结构揭示了原生异源二聚体与 G 蛋白偶联状态同体外重组体系的差异。"
     },
     {
       "id": "H015",
@@ -382,7 +382,7 @@
       "nameZh": "蛋白质从头设计与工程化生物分子",
       "nameEn": "De Novo Protein Design and Engineered Biomolecules",
       "summary": "按目标结构、结合界面或催化功能设计新型蛋白质与工程化生物分子。",
-      "trendSignal": "2026 年从头结合小蛋白、单组分准对称纳米笼与人工植物免疫受体，分别取得结构或模型功能证据。"
+      "trendSignal": "2026 年末扩散生成拓展至全新折叠 RNA 与核蛋白复合体（RFDpoly），同步涌现零半径邻近标记酶 FlexID 与零样本金属水解酶设计。"
     },
     {
       "id": "H016",
@@ -390,7 +390,7 @@
       "nameZh": "分子记录、谱系追踪与命运解析",
       "nameEn": "Molecular Recording Lineage Tracing and Fate Analysis",
       "summary": "利用可编程分子记录器重建细胞历史事件、谱系关系与命运分化轨迹。",
-      "trendSignal": "2026 年发育谱系研究解析早期神经前体命运，时空谱系追踪进一步刻画肿瘤扩张与转移播种过程。"
+      "trendSignal": "2026 年末活细胞 RNA 修饰分子记录 mTRACE 与 IDH 突变沉默 Gsx2 致胶质瘤谱系重编程研究，拓展了转录后与发育命运解析。"
     },
     {
       "id": "H017",
@@ -398,7 +398,7 @@
       "nameZh": "多器官生物衰老与健康寿命机制",
       "nameEn": "Multi-Organ Biological Aging and Healthspan Mechanisms",
       "summary": "研究各器官生物年龄的跨系统联系、细胞衰老异质性与慢性病风险。",
-      "trendSignal": "2026 年中国多中心逾十万人群研究构建性别分层临床表型衰老钟，同步细化细胞衰老状态定义。"
+      "trendSignal": "2026 年末覆盖 2,609 人的全球单细胞免疫衰老整合队列，将 GZMK+/GZMB+ Tem 比值与炎症衰老及长期健康结局关联。"
     },
     {
       "id": "H018",
@@ -406,7 +406,7 @@
       "nameZh": "细胞器互作与铁死亡",
       "nameEn": "Organelle Crosstalk and Ferroptosis",
       "summary": "解析膜接触位点与细胞器重塑如何调控脂质过氧化及铁死亡敏感性。",
-      "trendSignal": "2026 年细胞器重塑与线粒体局部脂质过氧化研究，进一步补充了铁死亡的机制与挽救证据。"
+      "trendSignal": "2026 年末全基因组筛选揭示 GSH 经 FSP1 抑制铁死亡的非经典机制，口服共价 GPX4 抑制剂 KY0418 验证了体内清除循环肿瘤细胞效应。"
     },
     {
       "id": "H019",
@@ -438,7 +438,7 @@
       "nameZh": "肿瘤空间免疫",
       "nameEn": "Spatial Tissue Immunity and Immune Cell States",
       "summary": "研究免疫细胞如何在肿瘤边界、三级淋巴结构及治疗相关微区中浸润、排布并发生状态转变。",
-      "trendSignal": "2026 年胰腺癌与肌层浸润性膀胱癌空间图谱，细化了免疫邻域、肿瘤谱系与组织异质性特征。"
+      "trendSignal": "2026 年末 469 例膀胱癌 41 重免疫荧光队列与新辅助免疫化疗 II 期空间转录组分析，深化了 TLS 成熟度与治疗响应的空间分层证据。"
     },
     {
       "id": "H023",
@@ -446,7 +446,7 @@
       "nameZh": "CAR-T、TCR-T 与工程化免疫细胞",
       "nameEn": "Engineered Immune Cell Therapies",
       "summary": "利用工程化 T 细胞、NK 细胞等免疫细胞开展肿瘤与免疫治疗研究。",
-      "trendSignal": "2026 年研究报告了复发性多发性骨髓瘤 BCMA CAR-T 临床结果及脐带血 CAR-NK 供体异质性特征。"
+      "trendSignal": "2026 年末工程化逆转录转座子体内原位基因写入生成 CAR-T 与 CD3ζ ITAM M3 抗耗竭 TCR-T 改造，推进了免疫细胞工程路径。"
     },
     {
       "id": "H024",
@@ -470,7 +470,7 @@
       "nameZh": "克隆演化、转移与耐药",
       "nameEn": "Clonal Evolution Metastasis and Resistance",
       "summary": "追踪治疗压力下的克隆选择、转移播散路径与耐药演化机制。",
-      "trendSignal": "2026 年结直肠癌模型揭示再生样状态与转移播种的联系，EGFR 突变肺癌综述系统区分可逆持留与稳定耐药。"
+      "trendSignal": "2026 年末 HER2 突变肺癌 sevabertinib I/II 期试验与 VALENTINO 结直肠癌纵向 cfDNA 分析，联合刻画了克隆耐药与染色质可及性重塑。"
     },
     {
       "id": "H027",
@@ -502,7 +502,7 @@
       "nameZh": "神经接口、高密度记录与神经调控",
       "nameEn": "Neural Interfaces High-Density Recording and Neuromodulation",
       "summary": "发展高通道神经信号记录、行为意图解码与闭环神经调控技术。",
-      "trendSignal": "2026 年小样本皮层电图研究演示了言语与手势的同步解码，长期稳定性与日常场景验证仍待推进。"
+      "trendSignal": "2026 年末双向视觉皮层植入体深度学习闭环调控与高密度电生理自动去过分裂工具 SLAy，分别改善了刺激感知控制与单元分选精度。"
     },
     {
       "id": "H031",
@@ -510,7 +510,7 @@
       "nameZh": "病原体基因组学与基因组监测",
       "nameEn": "Pathogen Genomics and Genomic Surveillance",
       "summary": "依托病原体测序与系统发育分析追踪传播链、变异演化与公共卫生风险。",
-      "trendSignal": "2026 年基层医疗哨点试点评估了呼吸道病毒常规基因组监测能力，跨疾病分析量化了报告偏倚的影响。"
+      "trendSignal": "2026 年末南非全国 4,502 份污水与临床麻疹全基因组联合监测及逾 8.5 万条 SARS-CoV-2 场所年龄传播分析，提升了疫情溯源与阈值定量能力。"
     },
     {
       "id": "H032",
@@ -526,7 +526,7 @@
       "nameZh": "抗微生物药物耐药性与新型抗感染策略",
       "nameEn": "Antimicrobial Resistance and Novel Anti-Infective Strategies",
       "summary": "研究耐药演化监测、新机制抗菌药物及噬菌体等替代抗感染路径。",
-      "trendSignal": "2026 年多国儿童分离株监测估计了耐药趋势，革兰阴性菌耐药综述梳理了机制研究与临床验证缺口。"
+      "trendSignal": "2026 年末 bottromycin A2 锁闭 EF-Tu–Gly-tRNA 的全新翻译抑制机制与深度学习双功能抗菌肽 ApexDuo 拓展了抗耐药策略。"
     },
     {
       "id": "H034",
@@ -534,7 +534,7 @@
       "nameZh": "微生物组代谢物与宿主互作",
       "nameEn": "Microbiome Metabolites and Host Interactions",
       "summary": "解析肠道等部位微生物代谢物与宿主生理、免疫稳态之间的机制联系。",
-      "trendSignal": "2026 年研究探讨肠道菌群与接种后发热反应的关联，并补充了微生物代谢物在疾病模型中的功能证据。"
+      "trendSignal": "2026 年末癫痫患者迷走神经刺激丁酸–迷走通路与长寿特征工程菌胆汁酸去结合研究，提供了跨物种微生物代谢调控验证。"
     },
     {
       "id": "H035",
@@ -550,7 +550,7 @@
       "nameZh": "肥胖、脂肪肝与心代谢多组学",
       "nameEn": "Obesity Fatty Liver and Cardiometabolic Multi-Omics",
       "summary": "运用多组学策略解析肥胖、脂肪肝、糖尿病与心血管风险机制。",
-      "trendSignal": "2026 年综述整合了代谢功能障碍相关脂肪性肝炎机制，以及微生物组、免疫与代谢稳态的跨层级证据。"
+      "trendSignal": "2026 年末多队列验证 IgA 富集表型预测 MASLD 肝脏事件及甲硫氨酸补救通路调控 HFpEF 心肌表观重塑，拓宽了心代谢多组学证据。"
     },
     {
       "id": "H037",
@@ -558,7 +558,7 @@
       "nameZh": "液体活检与循环分子标志物",
       "nameEn": "Liquid Biopsy and Circulating Molecular Biomarkers",
       "summary": "基于血液等体液检测循环核酸、蛋白质、细胞或囊泡标志物。",
-      "trendSignal": "2026 年研究评估结直肠癌肝转移切除后 ctDNA 状态，液体活检综述系统归纳了不同场景的证据边界。"
+      "trendSignal": "2026 年末 14 家医院前瞻多中心 III 期肺癌 ctDNA MRD 队列与 584 例类器官关联 cfDNA 片段组研究，细化了复发追踪与早期检测证据。"
     },
     {
       "id": "H038",
@@ -566,7 +566,7 @@
       "nameZh": "多重与超灵敏分子诊断",
       "nameEn": "Multiplex and Ultrasensitive Molecular Diagnostics",
       "summary": "通过分区定量、纠错测序与多重成像提升低丰度多靶标检测性能。",
-      "trendSignal": "2026 年数字 CRISPR 定量研究与多重蛋白跨组合推断工作，进一步明确了直接测量与算法推断的边界。"
+      "trendSignal": "2026 年末无光学测序邻近网络 PNA 解析单细胞 155 种膜蛋白空间共定位，NULISA 852 份脑脊液检测揭示了路易体痴呆共病标志物差异。"
     },
     {
       "id": "H040",
@@ -574,7 +574,7 @@
       "nameZh": "表型筛选、靶点验证与候选优选",
       "nameEn": "Phenotypic Screening Target Validation and Candidate Prioritization",
       "summary": "打通从表型初筛命中到机制靶点确认与候选分子优选的实验验证链条。",
-      "trendSignal": "2026 年患者来源肝癌类器官扰动研究与降低 PrP 的细胞筛选，强调了跨模型复现性对候选优选的约束。"
+      "trendSignal": "2026 年末利用亚细胞错位设计突变体选择性 PROTAC 与零半径邻近标记酶 FlexID，拓宽了靶向降解选择性与分子胶靶点鉴别路径。"
     },
     {
       "id": "H041",
@@ -582,7 +582,7 @@
       "nameZh": "RNA、脂质纳米颗粒与靶向递送",
       "nameEn": "RNA Lipid Nanoparticle and Targeted Delivery",
       "summary": "开发核酸载荷设计、脂质纳米颗粒（LNP）配方与器官/细胞靶向递送策略。",
-      "trendSignal": "2026 年抑制型 tRNA 非病毒肺部递送在囊性纤维化细胞、类器官与小鼠模型中获得 CFTR 功能恢复证据。"
+      "trendSignal": "2026 年末 LNP-mRNA 编码 CD19 双抗在难治性 ITP 取得首次人体完全 B 细胞清除与持久缓解，基因编码蛋白纳米笼探索了非脂质体靶向递送。"
     },
     {
       "id": "H042",
@@ -606,7 +606,7 @@
       "nameZh": "真实世界证据与目标试验模拟",
       "nameEn": "Real-World Evidence and Target Trial Emulation",
       "summary": "基于电子病历（EHR）、医保结算数据与专病登记等真实世界数据，构建严谨的因果推断证据。",
-      "trendSignal": "2026 年多医疗系统数据支持分层模拟糖尿病肾结局的目标试验，方法学评论探讨了 AI 辅助环节的可信度。"
+      "trendSignal": "2026 年末覆盖 5,379 例左主干病变、中位随访 10 年的 IRIS-MAIN 多中心目标试验模拟，展示了长期外科与介入对比的观察性推断规范。"
     },
     {
       "id": "H045",
